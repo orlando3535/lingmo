@@ -11,6 +11,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 > Give AI a Ling program or a set of product photos. It builds the model, renders it, reads the metrics, and iterates. The model is versionable code, not a sequence of mouse clicks.
 
 [![License](./docs/images/badges/license.svg)](./LICENSE)
+[![CI](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml/badge.svg)](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml)
 ![Rust](./docs/images/badges/rust.svg)
 ![OCCT](./docs/images/badges/occt.svg)
 ![MCP](./docs/images/badges/mcp.svg)

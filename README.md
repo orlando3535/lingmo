@@ -11,6 +11,7 @@
 > 给 AI 一段 Ling 源码或几张产品照片，它就能建模、看渲染、读指标、自己迭代。模型是可版本管理的代码，而不是鼠标操作。
 
 [![License](./docs/images/badges/license.svg)](./LICENSE)
+[![CI](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml/badge.svg)](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml)
 ![Rust](./docs/images/badges/rust.svg)
 ![OCCT](./docs/images/badges/occt.svg)
 ![MCP](./docs/images/badges/mcp.svg)
