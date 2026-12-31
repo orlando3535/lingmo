@@ -1604,6 +1604,80 @@ impl Kernel for OcctKernel {
         make_section(native_section_data(faces))
     }
 
+    fn section_paths(&self, shape: &SectionShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let _guard = lock_occt();
+        let data = section_data(shape)?;
+        if data.native.is_some() {
+            let faces = native_section_faces(&data)?;
+            let tessellation = Tessellation {
+                deflection_linear: 0.002,
+                deflection_angular: 0.15,
+                relative_linear: true,
+            };
+            let mut paths = Vec::new();
+            for face in faces {
+                for edge in face.iter_edge() {
+                    let points = edge.approximation_segments(tessellation);
+                    if points.len() >= 2 {
+                        paths.push(points.into_iter().map(|p| [p.x, p.y]).collect());
+                    }
+                }
+            }
+            if paths.is_empty() {
+                return Err(KernelError::new(
+                    "EMPTY_MODEL",
+                    "投影/截面没有可导出的二维边。",
+                ));
+            }
+            return Ok(paths);
+        }
+        let paths = data.cross.to_polygons();
+        if paths.is_empty() {
+            return Err(KernelError::new(
+                "EMPTY_MODEL",
+                "截面/投影没有可导出的二维轮廓。",
+            ));
+        }
+        Ok(paths)
+    }
+
+    fn view_paths(&self, solid: &SolidShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let _guard = lock_occt();
+        let solids = solids_from(solid)?;
+        let mut paths = Vec::new();
+        for solid in solids {
+            let flat = solid.hlr_paths().map_err(cadrum_error)?;
+            let mut current = Vec::new();
+            let mut index = 0;
+            while index < flat.len() {
+                if flat[index].is_nan() {
+                    if current.len() >= 2 {
+                        paths.push(std::mem::take(&mut current));
+                    } else {
+                        current.clear();
+                    }
+                    index += 1;
+                    continue;
+                }
+                if index + 1 >= flat.len() {
+                    break;
+                }
+                current.push([flat[index], flat[index + 1]]);
+                index += 2;
+            }
+            if current.len() >= 2 {
+                paths.push(current);
+            }
+        }
+        if paths.is_empty() {
+            return Err(KernelError::new(
+                "EMPTY_MODEL",
+                "可见轮廓没有可导出的二维边。",
+            ));
+        }
+        Ok(paths)
+    }
+
     fn fillet_solid(
         &self,
         shape: &SolidShape,

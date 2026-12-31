@@ -242,6 +242,28 @@ fn fillet_chamfer_shell() {
 }
 
 #[test]
+fn drawing_export_has_three_views_and_tolerances() {
+    let success = build("(part \"box\" (param w 20 \"width\" :tol 0.1) (box [w 30 40]))");
+    let svg = lingmo::drawing::drawing_svg(
+        lingmo::model::global_engine().kernel(),
+        &success.solid,
+        "box",
+        &success.params,
+    )
+    .expect("drawing");
+    assert!(svg.starts_with("<svg"));
+    assert!(svg.contains("viewBox=\"0 0 420 297\""));
+    for label in ["TOP", "FRONT", "RIGHT"] {
+        assert!(svg.contains(label), "missing {label} view");
+    }
+    assert!(svg.contains("PARAMETRIC DIMENSIONS / SYMMETRIC TOLERANCES"));
+    assert!(svg.contains("w = 20.00 ± 0.10"));
+    assert!(svg.contains("class=\"outline\""));
+    assert!(svg.contains("20.00"));
+    assert!(svg.contains("40.00"));
+}
+
+#[test]
 fn mechanical_library_components() {
     let flange = build(
         "(use \"mech\")

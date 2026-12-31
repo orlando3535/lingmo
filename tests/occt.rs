@@ -561,6 +561,30 @@ fn occt_step_via_engine_and_import_builtin() {
 }
 
 #[test]
+fn occt_drawing_export_uses_hlr_outlines() {
+    let e = engine();
+    let success = build("(part \"box\" (box [20 30 40]))");
+    let svg = lingmo::drawing::drawing_svg(e.kernel(), &success.solid, "box", &success.params)
+        .expect("OCCT drawing");
+    assert!(svg.starts_with("<svg"));
+    for label in ["TOP", "FRONT", "RIGHT"] {
+        assert!(svg.contains(label), "missing {label} view");
+    }
+    assert!(svg.contains("class=\"outline\""));
+    assert!(svg.contains("20.00"));
+    assert!(svg.contains("30.00"));
+    assert!(svg.contains("40.00"));
+
+    let flange = build(
+        "(use \"mech\") (part \"flange\" (flange :od 80 :bore 30 :thickness 8 :bolt-circle 60 :bolt-count 6 :bolt-d 8))",
+    );
+    let svg = lingmo::drawing::drawing_svg(e.kernel(), &flange.solid, "flange", &flange.params)
+        .expect("OCCT flange drawing");
+    assert!(svg.contains("class=\"outline\""));
+    assert!(svg.contains("80.00"));
+}
+
+#[test]
 fn occt_mate_assembly_constraint() {
     let aligned = build(
         "(part \"m\" (mate (cylinder :h 10 :r 2) :from [0 0 0] :axis [0 0 1] :to [10 0 0] :to-axis [1 0 0]))",

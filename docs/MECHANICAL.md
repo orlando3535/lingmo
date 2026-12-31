@@ -9,11 +9,13 @@
     :bolt-circle 60 :bolt-count 6 :bolt-d 8))
 ```
 
+生成三视图工程图：`lingmo export examples\flange.ling --format svg --out out\flange-drawing.svg`；示例见 [docs/assets/flange-drawing.svg](assets/flange-drawing.svg)。
+
 完整示例见 [examples/flange.ling](../examples/flange.ling)：
 
 ![flange](assets/flange.png)
 
-所有尺寸单位为 mm，角度单位为度。库内参数使用 `:tol` 声明 ± 工程公差元数据（例如 `:tol 0.2` 或 `:tol 0.2mm`）；这些公差目前只进入模型 `params` 和 IR JSON，尚未生成工程图标注或尺寸链分析。
+所有尺寸单位为 mm，角度单位为度。库内参数使用 `:tol` 声明 ± 工程公差元数据（例如 `:tol 0.2` 或 `:tol 0.2mm`）；这些公差进入模型 `params` 和 IR JSON，并在工程图 SVG 的参数公差表中展示，尚未做尺寸链分析或自动尺寸标注。
 
 ## 组件
 

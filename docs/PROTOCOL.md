@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.19.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.20.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -60,6 +60,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
     "mesh": "/api/model/<id>/mesh",
     "render": "/api/model/<id>/render?view=iso",
     "sheet": "/api/model/<id>/render?sheet=1",
+    "svg": "/api/model/<id>/export?format=svg",
     "stl": "/api/model/<id>/export?format=stl",
     "obj": "/api/model/<id>/export?format=obj",
     "step": "/api/model/<id>/export?format=step"
@@ -102,8 +103,8 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 /api/model/<id>/render?turntable=1&frames=12&elevation=20
 ```
 
-### `GET /api/model/<id>/export?format=stl|obj|step`
-返回二进制 STL、文本 OBJ 或 STEP B-rep；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`。
+### `GET /api/model/<id>/export?format=stl|obj|step|svg`
+返回二进制 STL、文本 OBJ、STEP B-rep 或可见 HLR 轮廓三视图工程图 SVG；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`。`svg` 是 A4 横向图框 + 标题栏 + 三视图尺寸 + 参数公差表；曲线在 SVG 中离散化，不含隐藏线/GD&T。
 
 ### 无 Web UI
 引擎不提供静态页面。`GET /` 返回 404，并说明请使用 `/api/*`、CLI 或 MCP。
@@ -203,10 +204,9 @@ lingmo mcp
 ```json
 {"format": "stl", "name": "bracket", "source": "可选"}
 ```
-- `format` 可取 `stl`、`obj`、`step`（STEP 需 OCCT 内核）。
+- `format` 可取 `stl`、`obj`、`step`、`svg`（STEP 需 OCCT 内核；SVG 是工程图）。
 - 写入 `<LingMo 包根>/out/<name>.<ext>`，返回绝对路径和字节数。
 - `source` 存在时先构建（参数为空）。
-- 当前只支持 `stl` 和 `obj`。
 
 ### 错误行为
 
@@ -226,8 +226,9 @@ lingmo check <file> [--json]
 lingmo ir <file> [--set k=v] [--out ir.json]
 lingmo render <file> [--view iso|sheet] [--sheet] [--width N] [--height N] [--color #RRGGBB] [--azimuth DEG] [--elevation DEG] [--transparent] [--out png]
 lingmo turntable <file> [--frames 12] [--elevation 20] [--width 1400] [--height 1050] [--frames-dir DIR] [--out png]
-lingmo export <file> [--format stl|obj|step] [--out path]
+lingmo export <file> [--format stl|obj|step|svg] [--out path]
 # STEP 示例：lingmo --kernel occt export examples\gear.ling --format step --out out\gear.step
+# 工程图示例：lingmo export examples\flange.ling --format svg --out out\flange-drawing.svg
 lingmo serve [--host 127.0.0.1] [--port 4317]
 lingmo mcp
 lingmo manual

@@ -126,6 +126,7 @@ mod ffi_bridge {
 		fn face_offset(face: &TopoDS_Face, offset: f64, join: u32) -> Result<UniquePtr<TopoDS_Face>>;
 		fn face_wire_count(face: &TopoDS_Face) -> u32;
 		fn project_face(solid: &TopoDS_Solid) -> Result<UniquePtr<TopoDS_Face>>;
+		fn hlr_paths(solid: &TopoDS_Solid) -> Result<Vec<f64>>;
 
 		// ==================== Edge Methods ====================
 

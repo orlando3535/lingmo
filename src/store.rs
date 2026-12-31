@@ -5,11 +5,13 @@ use serde_json::Value as JsonValue;
 
 use crate::kernel::SolidShape;
 use crate::model::Mesh;
+use crate::value::ParamRecord;
 
 pub struct ModelEntry {
     pub id: String,
     pub result: JsonValue,
     pub mesh: Mesh,
+    pub params: Vec<ParamRecord>,
     pub solid: SolidShape,
 }
 

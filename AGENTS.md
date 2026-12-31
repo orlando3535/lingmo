@@ -43,7 +43,7 @@ cargo build --release
 - `src/kernel.rs` — Kernel ABI and Manifold backend.
 - `src/occt.rs` — OCCT B-rep/HLR/mechanical-feature backend.
 - `src/model.rs` — `Engine`, metrics, hashes, errors.
-- `src/render.rs`, `src/export.rs` — PNG rendering and STL/OBJ export.
+- `src/render.rs`, `src/export.rs`, `src/drawing.rs` — PNG rendering, STL/OBJ export and HLR three-view SVG engineering drawings.
 - `src/server.rs`, `src/mcp.rs` — programmatic interfaces.
 - `lib/std.ling` — standard components; `lib/mech.ling` — mechanical parts (flange, shaft, bushing, spacer, washer) with `:tol` metadata.
 - `vendor/cadrum` — patched OCCT bindings.

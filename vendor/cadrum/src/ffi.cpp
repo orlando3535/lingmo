@@ -133,6 +133,7 @@
 #include <sstream>
 #include <streambuf>
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <cstdint>
 #include <algorithm>
@@ -1888,6 +1889,52 @@ std::unique_ptr<TopoDS_Face> project_face(const TopoDS_Solid& shape) {
         if (!projected_loop_has_material(shape, usable[i])) loops.push_back(usable[i]);
     }
     return std::make_unique<TopoDS_Face>(face_from_loops(loops));
+}
+
+rust::Vec<double> hlr_paths(const TopoDS_Solid& shape) {
+    rust::Vec<double> out;
+    try {
+        Handle(HLRBRep_Algo) hlr = new HLRBRep_Algo();
+        hlr->Add(shape);
+        gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
+        HLRAlgo_Projector projector(axes);
+        hlr->Projector(projector);
+        hlr->Update();
+        hlr->Hide();
+        HLRBRep_HLRToShape extracted(hlr);
+
+        TopoDS_Shape outline = extracted.OutLineVCompound();
+        if (!outline.IsNull()) BRepLib::BuildCurves3d(outline);
+        TopoDS_Shape sharp = extracted.VCompound();
+        if (!sharp.IsNull()) BRepLib::BuildCurves3d(sharp);
+
+        TopoDS_Compound visible;
+        BRep_Builder builder;
+        builder.MakeCompound(visible);
+        if (!outline.IsNull()) builder.Add(visible, outline);
+        if (!sharp.IsNull()) builder.Add(visible, sharp);
+
+        bool any = false;
+        for (TopExp_Explorer ex(visible, TopAbs_EDGE); ex.More(); ex.Next()) {
+            TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+            if (BRep_Tool::Degenerated(edge)) continue;
+            BRepAdaptor_Curve curve(edge);
+            GCPnts_TangentialDeflection approx(curve, 0.15, 0.1);
+            int count = approx.NbPoints();
+            if (count < 2) continue;
+            if (any) out.push_back(std::numeric_limits<double>::quiet_NaN());
+            for (int i = 1; i <= count; ++i) {
+                gp_Pnt p = approx.Value(i);
+                out.push_back(p.X());
+                out.push_back(p.Y());
+            }
+            any = true;
+        }
+        if (!any) throw std::runtime_error("HLR produced no visible edges");
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.what());
+    }
+    return out;
 }
 
 std::unique_ptr<TopoDS_Face> face_offset(

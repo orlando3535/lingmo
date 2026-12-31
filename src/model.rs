@@ -26,6 +26,8 @@ pub struct ModelSuccess {
     pub id: String,
     pub result: JsonValue,
     pub mesh: Mesh,
+    /// Evaluated parameter records (including `:tol` metadata) for exports.
+    pub params: Vec<ParamRecord>,
     /// Final B-rep/mesh handle, retained for STEP export and other kernel I/O.
     pub solid: SolidShape,
 }
@@ -126,7 +128,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-20|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-21|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -490,7 +492,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.19.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.20.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")
@@ -551,6 +553,7 @@ impl Engine {
             id,
             result,
             mesh,
+            params: display_params,
             solid: solid.clone(),
         })
     }

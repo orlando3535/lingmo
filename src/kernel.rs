@@ -249,6 +249,25 @@ pub trait Kernel: Send + Sync {
     fn slice(&self, solid: &SolidShape, z: f64) -> SectionShape;
     fn project(&self, solid: &SolidShape) -> SectionShape;
 
+    /// Export a section/projection as 2D polylines (curves discretized).
+    fn section_paths(&self, shape: &SectionShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let _ = shape;
+        Err(
+            KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持导出二维轮廓路径。")
+                .with_hint("使用 OCCT 或 Manifold 内核导出工程图 SVG。"),
+        )
+    }
+
+    /// Export the visible HLR view of a solid as 2D polylines. Paths may be
+    /// open; callers must not assume closed silhouettes (unlike `project`).
+    fn view_paths(&self, solid: &SolidShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let _ = solid;
+        Err(
+            KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持导出可见轮廓路径。")
+                .with_hint("使用 OCCT 或 Manifold 内核导出工程图 SVG。"),
+        )
+    }
+
     fn fillet_solid(&self, shape: &SolidShape, r: f64, seg: i32)
         -> Result<SolidShape, KernelError>;
 
@@ -528,6 +547,22 @@ impl Kernel for ManifoldKernel {
     fn project(&self, solid: &SolidShape) -> SectionShape {
         let polygons = self.solid(solid).project();
         SectionShape::new(CrossSection::from_polygons(&polygons))
+    }
+
+    fn section_paths(&self, shape: &SectionShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let paths = self.section(shape).to_polygons();
+        if paths.is_empty() {
+            return Err(KernelError::new(
+                "EMPTY_MODEL",
+                "截面/投影没有可导出的二维轮廓。",
+            ));
+        }
+        Ok(paths)
+    }
+
+    fn view_paths(&self, solid: &SolidShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let section = self.project(solid);
+        self.section_paths(&section)
     }
 
     fn fillet_solid(

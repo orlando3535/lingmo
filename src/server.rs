@@ -370,6 +370,30 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     }
                     return;
                 }
+                if format.eq_ignore_ascii_case("svg") || format.eq_ignore_ascii_case("drawing") {
+                    match crate::drawing::drawing_svg(
+                        crate::model::global_engine().kernel(),
+                        &entry.solid,
+                        name,
+                        &entry.params,
+                    ) {
+                        Ok(svg) => {
+                            let filename = format!("{name}.svg");
+                            send(
+                                request,
+                                200,
+                                "image/svg+xml",
+                                svg.into_bytes(),
+                                vec![(
+                                    "Content-Disposition".to_string(),
+                                    format!("attachment; filename=\"{filename}\""),
+                                )],
+                            );
+                        }
+                        Err(err) => send_error(request, 400, "EXPORT_ERROR", &err),
+                    }
+                    return;
+                }
                 match export_mesh(&entry.mesh, &format, name) {
                     Ok(exported) => {
                         let filename = format!("{name}.{}", exported.extension);
@@ -406,6 +430,7 @@ fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
         id,
         result: success.result.clone(),
         mesh: success.mesh,
+        params: success.params.clone(),
         solid: success.solid,
     };
     store.insert(entry);
@@ -415,6 +440,7 @@ fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
         "mesh": format!("/api/model/{id}/mesh"),
         "render": format!("/api/model/{id}/render?view=iso"),
         "sheet": format!("/api/model/{id}/render?sheet=1"),
+        "svg": format!("/api/model/{id}/export?format=svg"),
         "stl": format!("/api/model/{id}/export?format=stl"),
         "obj": format!("/api/model/{id}/export?format=obj"),
     });

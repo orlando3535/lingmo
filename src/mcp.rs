@@ -479,6 +479,20 @@ fn tool_export(session: &mut Session, args: &JsonValue) -> JsonValue {
             },
             Err(err) => return tool_text(err.message, true),
         }
+    } else if format.eq_ignore_ascii_case("svg") || format.eq_ignore_ascii_case("drawing") {
+        match crate::drawing::drawing_svg(
+            crate::model::global_engine().kernel(),
+            &success.solid,
+            &name,
+            &success.params,
+        ) {
+            Ok(svg) => Exported {
+                data: svg.into_bytes(),
+                mime: "image/svg+xml",
+                extension: "svg",
+            },
+            Err(err) => return tool_text(err, true),
+        }
     } else {
         match export_mesh(&success.mesh, &format, &name) {
             Ok(e) => e,
@@ -649,11 +663,11 @@ fn tools_list() -> JsonValue {
             },
             {
                 "name": "ling_export",
-                "description": "把当前模型导出为 STL、OBJ 或 STEP（B-rep，需 OCCT 内核），写入 LingMo 的 out 目录并返回文件路径。",
+                "description": "把当前模型导出为 STL、OBJ、STEP（B-rep，需 OCCT 内核）或工程图 SVG，写入 LingMo 的 out 目录并返回文件路径。",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "format": { "type": "string", "enum": ["stl", "obj", "step"], "description": "默认 stl；step 需要 OCCT 内核" },
+                        "format": { "type": "string", "enum": ["stl", "obj", "step", "svg"], "description": "默认 stl；step 需要 OCCT 内核；svg 是可见 HLR 轮廓三视图工程图" },
                         "name": { "type": "string", "description": "输出文件名（不含扩展名）" },
                         "source": { "type": "string" }
                     }

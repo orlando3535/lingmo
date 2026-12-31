@@ -5,6 +5,7 @@ pub mod bytecode;
 pub mod color;
 pub mod compiler;
 pub mod dimension;
+pub mod drawing;
 pub mod error;
 pub mod evaluator;
 pub mod examples;

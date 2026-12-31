@@ -45,6 +45,10 @@ std::unique_ptr<TopoDS_Solid> make_half_space(
 uint32_t face_wire_count(const TopoDS_Face& face);
 std::unique_ptr<TopoDS_Face> project_face(
     const TopoDS_Solid& solid);
+// Visible HLR outline/sharp edges as x,y pairs in view coordinates; paths are
+// separated by NaN. Unlike project_face this does not require closed wires.
+rust::Vec<double> hlr_paths(
+    const TopoDS_Solid& solid);
 std::unique_ptr<TopoDS_Face> face_offset(
     const TopoDS_Face& face,
     double offset,

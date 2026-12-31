@@ -133,7 +133,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | 写法 | 说明 |
 |---|---|
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
-| `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export` |
+| `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export`；工程图用 `--format svg` / `format=svg` |
 
 OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D bevel/square 偏移和 2D hull 仍由 Manifold 计算，原生截面的这些操作暂不支持。选择器支持方向、法线、最近点、ID 和索引；ID 仅在同一构建内有效，名称选择未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
 
@@ -199,7 +199,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - `ling_run` 构建/修改模型：提供 `source` 新建；`params` 覆盖参数；成功返回指标 + ISO 渲染图；失败返回结构化错误
 - `ling_set` 在当前模型上改参数并重跑（无需重发源码）
 - `ling_render` 渲染当前模型：单视图、`sheet` 四视图、`turntable` 360° 拼图；支持 `frames`、`elevation`、`azimuth`、`transparent`
-- `ling_export` 导出 STL/OBJ（OCCT 内核下还支持 STEP）到引擎 `out/` 目录
+- `ling_export` 导出 STL/OBJ（OCCT 内核下还支持 STEP）或工程图 SVG 到引擎 `out/` 目录
 
 推荐循环：
 1. 先调用 `ling_manual`。
@@ -207,12 +207,19 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 3. 看返回的**渲染图**和**指标**自检：尺寸、体积、包围盒、是否多实体。
 4. 用 `ling_set` 调参数，或重发 `ling_run` 改结构。
 5. 失败时读 `code`、`hint`、`snippet`，一次修一个点。
-6. 成功后调用 `ling_export` 拿 STL/OBJ 路径（需要 B-rep/STEP 时让服务端以 `--kernel occt` 或 `LINGMO_KERNEL=occt` 启动）；需要多角度时用 `ling_render` 的 `sheet` 或 `turntable`。
+6. 成功后调用 `ling_export` 拿 STL/OBJ 路径（需要 B-rep/STEP 时让服务端以 `--kernel occt` 或 `LINGMO_KERNEL=occt` 启动）；需要多角度时用 `ling_render` 的 `sheet` 或 `turntable`；需要工程图时用 `format: "svg"`。
 
 ### 360° 与对照渲染
 
 - `ling_render` 传 `{"turntable": true, "frames": 12, "elevation": 20}` 会返回一圈均匀环绕的 360° 拼图；`frames` 3..72。
 - 参考照片不是标准视图时，用 `azimuth`（从 +X 转向 +Y）和 `elevation`（相对 XY 平面上方）指定相机；透明背景用 `transparent: true`，方便叠加。
+
+### 工程图 SVG
+
+- CLI：`lingmo export examples\flange.ling --format svg --out out\flange-drawing.svg`
+- MCP：`ling_export` 的 `format` 用 `"svg"`；HTTP：`/api/model/<id>/export?format=svg`。
+- 输出 A4 横向图框、标题栏、TOP/FRONT/RIGHT 三视图、投影总尺寸和参数公差表；尺寸单位 mm。
+- 只绘制内核 HLR 的可见轮廓，曲线在 SVG 中离散化；没有隐藏线、剖视图、GD&T 或尺寸链，不应把它当作完整制造图。
 - 命令行等价：
   ```powershell
   lingmo turntable model.ling --frames 12 --elevation 20 --out out\360.png --frames-dir out\360-frames
@@ -275,7 +282,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 
 - 颜色是**模型级**属性；目前不做多色装配。
 - **装配配合**：`mate` 是单点/单轴刚体对齐，适合把一个零件的某个点/方向摆到目标位置；它不是装配图求解器，不能自动处理多个相互冲突的配合。
-- **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params` 和 IR 中；目前不会自动生成工程图或公差标注。
+- **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params`、IR 和工程图参数表中；目前不会自动做尺寸链分析或把公差标注到具体尺寸线上。
 - 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter 偏移和 HLR project；普通截面的 2D bevel/square 偏移和 2D hull 仍用 Manifold，原生截面的这些操作暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID 和迭代索引筛选；名称选择尚未实现。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。

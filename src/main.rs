@@ -127,7 +127,7 @@ enum Commands {
         file: PathBuf,
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
-        #[arg(long, default_value = "stl")]
+        #[arg(long, default_value = "stl", help = "stl | obj | step | svg")]
         format: String,
         #[arg(short, long)]
         out: Option<PathBuf>,
@@ -654,6 +654,20 @@ fn main() {
                         }),
                         Err(err) => Err(err.message),
                     }
+                } else if format.eq_ignore_ascii_case("svg")
+                    || format.eq_ignore_ascii_case("drawing")
+                {
+                    lingmo::drawing::drawing_svg(
+                        lingmo::model::global_engine().kernel(),
+                        &success.solid,
+                        &name,
+                        &success.params,
+                    )
+                    .map(|svg| Exported {
+                        data: svg.into_bytes(),
+                        mime: "image/svg+xml",
+                        extension: "svg",
+                    })
                 } else {
                     export_mesh(&success.mesh, &format, &name)
                 };

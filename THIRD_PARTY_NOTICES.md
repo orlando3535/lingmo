@@ -10,12 +10,13 @@ software:
   - License: `licenses/OCCT_LGPL_21.txt`
   - Exception: `licenses/OCCT_LGPL_EXCEPTION.txt`
   - The HLR toolkit sources and required TKGeomAlgo template includes are vendored
-    under `vendor/cadrum/third_party/occt/src/ModelingAlgorithms` to enable `project`.
+    under `vendor/cadrum/third_party/occt/src/ModelingAlgorithms` to enable `project` and HLR drawing export.
 - **cadrum** (Rust OCCT bindings) — MIT — <https://github.com/lzpel/cadrum>
   - License: `licenses/cadrum-MIT.txt`
   - LingMo vendors a patched 0.9.3 under `vendor/cadrum` to expose
-    `BRepBuilderAPI_GTransform` and `BRepBndLib::AddOptimal`; the vendored
-    crate retains its MIT license in `vendor/cadrum/LICENSE`.
+    `BRepBuilderAPI_GTransform`, `BRepBndLib::AddOptimal`, face offset, HLR
+    projection and raw HLR path helpers; the vendored crate retains its MIT
+    license in `vendor/cadrum/LICENSE`.
 - Rust crates listed in `Cargo.lock` retain their own licenses.
 
 The `occt` Cargo feature is enabled by default. Builds can exclude it with

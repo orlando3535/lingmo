@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0 — Engineering drawing SVG export
+
+- Added `src/drawing.rs`: A4 landscape SVG engineering drawing with TOP/FRONT/RIGHT views, visible HLR outlines, a title block, projected overall dimensions and a parameter `:tol` table.
+- Added `Kernel::section_paths` (OCCT native face edges via edge tessellation; Manifold `CrossSection::to_polygons`) and `Kernel::view_paths` for drawing export.
+- Added vendored cadrum `hlr_paths`: raw visible HLR outline/sharp edges with NaN-separated open polylines, so side views do not require closed silhouettes (fixes flange FRONT/RIGHT views).
+- Exposed drawings through `export --format svg` / `format=svg` / MCP `ling_export` `"svg"`. Earlier `stl`/`obj`/`step` formats are unchanged.
+- `ModelSuccess` and the HTTP `ModelEntry` now retain evaluated `ParamRecord`s (including tolerances) so all export paths can produce drawings.
+- Drawing output is HLR visible outlines only, with curves discretized in SVG; hidden lines, sections, GD&T and dimension chains are not implemented. Tolerance values appear in a table, not auto-placed on dimensions.
+- Tests: 54 (31 default-engine + 22 OCCT + 1 bytecode), including Manifold and OCCT drawing tests.
+- Still open: OCCT-native 2D bevel/square offset and 2D hull, named topology selection, full assembly graph/multi-constraint solver, more mechanical features, language generics/ADT and first-class functions/recursion.
+
 ## 0.19.0 — Parameter tolerances and mechanical parts library
 
 - `param` and component parameter declarations now accept an optional `:tol`/`:tolerance` symmetric length tolerance (mm), including unit suffixes such as `:tol 0.1mm`.

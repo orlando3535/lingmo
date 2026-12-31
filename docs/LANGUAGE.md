@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.19.0）
+# Ling 语言规范（Ling 2 / LingMo v0.20.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -169,6 +169,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
+- 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；只含 HLR 可见轮廓，曲线在 SVG 中离散化，不含隐藏线、剖视或 GD&T。
 - OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。原生截面的 bevel/square 偏移和 2D `hull` 暂不支持；普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID 和迭代索引，暂不支持按名称拾取。
 
 ### 数学
@@ -254,11 +255,11 @@ API / CLI / MCP 的 `params` 会覆盖：
 ## 8. 限制与路线图
 
 当前版本（Rust + Manifold 三角网格内核）：
-- 输出可制造性：STL/OBJ；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
+- 输出可制造性：STL/OBJ/工程图 SVG；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
 - 无多色装配；颜色是模型级。
 - 无文字实体、无草图约束求解；装配层只有单点/单轴 `mate` 刚体对齐，没有装配图、零件实例引用和多约束求解器。
-- 参数 `:tol` 目前是 ± 长度元数据，写入 IR/模型 `params`，还不参与尺寸链分析或工程图标注。
+- 参数 `:tol` 是 ± 长度元数据，写入 IR/模型 `params` 并在工程图参数表中展示；还不参与尺寸链分析或自动尺寸标注。
 - 精度为网格近似；圆/球用分段近似。
 - 不支持读取任意路径的库。
 
-路线图：B-rep / STEP 后端（Kernel ABI 已落地）、字节码执行后端（已落地）、泛型/ADT 类型系统、递归函数与一等函数、装配体与多色、草图约束、工程图与标注、MCP 会话持久化、更多标准组件。
+路线图：B-rep / STEP 后端（Kernel ABI 已落地）、字节码执行后端（已落地）、泛型/ADT 类型系统、递归函数与一等函数、装配体与多色、草图约束、工程图（已有可见轮廓三视图）与标注、MCP 会话持久化、更多标准组件。

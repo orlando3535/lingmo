@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.19.0)**: the Ling 2 compiler, feature-graph bytecode VM, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.20.0)**: the Ling 2 compiler, feature-graph bytecode VM, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, visible-outline SVG engineering drawings and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -44,6 +44,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 | **Manifold fallback** | Mesh CSG, Minkowski fillet/chamfer/shell and section offsets without linking OCCT |
 | **Mechanical features** | `hole` (blind/through/counterbore), simplified `thread`, standalone `loft`, polyline `sweep`, `pattern`/`ring`, and point/axis `mate` assembly alignment |
 | **Visual feedback** | Rust software rasterizer, four-view `sheet`, 360° turntable and transparent renders; no browser or GPU required |
+| **Engineering drawing** | Kernel HLR visible-outline TOP/FRONT/RIGHT SVG with A4 border, title block, projected dimensions and a parameter-tolerance table; curves are discretized |
 | **Reconstruction skill** | `product-360-reconstruct` turns photos/video into a Ling model with scale checks, reference views and a turntable |
 | **Reproducibility and safety** | Content-derived model IDs, `use` path allowlists and `out/`-only MCP exports |
 
@@ -106,6 +107,9 @@ cargo build --release
 # Render a four-view sheet
 ./target/release/lingmo render examples/gear.ling --view sheet --out out/gear-sheet.png
 
+# Export a visible-outline three-view engineering drawing (SVG)
+./target/release/lingmo export examples/flange.ling --format svg --out out/flange-drawing.svg
+
 # Run the MCP server for an AI client
 ./target/release/lingmo mcp
 
@@ -124,6 +128,8 @@ Prebuilt Windows x64 binaries are published on [GitHub Releases](https://github.
 | Phone stand | Gear | Enclosure | Flange (mech library) |
 |---|---|---|---|
 | ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) | ![flange](docs/assets/flange.png) |
+
+Example engineering drawing: [docs/assets/flange-drawing.svg](docs/assets/flange-drawing.svg).
 
 ## Architecture
 
@@ -149,7 +155,7 @@ mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
 - Standalone `loft`/`sweep` currently accept single-loop sections; `sweep` paths are 3D polylines.
 - `thread` is a simplified triangular B-rep internal thread, not an ISO tolerance-certified thread.
 - Topology selection supports direction, normal, nearest point, ID and index; named selection is not implemented.
-- No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), no engineering drawings, sketch constraints or multi-colour assemblies. `:tol` is parameter metadata and is not yet drawn or analysed as a dimension chain.
+- No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), sketch constraints or multi-colour assemblies. Engineering drawing export is a visible-outline three-view SVG only: no hidden lines, sections, GD&T, dimension chains or automatic tolerance placement; `:tol` appears in a parameter table.
 - Generics/ADTs, first-class functions/closures, runtime recursion and further bytecode optimizations are still on the roadmap.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and the Chinese [Current limits](./README.md#limits) for details.
