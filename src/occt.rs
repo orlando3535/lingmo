@@ -706,7 +706,7 @@ impl Kernel for OcctKernel {
     }
 
     fn version(&self) -> String {
-        "OpenCASCADE 8.0.2 (cadrum 0.9.3)".to_string()
+        "OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)".to_string()
     }
 
     fn cube_solid(&self, size: [f64; 3], center: bool) -> SolidShape {
@@ -986,22 +986,26 @@ impl Kernel for OcctKernel {
 
     fn scale_solid(&self, shape: &SolidShape, v: [f64; 3]) -> SolidShape {
         let _guard = lock_occt();
-        if (v[0] - v[1]).abs() > 1e-12 || (v[0] - v[2]).abs() > 1e-12 {
-            return error_solid(
-                KernelError::new(
-                    "KERNEL_UNSUPPORTED",
-                    "OCCT 后端 v1 暂不支持非均匀实体缩放。",
-                )
-                .with_hint("对于精细 B-rep 模型，请改变尺寸参数而不是对已有实体做非均匀缩放。"),
-            );
-        }
+        let uniform = (v[0] - v[1]).abs() <= 1e-12 && (v[0] - v[2]).abs() <= 1e-12;
+        let factors = DVec3::new(v[0], v[1], v[2]);
         match solids_from(shape) {
-            Ok(solids) => make_solids(
-                solids
-                    .into_iter()
-                    .map(|solid| solid.scale(DVec3::ZERO, v[0]))
-                    .collect(),
-            ),
+            Ok(solids) => {
+                let scaled = if uniform {
+                    solids
+                        .into_iter()
+                        .map(|solid| Ok(solid.scale(DVec3::ZERO, v[0])))
+                        .collect::<Result<Vec<_>, cadrum::Error>>()
+                } else {
+                    solids
+                        .into_iter()
+                        .map(|solid| solid.scale_nonuniform(DVec3::ZERO, factors))
+                        .collect::<Result<Vec<_>, cadrum::Error>>()
+                };
+                match scaled {
+                    Ok(solids) => make_solids(solids),
+                    Err(error) => error_solid(cadrum_error(error)),
+                }
+            }
             Err(error) => error_solid(error),
         }
     }

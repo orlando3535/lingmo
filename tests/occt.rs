@@ -43,7 +43,10 @@ fn error_code(failure: &ModelFailure) -> &str {
 fn occt_primitives_booleans_and_metrics() {
     let boxed = build("(part \"b\" (box [10 20 30]))");
     assert!((volume(&boxed) - 6000.0).abs() < 1e-3);
-    assert_eq!(boxed.result["kernel"], "OpenCASCADE 8.0.2 (cadrum 0.9.3)");
+    assert_eq!(
+        boxed.result["kernel"],
+        "OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)"
+    );
 
     let holed = build(
         "(part \"p\" (subtract (box [40 30 10]) (move [20 15 0] (cylinder :h 30 :r 6 :center true :seg 64))))",
@@ -149,9 +152,25 @@ fn occt_hull_builds_a_brep() {
 }
 
 #[test]
+fn occt_nonuniform_scale_is_supported() {
+    let scaled = build("(part \"s\" (scale [2 3 1] (box [10 10 10])))");
+    assert!((volume(&scaled) - 6000.0).abs() < 1e-6);
+    let cylinder = build("(part \"s\" (scale [2 3 1] (cylinder 10 5)))");
+    let cylinder_volume = volume(&cylinder);
+    // OCCT's BRepBuilderAPI_GTransform is exact for planar geometry; for curved
+    // surfaces it converts to B-splines, so allow its approximation error.
+    assert!(
+        (cylinder_volume - 4712.38898038469).abs() < 47.0,
+        "scaled cylinder volume {cylinder_volume}"
+    );
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
-    let scaled = failure("(part \"s\" (scale [2 3 1] (box [10 10 10])))");
-    assert_eq!(error_code(&scaled), "KERNEL_UNSUPPORTED");
+    let sliced = failure("(part \"s\" (extrude (slice (box [10 10 10]) :z 5) :h 1))");
+    assert_eq!(error_code(&sliced), "KERNEL_UNSUPPORTED");
+    let projected = failure("(part \"p\" (extrude (project (box [10 10 10])) :h 1))");
+    assert_eq!(error_code(&projected), "KERNEL_UNSUPPORTED");
 }
 
 #[test]

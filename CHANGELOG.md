@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 — Vendored OCCT binding extension and non-uniform solid scaling
+
+### Binding extension
+- Vendored `cadrum` 0.9.3 under `vendor/cadrum` (path dependency) so LingMo can expose OCCT APIs missing from the published crate.
+- Added `transform_scale_nonuniform` (C++/cxx bridge) using `BRepBuilderAPI_GTransform` and exposed `Solid::scale_nonuniform`.
+- Added `Error::Transform`; changed `shape_bounding_box` to `BRepBndLib::AddOptimal` so B-spline results report tight bounds.
+- OCCT `scale` now supports non-uniform factors. It is exact for planar/polyhedral geometry; OCCT converts curved surfaces to B-splines, so non-planar results carry OCCT's approximation (documented; not hidden as exact).
+- Tests: 36 (26 default-engine + 10 OCCT), adding non-uniform box/cylinder scaling and keeping slice/project as explicit unsupported checks.
+
+### Still open
+- `slice`, `project`, and OCCT-native 2D booleans/offset/fillet still require further binding extensions (`BRepAlgoAPI_Section`, HLR, face/top-level offset) and a native section representation.
+- Arbitrary edge/face picking, holes/threads, standalone loft/sweep, assemblies, drawings, tolerances, mechanical library, generics/ADT, first-class functions/recursion and bytecode remain open.
+
 ## 0.5.0 — OCCT loft extrusion, hull, and selective fillet/chamfer
 
 ### OCCT backend

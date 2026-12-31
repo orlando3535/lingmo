@@ -110,7 +110,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 |---|---|
 | `(move [dx dy dz] geo)` | 平移；截面用二维向量 |
 | `(rotate [rx ry rz] geo)` | 旋转；截面传一个角度（绕 Z） |
-| `(scale s geo)` | 缩放；s 为正数或对应维度向量 |
+| `(scale s geo)` | 缩放；s 为正数或对应维度向量；OCCT 下非均匀向量缩放可用，曲面为 OCCT GTransform B-spline 近似 |
 | `(mirror [nx ny nz] geo)` | 关于过原点的平面镜像；向量是法线 |
 
 ### 圆角/倒角/薄壳
@@ -129,7 +129,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export` |
 
-OCCT 目前仍不支持实体 `slice`、`project`、非均匀缩放；这些会返回 `KERNEL_UNSUPPORTED`。`hull` 与 `:twist/:scale/:div` 挤出已支持（精度边界见 README）；2D 截面的布尔/偏移/倒圆仍由 Manifold 计算，选择器只支持方向/法线筛选。
+OCCT 目前仍不支持实体 `slice`、`project`；这些会返回 `KERNEL_UNSUPPORTED`。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；2D 截面的布尔/偏移/倒圆仍由 Manifold 计算，选择器只支持方向/法线筛选。
 
 ### 数学
 `(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。
@@ -268,7 +268,7 @@ OCCT 目前仍不支持实体 `slice`、`project`、非均匀缩放；这些会�
 ## 7. 约定与限制
 
 - 颜色是**模型级**属性；目前不做多色装配。
-- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 hull 与 twist/scale/div 挤出，但仍不支持 slice、project、非均匀实体缩放；2D 截面的布尔/偏移/倒圆仍用 Manifold。边/面筛选 fillet/chamfer 仅 OCCT 支持，且当前只按方向/法线筛选。
+- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 hull、twist/scale/div 挤出和非均匀实体缩放，但仍不支持 slice、project；2D 截面的布尔/偏移/倒圆仍用 Manifold。边/面筛选 fillet/chamfer 仅 OCCT 支持，且当前只按方向/法线筛选。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
 - 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。

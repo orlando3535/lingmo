@@ -322,12 +322,12 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.5 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.6 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
-- **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、多截面 loft 挤出（`:twist/:scale/:div`）、凸包、按方向/法线选择边或面的 fillet/chamfer、抽壳、度量/网格、STEP 读写。`slice`、`project`、非均匀实体缩放仍未实现，会返回 `KERNEL_UNSUPPORTED`。
-- **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；选择器目前只支持方向/法线筛选，不是任意边/面拾取。
-- **2D 截面**的布尔/偏移/倒圆仍通过 Manifold cross-section 计算；方形/圆形/多边形及刚体变换会保留精确 OCCT profile，布尔后的截面在挤出时会转为平面轮廓。要彻底切到 OCCT 2D 需要扩展 cadrum 未暴露的 OCCT face/offset API。
-- 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要尚缺的 `slice`/`project`/非均匀缩放等操作时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
+- **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）、凸包、按方向/法线选择边或面的 fillet/chamfer、抽壳、度量/网格、STEP 读写。`slice`、`project`仍未实现，会返回 `KERNEL_UNSUPPORTED`。
+- **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器目前只支持方向/法线筛选，不是任意边/面拾取。
+- **2D 截面**的布尔/偏移/倒圆仍通过 Manifold cross-section 计算；方形/圆形/多边形及刚体变换会保留精确 OCCT profile，布尔后的截面在挤出时会转为平面轮廓。要彻底切到 OCCT 2D 需要继续扩展 vendored cadrum 未暴露的 OCCT face/offset API。
+- 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要尚缺的 `slice`/`project` 等操作时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
 - 没有草图约束求解、装配配合、工程图、多色装配、文字实体；没有 Blender 那样的通用建模/雕刻/动画能力。
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
@@ -338,7 +338,7 @@ v0.5 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认�
 - 机械精细建模需要任意边/面拾取、孔/螺纹/倒角特征库、装配约束、公差与工程图；这些是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 路线图（按当前优先级）：
-1. **B-rep 功能对齐**：OCCT 的切片/投影/非均匀缩放、OCCT 原生 2D 布尔/偏移/倒圆、任意边/面拾取、孔与螺纹、抽壳开口、loft/sweep 语言操作。
+1. **B-rep 功能对齐**：OCCT 的切片/投影、OCCT 原生 2D 布尔/偏移/倒圆、任意边/面拾取、孔与螺纹、抽壳开口、loft/sweep 语言操作。
 2. **机械特征库**：轴、键槽、轴承位、螺栓孔、齿轮、卡簧、倒角标注等参数化组件（优先在 OCCT 后端实现精确特征）。
 3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
 4. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。
@@ -367,6 +367,6 @@ MIT。详见 [LICENSE](LICENSE)。
 - [Manifold](https://github.com/elalish/manifold) 几何内核 — Apache-2.0
 - [`manifold3d`](https://crates.io/crates/manifold3d) Rust 绑定 — Apache-2.0
 - [OpenCASCADE](https://dev.opencascade.org/) 几何内核 — LGPL-2.1（含 OCCT LGPL exception）
-- [`cadrum`](https://crates.io/crates/cadrum) Rust 绑定 — MIT
+- [`cadrum`](https://crates.io/crates/cadrum) Rust 绑定 — MIT；仓库内 `vendor/cadrum` 是带 LingMo 扩展的 0.9.3 副本（GTransform、最优包围盒）
 - 许可文本见 `licenses/`；第三方说明见 `THIRD_PARTY_NOTICES.md`。
 - Rust crates：`serde_json`、`sha2`、`png`、`clap`、`tiny_http`、`base64`

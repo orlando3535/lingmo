@@ -131,8 +131,6 @@ dependencies = [
 [[package]]
 name = "cadrum"
 version = "0.9.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d25d0d8f2fcd2f86064379c799ba260c82cf873a248b916282ea952282acc9e"
 dependencies = [
  "cc",
  "cxx",
@@ -545,7 +543,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "lingmo"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "cadrum",

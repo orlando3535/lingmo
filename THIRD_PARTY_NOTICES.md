@@ -11,6 +11,9 @@ software:
   - Exception: `licenses/OCCT_LGPL_EXCEPTION.txt`
 - **cadrum** (Rust OCCT bindings) — MIT — <https://github.com/lzpel/cadrum>
   - License: `licenses/cadrum-MIT.txt`
+  - LingMo vendors a patched 0.9.3 under `vendor/cadrum` to expose
+    `BRepBuilderAPI_GTransform` and `BRepBndLib::AddOptimal`; the vendored
+    crate retains its MIT license in `vendor/cadrum/LICENSE`.
 - Rust crates listed in `Cargo.lock` retain their own licenses.
 
 The `occt` Cargo feature is enabled by default. Builds can exclude it with
