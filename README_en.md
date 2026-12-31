@@ -1,0 +1,173 @@
+<div align="center">
+
+<img src="./docs/images/lingmo-logo.svg" width="112" height="112" alt="LingMo" />
+
+# LingMo
+
+**Let AI command an exact product modeling engine in its own language.**
+
+Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifold dual kernels · MCP · headless rendering.
+
+> Give AI a Ling program or a set of product photos. It builds the model, renders it, reads the metrics, and iterates. The model is versionable code, not a sequence of mouse clicks.
+
+[![License](./docs/images/badges/license.svg)](./LICENSE)
+![Rust](./docs/images/badges/rust.svg)
+![OCCT](./docs/images/badges/occt.svg)
+![MCP](./docs/images/badges/mcp.svg)
+[![Website](./docs/images/badges/website.svg)](https://orlando3535.github.io/lingmo/)
+
+[中文](./README.md)
+
+</div>
+
+> **Current stage (v0.17.0)**: the Ling 2 compiler, feature-graph bytecode VM, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+
+## Why LingMo
+
+Traditional CAD is designed around pointing, dragging, menus and constraint dialogs. AI is poor at that interface and gets no reliable structured feedback. LingMo makes the engine itself AI-native:
+
+- **The language is the API.** An editable, versionable, diffable Ling source file replaces mouse gestures.
+- **Errors are part of the product.** Every failure has a stable `code`, a message, an actionable hint, a source location and a snippet.
+- **AI can see its result.** Builds return volume, surface area, bounding box, centre of mass, genus, triangle count and PNG views.
+- **Parameters are first-class.** `ling_set` changes parameters without changing the feature graph.
+- **A small, stable tool surface.** MCP exposes seven tools for modeling, tuning, rendering, export and documentation.
+
+## Core capabilities
+
+| Capability | What you get |
+|---|---|
+| **AI-native interfaces** | MCP, CLI and headless HTTP; every build returns metrics, PNG views and structured errors |
+| **Ling language** | S-expressions, parameterized components, `use` libraries, lazy `if`, `assert`, Length/Angle units and compile-time dimension checks |
+| **Bytecode execution** | Feature-graph IR is lowered to per-node bytecode; shared nodes use content-addressed caching for incremental rebuilds |
+| **OCCT B-rep kernel** | Exact primitives, booleans, fillet/chamfer, shell, native 2D sections, HLR projection, STEP I/O, hull and mechanical features |
+| **Manifold fallback** | Mesh CSG, Minkowski fillet/chamfer/shell and section offsets without linking OCCT |
+| **Mechanical features** | `hole` (blind/through/counterbore), simplified `thread`, standalone `loft`, polyline `sweep`, `pattern`/`ring` |
+| **Visual feedback** | Rust software rasterizer, four-view `sheet`, 360° turntable and transparent renders; no browser or GPU required |
+| **Reconstruction skill** | `product-360-reconstruct` turns photos/video into a Ling model with scale checks, reference views and a turntable |
+| **Reproducibility and safety** | Content-derived model IDs, `use` path allowlists and `out/`-only MCP exports |
+
+## Kernels
+
+| Kernel | Role | Highlights |
+|---|---|---|
+| **OCCT 8.0.2 / B-rep** (default) | Exact solids and STEP delivery | B-rep primitives/booleans, native `slice`, native section booleans/transforms/fillet/chamfer, round/miter `offset`, HLR `project`, `hole`/`thread`, `loft`/`sweep`, ID/index face-edge selection, STEP import/export |
+| **Manifold / mesh CSG** (`--kernel manifold`) | Fast fallback and no-OCCT builds | Mesh booleans, Minkowski fillet/chamfer/shell, section booleans/offsets/projection, hull; no STEP, HLR, B-rep topology IDs or `thread` |
+
+## Ling in practice
+
+```ling
+(part "phone-stand"
+  (param pw 78 "phone width")
+  (param gap 8 "side gap")
+  (param depth 90 "base depth")
+  (param base-t 6 "base thickness")
+  (param cable true "leave a cable hole")
+
+  (define width (+ pw (* 2 gap)))
+  (define slab (box [width depth base-t]))
+  (define lip (move [0 0 base-t] (box [width 6 15])))
+  (define back (move [0 (- depth 6) base-t] (box [width 6 85])))
+  (if cable
+    (subtract (union slab lip back)
+      (move [(/ width 2) (- depth 3) (+ base-t 18)]
+        (rotate [90 0 0]
+          (cylinder :h 8 :r 5 :center true :seg 32))))
+    (union slab lip back)))
+```
+
+The standard library in `lib/std.ling` includes `enclosure`, `phone-stand`, `bracket`, `cup` and `gear`.
+
+## Photo/video → 360° reconstruction
+
+The installed `product-360-reconstruct` skill closes the loop from media to a parametric model:
+
+```text
+photos/video → frame extraction → scale and feature estimates
+             → Ling blockout → renders at reference angles
+             → parameter iteration → 360° turntable + GLB/STL/OBJ + report
+```
+
+It refuses to pretend that a single image determines hidden geometry or absolute scale. Without a reference dimension, it delivers a proportion model marked "scale uncalibrated".
+
+## Quick start
+
+Requirements: Rust 1.85+, CMake, a C++ compiler and network access for the prebuilt OCCT download on the first build.
+
+```bash
+# Clone and build (default OCCT kernel)
+git clone https://github.com/orlando3535/lingmo.git
+cd lingmo
+cargo build --release
+
+# Run a model
+./target/release/lingmo run examples/gear.ling --set teeth=16 --set r=36
+
+# Render a four-view sheet
+./target/release/lingmo render examples/gear.ling --view sheet --out out/gear-sheet.png
+
+# Run the MCP server for an AI client
+./target/release/lingmo mcp
+
+# Headless HTTP API
+./target/release/lingmo serve
+```
+
+Windows users should use MSYS2 UCRT64; detailed instructions, including the OCCT linker workaround, are in the [Chinese README](./README.md#quickstart). `cargo build --release --no-default-features` builds the Manifold-only fallback.
+
+## Download
+
+Prebuilt Windows x64 binaries are published on [GitHub Releases](https://github.com/orlando3535/lingmo/releases). Linux and macOS builds currently come from source.
+
+## Examples
+
+| Phone stand | Gear | Enclosure |
+|---|---|---|
+| ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) |
+
+## Architecture
+
+```text
+Ling source / parameters
+        │
+        ▼
+parser → compiler → geometry-kind + dimension checks → feature-graph IR
+        │
+        ▼
+BytecodeEvaluator (default) / GraphEvaluator ── NodeCache (content-addressed)
+        │
+        ▼
+builtins → Kernel trait → OcctKernel (default) / ManifoldKernel
+        │
+        ▼
+mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
+```
+
+## Current limits and roadmap
+
+- OCCT 2D `bevel`/`square` offsets and native 2D hull are not implemented; `round`/`miter` are native, and `bevel`/`square` fall back to Manifold for primitive sections.
+- Standalone `loft`/`sweep` currently accept single-loop sections; `sweep` paths are 3D polylines.
+- `thread` is a simplified triangular B-rep internal thread, not an ISO tolerance-certified thread.
+- Topology selection supports direction, normal, nearest point, ID and index; named selection is not implemented.
+- No assembly mate solver, drawings with tolerances, sketch constraints or multi-colour assemblies.
+- Generics/ADTs, first-class functions/closures, runtime recursion and further bytecode optimizations are still on the roadmap.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) and the Chinese [Current limits](./README.md#limits) for details.
+
+## Documentation
+
+The detailed documentation is primarily in Chinese:
+
+- [README (Chinese)](./README.md)
+- [AI manual](docs/ai-manual.md)
+- [Language specification](docs/LANGUAGE.md)
+- [Engine design](docs/ENGINE.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Protocol](docs/PROTOCOL.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Changelog](./CHANGELOG.md)
+
+## Contributing and license
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md), [AGENTS.md](./AGENTS.md), [SUPPORT.md](./SUPPORT.md) and [SECURITY.md](./SECURITY.md) first. Security reports should use private vulnerability reporting.
+
+LingMo is released under the **MIT License**; see [LICENSE](./LICENSE). Manifold, OCCT, cadrum and Rust crate notices are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

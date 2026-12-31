@@ -1,0 +1,62 @@
+name: Bug report
+description: 报告 LingMo 的缺陷或错误行为
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请尽量提供最小复现代码和运行命令；安全漏洞请不要公开提交，见 SECURITY.md。
+  - type: input
+    id: version
+    attributes:
+      label: LingMo version
+      description: "`lingmo --version` 的输出"
+      placeholder: "lingmo 0.17.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: kernel
+    attributes:
+      label: Kernel
+      options:
+        - OCCT / B-rep
+        - Manifold / mesh CSG
+        - both
+        - not sure
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS、架构、Rust 工具链、是否使用 MSYS2
+      placeholder: "Windows 11, x86_64-pc-windows-gnu, Rust 1.85"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: 最小 `.ling` 源码或步骤，以及运行命令
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: 包括错误 JSON、渲染图、体积/包围盒等可验证信息
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / extra context
+      render: shell

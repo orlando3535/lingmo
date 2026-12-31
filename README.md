@@ -1,8 +1,32 @@
+<div align="center">
+
+<img src="./docs/images/lingmo-logo.svg" width="112" height="112" alt="LingMo" />
+
 # LingMo 灵模
 
-> **AI 原生的产品建模引擎。** AI 用它自己的 Ling 语言直接指挥引擎：说一句、建一版、看渲染图、读指标、自己改。
+**让 AI 用自己的语言，直接指挥一个精确的产品建模引擎。**
 
-LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模引擎。它把「产品建模」拆成一组 AI 能可靠调用的原语：
+开源、面向 AI agent、代码即模型的产品建模引擎：Ling 2 语言 · OCCT B-rep / Manifold 双内核 · MCP · 无头渲染。
+
+> 给 AI 一段 Ling 源码或几张产品照片，它就能建模、看渲染、读指标、自己迭代。模型是可版本管理的代码，而不是鼠标操作。
+
+[![License](./docs/images/badges/license.svg)](./LICENSE)
+![Rust](./docs/images/badges/rust.svg)
+![OCCT](./docs/images/badges/occt.svg)
+![MCP](./docs/images/badges/mcp.svg)
+[![Website](./docs/images/badges/website.svg)](https://orlando3535.github.io/lingmo/)
+
+**目录** · [为什么是 LingMo](#why) · [核心能力](#capabilities) · [支持的 Kernel](#kernels) · [Ling 语言](#ling) · [照片/视频 → 360°](#reconstruct) · [快速开始](#quickstart) · [下载](#download) · [示例](#examples) · [架构一览](#architecture) · [当前限制](#limits) · [路线图](#roadmap) · [相关文档](#docs) · [贡献](#contributing) · [许可证](#license)
+
+[English](./README_en.md)
+
+</div>
+
+> **当前阶段（v0.17.0）**：Ling 2 编译器、功能图字节码 VM、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、参数化标准库和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+
+---
+
+LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模引擎。它把产品建模拆成一组 AI 能可靠调用的原语：
 
 - **Ling**：面向 LLM 设计的建模语言（S 表达式、参数化、可复用组件、自检、单位安全）
 - **引擎**：Rust + Kernel ABI；默认 OCCT B-rep（OpenCASCADE 8.0.2），可回退 Manifold 网格 CSG；布尔、变换、阵列、倒圆/倒角、抽壳、STEP 读写
@@ -14,7 +38,9 @@ LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模
 
 ---
 
-## 为什么不是“给 CAD 加个 AI 插件”？
+<a id="why"></a>
+
+## 为什么是 LingMo
 
 传统 CAD 是给鼠标和屏幕设计的：点选边、拖拽、菜单、约束对话框。AI 在这些界面上很笨，而且拿不到可靠的结构化反馈。
 
@@ -28,7 +54,37 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 
 ---
 
-## 特性
+<a id="capabilities"></a>
+
+## 核心能力
+
+| 能力 | 你能得到什么 |
+|---|---|
+| **AI 原生接口** | MCP、CLI 和无头 HTTP；每次运行返回体积、表面积、包围盒、质心、亏格、三角面数、PNG 视图和稳定错误结构 |
+| **Ling 语言** | S 表达式、参数化组件、`use` 标准库、`if` 惰性、`assert` 自检、Length/Angle 单位与编译期维度检查 |
+| **字节码执行层** | 功能图 IR 编译为按节点调用的字节码 VM；共享节点按内容哈希缓存，支持增量重算 |
+| **OCCT B-rep 内核** | 精确图元、布尔、倒圆/倒角、抽壳、原生截面、HLR 投影、STEP 读写、凸包和机械特征 |
+| **Manifold 回退内核** | 网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移；无需 OCCT 链接即可工作 |
+| **机械特征** | `hole` 盲孔/通孔/沉孔、简化 `thread`、独立 `loft`、3D 折线路径 `sweep`、`pattern`/`ring` |
+| **计算机辅助反馈** | 纯 Rust 软件光栅化、四视图 `sheet`、360° 转台、透明背景渲染；不需要浏览器或 GPU |
+| **产品重建技能** | `product-360-reconstruct`：照片/视频抽帧、尺度判断、Ling 建模、对照视角、转台导出 |
+| **可复现与安全** | 结果 `id` 由源码/参数/依赖/颜色决定；`use` 路径白名单；MCP 导出只写 `out/` |
+| **工程接口** | 无头 HTTP API、MCP stdio、Python/Node 冒烟脚本、可插拔 Kernel ABI、标准组件库 |
+
+<a id="kernels"></a>
+
+## 支持的 Kernel
+
+| Kernel | 定位 | 当前重点能力 |
+|---|---|---|
+| **OCCT 8.0.2 / B-rep**（默认） | 精确实体建模与 STEP 交付 | B-rep 图元/布尔、原生 `slice`/截面布尔/变换/倒圆/倒角、round/miter `offset`、HLR `project`、`hole`/`thread`、`loft`/`sweep`、ID/索引边面选择、STEP 导入导出 |
+| **Manifold / mesh CSG**（`--kernel manifold`） | 快速回退、形态学特征和无 OCCT 构建 | 网格布尔、Minkowski 倒圆/倒角/抽壳、截面布尔/偏移/投影、凸包；不支持 STEP、HLR、B-rep 拓扑 ID、`thread` |
+
+默认构建启用 `occt` feature，CLI 默认走 OCCT；`--kernel manifold` 或 `--no-default-features` 可切到 Manifold。两套后端共享同一套 Ling 语言、编译器、IR、字节码 VM、缓存和协议。
+
+---
+
+## 工程特性
 
 - **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 字节码 VM + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
 - **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载；几何种类（Solid/Section/Number/Vector/…）与 Length/Angle 维度在编译期推断并检查，冲突返回 `UNIT_MISMATCH`。
@@ -76,6 +132,8 @@ LingMo 不附带 Web UI。引擎由四部分组成：
 
 ---
 
+<a id="reconstruct"></a>
+
 ## 照片 / 视频 → 360° 产品模型
 
 已创建并安装技能 **`product-360-reconstruct`**（DSH 用户技能目录 + 仓库 `skills/`）。它把这条链路固化下来：
@@ -113,6 +171,8 @@ LingMo 不附带 Web UI。引擎由四部分组成：
 ```
 
 ---
+
+<a id="quickstart"></a>
 
 ## 快速开始
 
@@ -211,6 +271,23 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 ---
 
+<a id="download"></a>
+
+## 下载
+
+预构建二进制发布在 [GitHub Releases](https://github.com/orlando3535/lingmo/releases)。
+
+| 平台 | 产物 |
+|---|---|
+| Windows x64 | [lingmo-v0.17.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.17.0/lingmo-v0.17.0-windows-x86_64.zip) |
+| Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
+
+当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
+
+---
+
+<a id="ling"></a>
+
 ## 一个 Ling 模型
 
 ```ling
@@ -253,6 +330,8 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 ---
 
+<a id="examples"></a>
+
 ## 示例
 
 | 示例 | 展示内容 |
@@ -270,6 +349,8 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 | ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) |
 
 ---
+
+<a id="architecture"></a>
 
 ## 架构一览
 
@@ -292,7 +373,7 @@ Ling 源码 / params
   GraphEvaluator / BytecodeEvaluator ── NodeCache (LRU, cross-build content hash)
         │
         ▼
-  builtins ── Kernel trait ── ManifoldKernel (current backend)
+  builtins ── Kernel trait ── OcctKernel (default) / ManifoldKernel (fallback)
         │
         ▼
   Mesh / 指标 / geometryHash
@@ -306,7 +387,9 @@ Ling 源码 / params
 - `src/compiler.rs`：Ling 2 编译器：作用域、组件内联、参数覆盖、`part`/`use`/`assert` → 节点图
 - `src/ir.rs`：功能图 IR、节点结构哈希、IR JSON
 - `src/dimension.rs`：Length/Angle 维度代数与单位推断（`UNIT_MISMATCH`）
-- `src/kernel.rs`：可插拔 Kernel trait + ManifoldKernel 实现（唯一直接调用 `manifold3d` 的引擎模块）
+- `src/kernel.rs`：可插拔 Kernel trait + ManifoldKernel 实现（直接调用 `manifold3d` 的引擎模块）
+- `src/occt.rs`：OCCT B-rep 后端（图元/布尔/倒圆/截面/HLR/机械特征/STEP）
+- `vendor/cadrum`：带 LingMo 扩展的 cadrum 0.9.3 副本；预构建 OCCT 缺少的 HLR 源码随仓库提供
 - `src/evaluator.rs`：功能图求值器 + 跨构建内容寻址节点缓存
 - `src/bytecode.rs`：功能图到字节码的编译器和栈式 VM（默认求值路径）
 - `src/builtins.rs`：全部内建原语及其元数据（几何计算全部委托给 Kernel）
@@ -322,6 +405,8 @@ Ling 源码 / params
 详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/ENGINE.md](docs/ENGINE.md)；语言规范见 [docs/LANGUAGE.md](docs/LANGUAGE.md)；变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
+
+<a id="limits"></a>
 
 ## 当前限制（说在前面）
 
@@ -340,7 +425,12 @@ v0.17.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
 - 机械精细建模需要按名称拾取、倒角特征库、装配约束、公差与工程图；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
-路线图（按当前优先级）：
+<a id="roadmap"></a>
+
+## 路线图
+
+按当前优先级：
+
 1. **B-rep 功能对齐**：OCCT 原生 2D bevel/square 偏移与 2D hull、按名称的边/面拾取、倒角特征库、抽壳开口、带孔 loft/sweep 与曲线路径。
 2. **机械特征库**：轴、键槽、轴承位、螺栓孔、齿轮、卡簧、倒角标注等参数化组件（优先在 OCCT 后端实现精确特征）。
 3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
@@ -351,16 +441,61 @@ v0.17.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 
 ---
 
+<a id="docs"></a>
+
+## 相关文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/README.md](docs/README.md) | 文档目录与写作约定 |
+| [docs/ai-manual.md](docs/ai-manual.md) | AI agent 的 Ling 速查与建模工作流 |
+| [docs/LANGUAGE.md](docs/LANGUAGE.md) | Ling 2 语法、单位、维度和内建操作 |
+| [docs/ENGINE.md](docs/ENGINE.md) | 编译器、功能图、字节码 VM、缓存与内核设计 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块地图、数据流与工程边界 |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | HTTP API 与 MCP 协议 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 当前状态与下一步路线 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
+| [skills/product-360-reconstruct/SKILL.md](skills/product-360-reconstruct/SKILL.md) | 照片/视频 → 360° 重建技能 |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 第三方组件与许可证 |
+
+<a id="contributing"></a>
+
+## 贡献
+
+我们欢迎 Issue、文档、代码和真实使用反馈。
+
+- 缺陷/建议：[GitHub Issues](https://github.com/orlando3535/lingmo/issues)；
+- 开发流程和代码约定：[CONTRIBUTING.md](CONTRIBUTING.md)；
+- 给 AI 贡献者的仓库说明：[AGENTS.md](AGENTS.md)；
+- 提交 PR 前请运行 `cargo fmt --check` 和 `cargo test --all-targets`；
+- 安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要公开提交 Issue。
+
+大型功能建议先开 Issue 讨论设计；涉及 OCCT/Manifold 精度边界的改动，必须在文档和测试中说明精确路径与近似路径。
+
+## 社区与支持
+
+- 问题与功能请求：[GitHub Issues](https://github.com/orlando3535/lingmo/issues)
+- 版本发布：[GitHub Releases](https://github.com/orlando3535/lingmo/releases)
+- 支持说明：[SUPPORT.md](SUPPORT.md)
+- 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+
+如果 LingMo 对你的 AI 建模工作有帮助，欢迎给仓库点一个 Star，或提交一个真实的产品重建案例。
+
+---
+
 ## 开发与测试
 
 ```powershell
-cargo test          # 单元/集成测试（默认启用 OCCT，首次会下载/编译预构建 OCCT）
+cargo test                                  # 单元/集成测试（默认启用 OCCT）
+cargo test --all-targets --no-default-features  # 只测试 Manifold 回退内核
 cargo run --release -- check examples\gear.ling
 ```
 
 项目目录里保留了一个早期 Node.js 原型 `prototype-js/`，用于对照语言与渲染算法；**产品实现以 Rust 版 `src/` 为准**。
 
 ---
+
+<a id="license"></a>
 
 ## 许可
 

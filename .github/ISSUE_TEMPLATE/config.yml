@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/orlando3535/lingmo/security/advisories/new
+    about: 请私下报告安全漏洞，不要公开提交 Issue。
+  - name: Documentation
+    url: https://github.com/orlando3535/lingmo/tree/main/docs
+    about: 语言、引擎、协议和 AI 手册。

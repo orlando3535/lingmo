@@ -6,7 +6,9 @@ rust-version = "1.85"
 description = "LingMo (灵模) — an AI-native product modeling engine, written in Rust."
 license = "MIT"
 authors = ["LingMo contributors"]
-homepage = "https://github.com/lingmo/lingmo"
+homepage = "https://orlando3535.github.io/lingmo/"
+repository = "https://github.com/orlando3535/lingmo"
+readme = "README.md"
 keywords = ["ai", "cad", "modeling", "dsl", "mcp", "manifold", "3d"]
 categories = ["command-line-utilities", "graphics"]
 

@@ -3,11 +3,13 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  test:
-    name: Rust tests
+  test-occt:
+    name: Rust tests (OCCT + Manifold)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools
@@ -17,6 +19,19 @@ jobs:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Format check
-        run: cargo fmt --check
+        run: cargo fmt --all -- --check
       - name: Test
         run: cargo test --all-targets
+
+  test-manifold:
+    name: Rust tests (Manifold only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ git
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test without OCCT
+        run: cargo test --all-targets --no-default-features

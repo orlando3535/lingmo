@@ -1,0 +1,38 @@
+name: Feature request
+description: 建议新的建模能力、Ling 语法或工具接口
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 使用场景
+      description: 你在做什么产品/建模任务？现在的痛点是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望行为
+      description: 希望的 Ling 语法、CLI/MCP/HTTP 接口或几何结果
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: 当前替代方案
+      description: 现在如何绕过，或为什么当前操作不够？
+  - type: textarea
+    id: constraints
+    attributes:
+      label: 精度与内核约束
+      description: 是否要求 OCCT 精确 B-rep、STEP、特定公差/单位？如果允许近似请明确说明。
+  - type: dropdown
+    id: kernel
+    attributes:
+      label: 主要内核
+      options:
+        - OCCT / B-rep
+        - Manifold / mesh CSG
+        - both
+        - no preference

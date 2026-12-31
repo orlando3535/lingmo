@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="22" role="img" aria-label="Rust 1.85+">
+  <rect width="128" height="22" rx="4" fill="#0f172a"/>
+  <text x="8" y="15" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">RUST</text>
+  <rect x="52" y="4" width="72" height="14" rx="2" fill="#ce422b"/>
+  <text x="122" y="15" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">1.85+</text>
+</svg>

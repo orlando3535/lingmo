@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LingMo 灵模 — AI 原生产品建模引擎</title>
+  <meta name="description" content="LingMo 是一个开源的 AI 原生产品建模引擎：Ling 2 语言、OCCT B-rep / Manifold 双内核、MCP 与无头渲染。">
+  <meta property="og:title" content="LingMo 灵模 — AI 原生产品建模引擎">
+  <meta property="og:description" content="让 AI 用自己的语言，直接指挥一个精确的产品建模引擎。">
+  <meta property="og:image" content="assets/phone-stand.png">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="hero">
+    <nav class="nav">
+      <a class="brand" href="./">
+        <img src="images/lingmo-logo.svg" alt="" width="28" height="28">
+        <span>LingMo</span>
+      </a>
+      <div class="nav-links">
+        <a href="https://github.com/orlando3535/lingmo">GitHub</a>
+        <a href="https://github.com/orlando3535/lingmo/tree/main/docs">文档</a>
+        <a href="https://github.com/orlando3535/lingmo/releases">发布</a>
+      </div>
+    </nav>
+
+    <div class="hero-inner">
+      <img class="hero-logo" src="images/lingmo-logo.svg" width="112" height="112" alt="LingMo">
+      <p class="eyebrow">AI-NATIVE PRODUCT MODELING</p>
+      <h1>LingMo <span>灵模</span></h1>
+      <p class="lead">让 AI 用自己的语言，直接指挥一个精确的产品建模引擎。</p>
+      <p class="sub">Ling 2 语言 · OCCT B-rep / Manifold 双内核 · MCP · 无头渲染</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/orlando3535/lingmo">在 GitHub 查看</a>
+        <a class="button" href="https://github.com/orlando3535/lingmo/releases">下载发布版</a>
+        <a class="button" href="https://github.com/orlando3535/lingmo/blob/main/README.md">阅读 README</a>
+      </div>
+      <div class="badges">
+        <a href="https://github.com/orlando3535/lingmo/blob/main/LICENSE"><img src="images/badges/license.svg" alt="License MIT"></a>
+        <img src="images/badges/rust.svg" alt="Rust 1.85+">
+        <img src="images/badges/occt.svg" alt="OCCT 8.0.2">
+        <img src="images/badges/mcp.svg" alt="MCP native">
+      </div>
+    </div>
+
+    <div class="hero-shot">
+      <img src="assets/phone-stand.png" alt="LingMo 生成的产品模型">
+    </div>
+  </header>
+
+  <main>
+    <section class="section intro">
+      <p class="section-kicker">为什么是 LingMo</p>
+      <h2>模型是代码，不是鼠标点击。</h2>
+      <p class="section-lead">
+        传统 CAD 为屏幕和鼠标设计。LingMo 反过来把建模拆成 AI 可以可靠调用的原语：
+        可版本管理的 Ling 源码、稳定的错误结构、每次构建的渲染图和指标，以及一个 AI 可以直接调用的 MCP 工具面。
+      </p>
+    </section>
+
+    <section class="section">
+      <div class="grid">
+        <article class="card">
+          <h3>语言即 API</h3>
+          <p>S 表达式 Ling 2 语言，参数化组件、单位与维度检查、编译期几何种类检查。模型可以 diff、可以复现。</p>
+        </article>
+        <article class="card">
+          <h3>双内核</h3>
+          <p>默认 OCCT B-rep 提供精确实体、原生截面、HLR 投影和 STEP；Manifold 提供快速网格 CSG 回退。</p>
+        </article>
+        <article class="card">
+          <h3>看得见的反馈</h3>
+          <p>每次构建返回体积、表面积、包围盒、质心、亏格、三角面数、PNG 视图和结构化错误。</p>
+        </article>
+        <article class="card">
+          <h3>字节码 VM</h3>
+          <p>功能图编译为按节点调用的字节码；共享节点按内容哈希缓存，参数变化只重算受影响特征。</p>
+        </article>
+        <article class="card">
+          <h3>机械特征</h3>
+          <p>布尔、倒圆/倒角、抽壳、多截面 loft、路径 sweep、盲孔/通孔/沉孔和简化内螺纹。</p>
+        </article>
+        <article class="card">
+          <h3>照片/视频重建</h3>
+          <p><code>product-360-reconstruct</code> 技能把抽帧、尺度判断、建模、对照渲染和 360° 转台串成闭环。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section split">
+      <div>
+        <p class="section-kicker">一个 Ling 模型</p>
+        <h2>给 AI 一段源码，<br>它自己看结果再改。</h2>
+        <p class="section-lead">
+          这段 Ling 定义了一个参数化手机支架。AI 可以调用 <code>ling_run</code> 构建，
+          读取指标与渲染图，再用 <code>ling_set</code> 调整参数；不需要 UI 状态。
+        </p>
+        <p class="section-lead">
+          需要交付 STEP B-rep、STL、OBJ、多视角或 360° 转台时，使用同一个模型和同一套缓存。
+        </p>
+      </div>
+      <pre class="code"><code>(part "phone-stand"
+  (param pw 78 "手机宽度")
+  (param gap 8 "两侧间隙")
+  (param depth 90 "底座深度")
+  (param base-t 6 "底板厚度")
+  (param cable true "是否留充电线孔")
+
+  (define width (+ pw (* 2 gap)))
+  (define slab (box [width depth base-t]))
+  (define lip (move [0 0 base-t] (box [width 6 15])))
+  (define back (move [0 (- depth 6) base-t] (box [width 6 85])))
+  (if cable
+    (subtract (union slab lip back)
+      (move [(/ width 2) (- depth 3) (+ base-t 18)]
+        (rotate [90 0 0]
+          (cylinder :h 8 :r 5 :center true :seg 32))))
+    (union slab lip back)))</code></pre>
+    </section>
+
+    <section class="section">
+      <p class="section-kicker">Kernel ABI</p>
+      <h2>一个编译管线，两个几何后端。</h2>
+      <div class="kernel-grid">
+        <article class="kernel-card">
+          <span class="tag">默认</span>
+          <h3>OCCT 8.0.2 / B-rep</h3>
+          <p>真实 B-rep、精确布尔、原生 <code>slice</code>、截面布尔/变换/倒圆/倒角、round/miter offset、HLR 投影、hole/thread、STEP 导入导出。</p>
+        </article>
+        <article class="kernel-card">
+          <span class="tag muted">回退</span>
+          <h3>Manifold / Mesh CSG</h3>
+          <p>网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移/投影/凸包；不链接 OCCT 也能运行。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section download">
+      <p class="section-kicker">快速开始</p>
+      <h2>克隆、构建、让 AI 开始建模。</h2>
+      <pre class="code compact"><code>git clone https://github.com/orlando3535/lingmo.git
+cd lingmo
+cargo build --release
+
+./target/release/lingmo run examples/gear.ling --set teeth=16
+./target/release/lingmo render examples/gear.ling --view sheet
+./target/release/lingmo mcp</code></pre>
+      <div class="actions centered">
+        <a class="button primary" href="https://github.com/orlando3535/lingmo/releases">下载 Windows 发布版</a>
+        <a class="button" href="https://github.com/orlando3535/lingmo/blob/main/docs/ROADMAP.md">查看路线图</a>
+        <a class="button" href="https://github.com/orlando3535/lingmo/blob/main/CONTRIBUTING.md">参与贡献</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>
+      <strong>LingMo 灵模</strong>
+      <p>开源 AI 原生产品建模引擎 · MIT License</p>
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/orlando3535/lingmo">GitHub</a>
+      <a href="https://github.com/orlando3535/lingmo/issues">Issues</a>
+      <a href="https://github.com/orlando3535/lingmo/blob/main/docs/README.md">文档</a>
+      <a href="https://github.com/orlando3535/lingmo/blob/main/THIRD_PARTY_NOTICES.md">第三方许可</a>
+    </div>
+  </footer>
+</body>
+</html>
