@@ -204,6 +204,24 @@ pub trait Kernel: Send + Sync {
         )
     }
 
+    /// Sweep a single-loop section along a helix with given radius, pitch and height.
+    fn sweep_helix(
+        &self,
+        section: &SectionShape,
+        radius: f64,
+        pitch: f64,
+        height: f64,
+        axis: [f64; 3],
+        start: [f64; 3],
+        x_ref: [f64; 3],
+    ) -> Result<SolidShape, KernelError> {
+        let _ = (section, radius, pitch, height, axis, start, x_ref);
+        Err(
+            KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持 helical sweep。")
+                .with_hint("使用 OCCT 内核进行螺旋扫掠。"),
+        )
+    }
+
     fn union_solids(&self, shapes: &[&SolidShape]) -> SolidShape;
     fn subtract_solids(&self, shapes: &[&SolidShape]) -> SolidShape;
     fn intersect_solids(&self, shapes: &[&SolidShape]) -> SolidShape;

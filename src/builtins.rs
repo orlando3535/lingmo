@@ -112,6 +112,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         aliases: &[],
     },
     BuiltinDef {
+        name: "thread",
+        group: "feature",
+        sig: "(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)",
+        desc: "内螺纹孔特征（简化三角牙型）。先切大径孔，再沿螺旋线并合牙型脊；:tooth 默认 0.6×pitch。",
+        aliases: &[],
+    },
+    BuiltinDef {
         name: "union",
         group: "boolean",
         sig: "(union a b ...)",
@@ -882,6 +889,34 @@ fn z_axis_euler(target: [f64; 3], what: &str) -> Result<[f64; 3], LingError> {
         0.0
     };
     Ok([0.0, beta, gamma])
+}
+
+fn through_axis_length(
+    kernel: &dyn Kernel,
+    solid: &SolidShape,
+    at: [f64; 3],
+    inward: [f64; 3],
+) -> Result<f64, LingError> {
+    let Some((min, max)) = kernel.solid_bounding_box(solid) else {
+        return Err(fail(
+            "GEOMETRY_ERROR",
+            "无法计算贯穿长度：实体边界为空。",
+            "",
+        ));
+    };
+    let mut longest: f64 = 0.0;
+    for x in [min[0], max[0]] {
+        for y in [min[1], max[1]] {
+            for z in [min[2], max[2]] {
+                let distance =
+                    (x - at[0]) * inward[0] + (y - at[1]) * inward[1] + (z - at[2]) * inward[2];
+                if distance > longest {
+                    longest = distance;
+                }
+            }
+        }
+    }
+    Ok(longest)
 }
 
 fn looks_like_point(value: &Value) -> bool {
@@ -1872,6 +1907,139 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                 shapes.push(cutter);
             }
             Ok(Value::Solid(kernel.subtract_solids(&shapes)))
+        }
+        "thread" => {
+            unknown_kw(
+                &args,
+                &[
+                    "r", "radius", "pitch", "depth", "h", "at", "axis", "through", "tooth", "seg",
+                ],
+                "thread",
+            )?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "thread 需要 1 个实体作为位置参数。",
+                    "例如 (thread (box [20 20 20]) :r 3 :pitch 1.5 :depth 10 :at [10 10 20])。",
+                ));
+            }
+            let solid = as_solid(&args.pos[0], "thread 的 solid")?;
+            let r = match pick(&args, &["r", "radius"])? {
+                Some(value) => positive(value, "thread 的 r")?,
+                None => return Err(fail("ARG_COUNT", "thread 缺少大径半径 :r。", "例如 :r 3。")),
+            };
+            let pitch = match pick(&args, &["pitch"])? {
+                Some(value) => positive(value, "thread 的 pitch")?,
+                None => {
+                    return Err(fail(
+                        "ARG_COUNT",
+                        "thread 缺少螺距 :pitch。",
+                        "例如 :pitch 1.5。",
+                    ))
+                }
+            };
+            let at = match pick(&args, &["at"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(3), "thread 的 at")?;
+                    [v[0], v[1], v[2]]
+                }
+                None => {
+                    return Err(fail(
+                        "ARG_COUNT",
+                        "thread 缺少开口点 :at。",
+                        "例如 :at [10 10 20]。",
+                    ))
+                }
+            };
+            let axis = match pick(&args, &["axis"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(3), "thread 的 axis")?;
+                    [v[0], v[1], v[2]]
+                }
+                None => [0.0, 0.0, 1.0],
+            };
+            let axis = {
+                let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+                if !len.is_finite() || len <= 1e-12 {
+                    return Err(fail("VALUE_RANGE", "thread 的 axis 不能是零向量。", ""));
+                }
+                [axis[0] / len, axis[1] / len, axis[2] / len]
+            };
+            let through = as_bool_kw(&args, &["through"], false, "thread 的 through")?;
+            let depth = match pick(&args, &["depth", "h"])? {
+                Some(value) => Some(positive(value, "thread 的 depth")?),
+                None => None,
+            };
+            if through && depth.is_some() {
+                return Err(fail(
+                    "DUPLICATE_ARG",
+                    "thread 同时给出了 :through true 和 :depth。",
+                    "通孔螺纹不需要深度；盲孔螺纹不需要 through。",
+                ));
+            }
+            let depth = if through {
+                None
+            } else {
+                Some(depth.ok_or_else(|| {
+                    fail(
+                        "ARG_COUNT",
+                        "thread 缺少 :depth，或应指定 :through true。",
+                        "",
+                    )
+                })?)
+            };
+            let tooth = match pick(&args, &["tooth"])? {
+                Some(value) => positive(value, "thread 的 tooth")?,
+                None => 0.6 * pitch,
+            };
+            if tooth >= r {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    "thread 的 tooth 必须小于大径半径 :r。",
+                    "",
+                ));
+            }
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            let inward = [-axis[0], -axis[1], -axis[2]];
+            let through_len = if through {
+                Some(through_axis_length(kernel, solid, at, inward)?)
+            } else {
+                None
+            };
+            let hole_len = match depth {
+                Some(depth) => depth,
+                None => through_len.unwrap_or(0.0) + 1.0,
+            };
+            let thread_len = match depth {
+                Some(depth) => depth,
+                None => through_len.unwrap_or(0.0) + pitch,
+            };
+            let eps = 1e-3;
+            let base = [
+                at[0] + axis[0] * eps,
+                at[1] + axis[1] * eps,
+                at[2] + axis[2] * eps,
+            ];
+            let euler = z_axis_euler(inward, "thread 的 inward axis")?;
+            let hole_cutter = {
+                let cylinder = kernel.cylinder_solid(hole_len + eps, r, r, seg, false);
+                let rotated = kernel.rotate_solid(&cylinder, euler);
+                kernel.translate_solid(&rotated, base)
+            };
+            let cut = kernel.subtract_solids(&[solid, &hole_cutter]);
+            let width = pitch * 0.5;
+            let profile = kernel.poly_section(&[vec![
+                [eps, -width * 0.5],
+                [eps, width * 0.5],
+                [eps - tooth, 0.0],
+            ]]);
+            let x_ref = if inward[0].abs() > 0.9 {
+                [0.0, 1.0, 0.0]
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            let ridge = kernel.sweep_helix(&profile, r, pitch, thread_len, inward, at, x_ref)?;
+            Ok(Value::Solid(kernel.union_solids(&[&cut, &ridge])))
         }
         "union" | "subtract" | "intersect" => {
             let min = if def.name == "union" { 1 } else { 2 };

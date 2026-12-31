@@ -1184,6 +1184,45 @@ impl Kernel for OcctKernel {
         Ok(make_solid(solid))
     }
 
+    fn sweep_helix(
+        &self,
+        section: &SectionShape,
+        radius: f64,
+        pitch: f64,
+        height: f64,
+        axis: [f64; 3],
+        start: [f64; 3],
+        x_ref: [f64; 3],
+    ) -> Result<SolidShape, KernelError> {
+        let _guard = lock_occt();
+        if radius <= 0.0 || pitch <= 0.0 || height <= 0.0 {
+            return Err(KernelError::new(
+                "VALUE_RANGE",
+                "sweep_helix 需要正的半径、螺距和高度。",
+            ));
+        }
+        let axis = DVec3::new(axis[0], axis[1], axis[2]);
+        let x_ref = DVec3::new(x_ref[0], x_ref[1], x_ref[2]);
+        let start = DVec3::new(start[0], start[1], start[2]);
+        let helix = Edge::helix(radius, pitch, height, axis, x_ref)
+            .map_err(cadrum_error)?
+            .translate(start);
+        let helix_start = helix.start_point();
+        let tangent = helix.start_tangent();
+        let radial = (helix_start - start)
+            .try_normalize()
+            .ok_or_else(|| KernelError::new("GEOMETRY_ERROR", "sweep_helix 起点退化。"))?;
+        let data = section_data(section)?;
+        let edges = section_loop_edges(&data)?;
+        let profile: Vec<Edge> = edges
+            .into_iter()
+            .map(|edge| edge.align_z(tangent, radial).translate(helix_start))
+            .collect();
+        let solid = Solid::sweep(profile.iter(), std::iter::once(&helix), Frame::Torsion)
+            .map_err(cadrum_error)?;
+        Ok(make_solid(solid))
+    }
+
     fn union_solids(&self, shapes: &[&SolidShape]) -> SolidShape {
         match self.boolean_solids(shapes, BooleanOp::Union) {
             Ok(shape) => shape,

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0 — Simplified internal thread feature
+
+- Added `(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)`.
+- The feature cuts a major-diameter hole and unions a helical ridge made by sweeping a closed triangular profile along an OCCT helix with `Frame::Torsion`. `:tooth` defaults to `0.6 × pitch`, and `:through`/`:depth` follow the `hole` conventions.
+- The thread is an exact B-rep of a simplified triangular profile, not an ISO tolerance-certified thread; it is currently available only on the OCCT kernel.
+- Added chainable `Kernel::sweep_helix` and compiler/dimension checks for `thread`.
+- Tests: 46 (27 default-engine + 19 OCCT), adding blind, through, side-axis thread checks and a missing-pitch error check.
+- Still open: 2D bevel/square offset, 2D hull, per-ID/name selection, curved sweep paths, holed loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.14.0 — Hole feature
 
 - Added `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth])`.

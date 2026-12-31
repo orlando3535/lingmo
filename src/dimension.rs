@@ -722,6 +722,16 @@ fn infer_op(
             require_kws(ctx, kw, &["seg"], Exponents::ZERO, "hole", loc)?;
             Ok(None)
         }
+        "thread" => {
+            require_kws(ctx, kw, &["r", "radius"], Exponents::LENGTH, "thread", loc)?;
+            require_kws(ctx, kw, &["pitch"], Exponents::LENGTH, "thread", loc)?;
+            require_kws(ctx, kw, &["depth", "h"], Exponents::LENGTH, "thread", loc)?;
+            require_kws(ctx, kw, &["at"], Exponents::LENGTH, "thread", loc)?;
+            require_kws(ctx, kw, &["axis"], Exponents::ZERO, "thread", loc)?;
+            require_kws(ctx, kw, &["tooth"], Exponents::LENGTH, "thread", loc)?;
+            require_kws(ctx, kw, &["seg"], Exponents::ZERO, "thread", loc)?;
+            Ok(None)
+        }
         "fillet" => {
             require_pos(ctx, pos, 1, Exponents::LENGTH, "fillet 的 r", loc)?;
             require_kws(ctx, kw, &["r", "radius"], Exponents::LENGTH, "fillet", loc)?;

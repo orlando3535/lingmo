@@ -451,6 +451,48 @@ fn occt_hole_feature() {
 }
 
 #[test]
+fn occt_thread_feature() {
+    let plain = build("(part \"t\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20]))");
+    let threaded =
+        build("(part \"t\" (thread (box [20 20 20]) :r 3 :pitch 1.5 :depth 10 :at [10 10 20]))");
+    let plain_volume = volume(&plain);
+    let threaded_volume = volume(&threaded);
+    assert!(
+        threaded_volume > plain_volume + 5.0,
+        "threaded blind volume {threaded_volume} vs plain {plain_volume}"
+    );
+    assert!(
+        threaded_volume < plain_volume + 200.0,
+        "threaded blind volume {threaded_volume} vs plain {plain_volume}"
+    );
+
+    let plain_through =
+        build("(part \"t\" (hole (box [20 20 20]) :r 3 :through true :at [10 10 20]))");
+    let threaded_through = build(
+        "(part \"t\" (thread (box [20 20 20]) :r 3 :pitch 1.5 :through true :at [10 10 20]))",
+    );
+    assert!(
+        volume(&threaded_through) > volume(&plain_through) + 5.0
+            && volume(&threaded_through) < volume(&plain_through) + 250.0,
+        "threaded through volume {} vs plain {}",
+        volume(&threaded_through),
+        volume(&plain_through)
+    );
+
+    let side = build(
+        "(part \"t\" (thread (box [20 20 20]) :r 3 :pitch 1.5 :depth 10 :at [20 10 10] :axis [1 0 0]))",
+    );
+    assert!(
+        volume(&side) > plain_volume + 5.0 && volume(&side) < plain_volume + 200.0,
+        "side threaded volume {} vs plain {plain_volume}",
+        volume(&side)
+    );
+
+    let missing = failure("(part \"t\" (thread (box [20 20 20]) :r 3 :depth 10 :at [10 10 20]))");
+    assert_eq!(error_code(&missing), "ARG_COUNT");
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let bevel = failure(
         "(part \"p\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1 :join \"bevel\") :h 1))",
