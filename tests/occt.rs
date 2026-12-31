@@ -71,10 +71,16 @@ fn occt_fillet_and_chamfer_selection() {
     let all_fillet = build("(part \"f\" (fillet (box [40 30 20]) :r 2))");
     let vertical = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :edge-axis [0 0 1]))");
     let top = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :face-normal [0 0 1]))");
+    let edge_point = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :edge-point [0 0 10]))");
+    let face_point = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :face-point [20 15 20]))");
     assert!(volume(&vertical) > volume(&all_fillet));
     assert!(volume(&vertical) < 24000.0);
     assert!(volume(&top) > volume(&all_fillet));
     assert!(volume(&top) < 24000.0);
+    assert!(volume(&edge_point) > volume(&all_fillet));
+    assert!(volume(&edge_point) < 24000.0);
+    assert!(volume(&face_point) > volume(&all_fillet));
+    assert!(volume(&face_point) < 24000.0);
 
     let all_chamfer = build("(part \"f\" (chamfer (box [40 30 20]) :c 1))");
     let vertical_chamfer = build("(part \"f\" (chamfer (box [40 30 20]) :c 1 :edge-axis [0 0 1]))");

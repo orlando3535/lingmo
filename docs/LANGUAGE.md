@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.6）
+# Ling 语言规范（Ling 2 / LingMo v0.6.1）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -147,17 +147,17 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(mirror [nx ny nz] geometry)`
 
 ### 圆角 / 倒角 / 壳 / 偏移
-- `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）或 `:face-normal [0 0 1]`（选外法线方向的面，倒其边）
-- `(chamfer geometry :c 1)` — 全边倒角；同样支持 `:edge-axis` / `:face-normal`
+- `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）、`:face-normal [0 0 1]`（选外法线方向的面）或 `:edge-point [x y z]` / `:face-point [x y z]`（选最近边/面），再倒其边
+- `(chamfer geometry :c 1)` — 全边倒角；同样支持 `:edge-axis` / `:face-normal` / `:edge-point` / `:face-point`
 - `(shell solid :t 2 :seg 24)` — 封闭抽壳
 - `(offset section :d 2 :join "round" :seg 32 :miter 2)` — 仅截面
 
-默认 OCCT 内核下，这些操作是 B-rep 全边精确 fillet/chamfer 与 shell；切到 Manifold（`--kernel manifold`）时变为形态学 Minkowski 和/差，对复杂形状可能较慢且只处理凸边/凸角。`:edge-axis`/`:face-normal` 在 Manifold 下返回 `KERNEL_UNSUPPORTED`。半径/壁厚过大会返回 `VALUE_RANGE` 或 `KERNEL_UNSUPPORTED`。`shell` 没有开口；开口容器用布尔差集或标准库 `enclosure`。
+默认 OCCT 内核下，这些操作是 B-rep 全边精确 fillet/chamfer 与 shell；切到 Manifold（`--kernel manifold`）时变为形态学 Minkowski 和/差，对复杂形状可能较慢且只处理凸边/凸角。带选择器的调用在 Manifold 下返回 `KERNEL_UNSUPPORTED`。半径/壁厚过大会返回 `VALUE_RANGE` 或 `KERNEL_UNSUPPORTED`。`shell` 没有开口；开口容器用布尔差集或标准库 `enclosure`。
 
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
-- OCCT 内核仍不支持的实体操作（`slice`、`project`）会返回 `KERNEL_UNSUPPORTED`；2D 截面的布尔/偏移/倒圆仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择目前只支持方向/法线筛选，不支持任意边 ID/位置拾取。
+- OCCT 内核仍不支持的实体操作（`slice`、`project`）会返回 `KERNEL_UNSUPPORTED`；2D 截面的布尔/偏移/倒圆仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线和最近点，不支持按边 ID/名称拾取。
 
 ### 数学
 - 算术：`+ - * / % ^ pow`

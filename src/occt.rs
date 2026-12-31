@@ -650,6 +650,36 @@ fn selected_edge_ids(
                 }
             }
         }
+        EdgeSelection::EdgesNear(point) => {
+            let point = DVec3::new(point[0], point[1], point[2]);
+            let mut best = f64::INFINITY;
+            for edge in solid.iter_edge() {
+                let distance = (edge.project(point).0 - point).length();
+                if distance < best - 1e-7 {
+                    best = distance;
+                    edges.clear();
+                }
+                if distance <= best + 1e-7 {
+                    edges.insert(edge.id());
+                }
+            }
+        }
+        EdgeSelection::FacesNear(point) => {
+            let point = DVec3::new(point[0], point[1], point[2]);
+            let mut best = f64::INFINITY;
+            for face in solid.iter_face() {
+                let distance = (face.project(point).0 - point).length();
+                if distance < best - 1e-7 {
+                    best = distance;
+                    edges.clear();
+                }
+                if distance <= best + 1e-7 {
+                    for edge in face.iter_edge() {
+                        edges.insert(edge.id());
+                    }
+                }
+            }
+        }
     }
     Ok(edges)
 }
@@ -1141,7 +1171,7 @@ impl Kernel for OcctKernel {
         if !selected_any {
             return Err(
                 KernelError::new("SELECTION_EMPTY", "fillet 的边/面选择没有选中任何边。")
-                    .with_hint("检查 :edge-axis / :face-normal 的方向，或省略选择器对全部边操作。"),
+                    .with_hint("检查 :edge-axis / :face-normal / :edge-point / :face-point，或省略选择器对全部边操作。"),
             );
         }
         Ok(make_solids(out))
@@ -1212,7 +1242,7 @@ impl Kernel for OcctKernel {
         if !selected_any {
             return Err(
                 KernelError::new("SELECTION_EMPTY", "chamfer 的边/面选择没有选中任何边。")
-                    .with_hint("检查 :edge-axis / :face-normal 的方向，或省略选择器对全部边操作。"),
+                    .with_hint("检查 :edge-axis / :face-normal / :edge-point / :face-point，或省略选择器对全部边操作。"),
             );
         }
         Ok(make_solids(out))

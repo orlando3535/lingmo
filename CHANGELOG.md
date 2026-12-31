@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 — Point-based edge/face selection
+
+- Added `:edge-point` and `:face-point` selectors for OCCT `fillet`/`chamfer`: they pick the closest edge or face to a world-space point, in addition to the existing direction/normal filters.
+- `EdgeSelection` gained `EdgesNear` and `FacesNear`; Manifold still returns `KERNEL_UNSUPPORTED` for filtered selection.
+- Tests remain 36; the OCCT selection test now covers point-selected edge and face fillets.
+- Still open: slice/project/native 2D, arbitrary ID/name selection, holes/threads, standalone loft/sweep, assemblies/drawings/tolerances/library, language type/function/recursion work.
+
 ## 0.6.0 — Vendored OCCT binding extension and non-uniform solid scaling
 
 ### Binding extension

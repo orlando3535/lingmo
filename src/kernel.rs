@@ -117,13 +117,16 @@ pub enum JoinKind {
 ///
 /// `EdgesParallel` keeps edges whose direction is parallel to a vector.
 /// `FacesNormal` keeps edges of faces whose plane normal (or analytic surface
-/// axis) points in the given direction. Only kernels with B-rep topology can
-/// implement the non-`All` variants.
+/// axis) points in the given direction. `EdgesNear` and `FacesNear` pick the
+/// closest edge/face to a world-space point. Only kernels with B-rep topology
+/// can implement the non-`All` variants.
 #[derive(Clone, Debug)]
 pub enum EdgeSelection {
     All,
     EdgesParallel([f64; 3]),
     FacesNormal([f64; 3]),
+    EdgesNear([f64; 3]),
+    FacesNear([f64; 3]),
 }
 
 impl JoinKind {
