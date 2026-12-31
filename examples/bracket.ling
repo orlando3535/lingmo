@@ -1,0 +1,16 @@
+; title: L 形安装支架（Bracket）
+; 演示 pattern 阵列安装孔与标准组件复用。
+(use "std")
+(part "bracket"
+  (param w 80 "宽度 X")
+  (param d 60 "底板深度 Y")
+  (param h 70 "立板高度 Z")
+  (param t 6 "板厚")
+  (param hole-d 6 "孔直径")
+  (param hole-inset 14 "孔到边缘的距离")
+  (param radius 0 "可选外圆角")
+  (color "#3b82f6")
+  (bracket
+    :w w :d d :h h :t t
+    :hole-d hole-d :hole-inset hole-inset
+    :radius radius))

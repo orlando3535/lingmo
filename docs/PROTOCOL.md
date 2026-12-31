@@ -1,0 +1,243 @@
+# LingMo 协议：HTTP API 与 MCP
+
+LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 Ling 语言：
+
+- **CLI**：人/脚本使用（`lingmo run/render/export/serve/mcp`）
+- **HTTP**：Web 查看器和任意 HTTP 客户端使用
+- **MCP**：AI 客户端通过 stdio 使用（推荐给 AI）
+
+所有模型构建共享同一组语义与结果结构，详见 `docs/LANGUAGE.md`。
+
+---
+
+## 1. HTTP API
+
+默认监听 `http://127.0.0.1:4317`。所有响应带 CORS `*` 头。
+
+### `GET /api/health`
+```json
+{"ok":true,"name":"lingmo","version":"0.1.0","kernel":"manifold3d 4.0.0"}
+```
+
+### `GET /api/manual`
+返回 `docs/ai-manual.md`（text/markdown）。
+
+### `GET /api/capabilities`
+返回语言元数据、约定和操作列表：
+```json
+{
+  "language": "Ling",
+  "version": "0.1.0",
+  "kernel": "manifold3d 4.0.0",
+  "conventions": {...},
+  "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
+}
+```
+
+### `GET /api/examples`
+返回示例列表：
+```json
+{"ok":true,"examples":[{"name":"gear","title":"直齿圆柱齿轮（Spur Gear）"}]}
+```
+
+### `GET /api/examples/<name>`
+返回 `{"ok":true,"name":...,"title":...,"source":"..."}`。
+
+### `POST /api/run`
+请求：
+```json
+{"source":"(part \"box\" (box [10 20 30]))","params":{"w":120}}
+```
+- `source` 必填（内联源码）；`params` 可选。
+- 成功返回构建结果，并附带 `links`：
+```json
+{
+  "ok": true,
+  "id": "a1b2…",
+  "model": { "...": "..." },
+  "source": "...",
+  "links": {
+    "mesh": "/api/model/<id>/mesh",
+    "render": "/api/model/<id>/render?view=iso",
+    "sheet": "/api/model/<id>/render?sheet=1",
+    "stl": "/api/model/<id>/export?format=stl",
+    "obj": "/api/model/<id>/export?format=obj"
+  }
+}
+```
+- 失败返回 `{"ok":false,"errors":[...]}`，HTTP 状态仍为 200（便于前端处理）。
+
+### `GET /api/model/<id>/mesh`
+返回：
+```json
+{
+  "positions": [x,y,z,...],
+  "indices": [i,j,k,...],
+  "normals": [nx,ny,nz,...] | null,
+  "vertexCount": 123,
+  "triangleCount": 456
+}
+```
+
+### `GET /api/model/<id>/render`
+查询参数：
+- `view`：`iso`、`iso2`、`front`、`back`、`right`、`left`、`top`、`bottom`
+- `sheet=1`：四视图拼图（顺序：iso、front、top、right）
+- `w`、`h`：像素尺寸；默认 900×675（sheet/turntable 为 1400×1050）
+- `color`：覆盖颜色（`#RRGGBB` 或颜色名）
+- `views`：sheet 的自定义逗号分隔视图列表，例如 `iso,right,top`
+- `azimuth` + `elevation`：自定义相机（度）。azimuth 从 +X 转向 +Y；elevation 为相对 XY 平面的仰角；必须同时提供
+- `transparent=1`：透明背景（RGBA PNG）
+- `turntable=1` 或 `frames=<n>`：360° 转台拼图；`frames` 默认 12，范围 3..72
+- `elevation`：turntable 的相机仰角；默认 20
+
+返回 `image/png`。模型构建时会按 `model.color` 自动使用颜色。
+
+示例：
+```text
+/api/model/<id>/render?view=sheet
+/api/model/<id>/render?azimuth=30&elevation=15&transparent=1
+/api/model/<id>/render?turntable=1&frames=12&elevation=20
+```
+
+### `GET /api/model/<id>/export?format=stl|obj`
+返回二进制 STL 或文本 OBJ；`Content-Disposition` 为附件。
+
+### 静态文件
+- `/` → 查看器
+- `/app.js`、`/style.css`
+- `/vendor/three.module.js`、`/vendor/three.core.js`
+
+模型缓存为最近 32 个，过期后返回 404（重新运行即可）。
+
+---
+
+## 2. MCP 服务器
+
+启动：
+```powershell
+lingmo mcp
+```
+或：
+```json
+{
+  "mcpServers": {
+    "lingmo": {
+      "command": "C:\\path\\to\\lingmo.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+- 传输：stdio；每行一个 JSON-RPC 2.0 消息。
+- 日志只写 stderr，stdout 只输出协议消息。
+- 服务器是**有会话状态**的：最近一次源码、参数和成功构建的模型会被保留。
+- 重启进程会丢失会话状态；AI 应保留源码，或通过 `ling_examples` 重建。
+
+### 初始化
+`initialize` 返回：
+- `protocolVersion`（回显客户端请求）
+- `capabilities.tools.listChanged = false`
+- `serverInfo { name: "lingmo", version }`
+- `instructions`：提示 AI 先读 `ling_manual`
+
+### 工具
+
+#### `ling_manual`
+无参数。返回 Ling 速查手册。
+
+#### `ling_capabilities`
+无参数。返回操作、签名与别名。
+
+#### `ling_examples`
+`{ "name"?: string }`
+- 不传：列出示例
+- 传 `name`：返回完整源码
+
+#### `ling_run`
+```json
+{
+  "source": "…",
+  "params": {"w": 120},
+  "render": true,
+  "view": "iso",
+  "width": 900,
+  "height": 675,
+  "sheet": false,
+  "turntable": false,
+  "frames": 12,
+  "azimuth": null,
+  "elevation": null,
+  "transparent": false
+}
+```
+- `source` 可选：提供时创建/替换当前模型并重置参数（未给 `params` 则为空）；省略时用当前源码与参数重跑。
+- `params` 可选：参数覆盖。
+- `render` 默认 true；成功时返回文本摘要 + base64 PNG image 内容。可用 `turntable/frames` 生成 360° 拼图，用 `transparent` 透明背景，用 `azimuth/elevation` 指定相机角度。
+- 成功文本摘要：
+```json
+{"ok":true,"id":"…","model":{...},"kernel":"manifold3d 4.0.0","warnings":[]}
+```
+- 失败：`isError: true`，文本包含完整结构化错误（含 `source`、`snippet`）。失败时源码会保留，但“上次成功模型”会被清空。
+
+#### `ling_set`
+```json
+{"params": {"w": 130}, "replace": false, "render": true, "view": "iso"}
+```
+- 需要已有当前源码。
+- 默认合并参数；`replace: true` 时整体替换。
+- 成功才提交参数并更新模型；失败时恢复旧参数并清空上次成功模型。
+- 典型循环：`ling_set` 调大/调小参数，查看新渲染图与指标。
+
+#### `ling_render`
+```json
+{"view": "sheet", "width": 1400, "height": 1050, "source": "可选", "params": {...}}
+```
+- 渲染当前模型；`source` 存在时先用它构建（参数重置为传入的 `params` 或空）。
+- `sheet: true` 或 `view: "sheet"` 输出四视图拼图。
+- `turntable: true` + `frames`：输出 360° 拼图；`elevation` 默认 20。
+- `azimuth`/`elevation`：自定义相机角度；`transparent: true`：透明背景。
+- 返回文本元数据 + image 内容。
+
+#### `ling_export`
+```json
+{"format": "stl", "name": "bracket", "source": "可选"}
+```
+- 写入 `<LingMo 包根>/out/<name>.<ext>`，返回绝对路径和字节数。
+- `source` 存在时先构建（参数为空）。
+- 当前只支持 `stl` 和 `obj`。
+
+### 错误行为
+
+- 未知工具 → 工具结果 `isError: true`，文本“未知工具”。
+- 协议级错误（无效 JSON、未知 method）→ JSON-RPC error 对象。
+- 工具执行错误（建模失败、参数错误）→ 正常 `tools/call` 响应，`isError: true`，内容为结构化文本。
+- 图像通过 `{"type":"image","data":"<base64>","mimeType":"image/png"}` 返回。
+
+---
+
+## 3. CLI
+
+```text
+lingmo run <file> [--set k=v] [--json] [--render out.png]
+lingmo check <file> [--json]
+lingmo render <file> [--view iso|sheet] [--sheet] [--width N] [--height N] [--color #RRGGBB] [--azimuth DEG] [--elevation DEG] [--transparent] [--out png]
+lingmo turntable <file> [--frames 12] [--elevation 20] [--width 1400] [--height 1050] [--frames-dir DIR] [--out png]
+lingmo export <file> [--format stl|obj] [--out path]
+lingmo serve [--host 127.0.0.1] [--port 4317]
+lingmo mcp
+lingmo manual
+lingmo capabilities
+lingmo examples
+```
+`--set` 的值按 JSON 解析（数字、布尔、数组、带引号字符串），否则作为普通字符串。
+
+---
+
+## 4. 结果字段与缓存
+
+- `id`：由源码、参数、根文件、依赖哈希和颜色派生的 16 位哈希；相同输入得到相同 `id`。
+- `geometryHash`：网格顶点/索引的哈希。
+- `timing`：评估与网格提取毫秒数（不参与哈希）。
+- HTTP 模型缓存上限 32，LRU 淘汰。
+- 渲染结果不缓存；每次按请求参数重新计算。

@@ -1,0 +1,37 @@
+{
+  "name": "lingmo",
+  "version": "0.1.0",
+  "description": "LingMo (灵模) — an AI-native product modeling engine. Ling is its language; MCP/HTTP are its hands.",
+  "type": "module",
+  "license": "MIT",
+  "author": "LingMo contributors",
+  "homepage": "https://github.com/lingmo/lingmo",
+  "keywords": [
+    "ai",
+    "cad",
+    "modeling",
+    "dsl",
+    "mcp",
+    "llm",
+    "manifold",
+    "3d",
+    "parametric"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "lingmo": "./src/cli.js",
+    "lingmo-mcp": "./src/mcp.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/cli.js serve",
+    "mcp": "node src/mcp.js",
+    "demo": "node src/cli.js run examples/phone-stand.ling --render out/phone-stand.png"
+  },
+  "dependencies": {
+    "manifold-3d": "^4.0.0",
+    "three": "^0.188.0"
+  }
+}

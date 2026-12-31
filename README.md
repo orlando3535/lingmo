@@ -1,0 +1,332 @@
+# LingMo 灵模
+
+> **AI 原生的产品建模引擎。** AI 用它自己的 Ling 语言直接指挥引擎：说一句、建一版、看渲染图、读指标、自己改。
+
+LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模引擎。它把「产品建模」拆成一组 AI 能可靠调用的原语：
+
+- **Ling**：面向 LLM 设计的建模语言（S 表达式、参数化、可复用组件、自检、单位安全）
+- **引擎**：Rust + Manifold 几何内核（WASM 内核的 Rust 绑定），做布尔、变换、阵列、倒圆/倒角、抽壳
+- **反馈**：每次构建都返回体积/表面积/包围盒/质心/连通体/亏格/三角面数 + 渲染图 + 结构化错误
+- **接口**：MCP（AI 直接调用）、HTTP + Web 查看器、CLI
+- **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ
+
+![LingMo 示例：手机支架](docs/assets/phone-stand.png)
+
+---
+
+## 为什么不是“给 CAD 加个 AI 插件”？
+
+传统 CAD 是给鼠标和屏幕设计的：点选边、拖拽、菜单、约束对话框。AI 在这些界面上很笨，而且拿不到可靠的结构化反馈。
+
+LingMo 反过来：**引擎本身就是为 AI 设计的**。
+
+1. **语言就是 API**：AI 写出的模型是一段可版本管理、可 diff、可复现的 Ling 源码，而不是一堆鼠标操作。
+2. **错误是产品**：每个错误有稳定 `code`、中文 `message`、可执行 `hint`、`snippet` 和行列号。AI 不需要猜“为什么失败”。
+3. **让 AI 看见结果**：引擎自带无头渲染器，直接返回 PNG（单视图或四视图）；MCP 返回 image 内容。AI 可以用视觉自检。
+4. **参数是第一等公民**：`ling_set` 只改参数、不改结构，适合“再宽一点/再高一点”的连续迭代。
+5. **工具面小而稳定**：7 个 MCP 工具覆盖建模、调参、渲染、导出和手册；不暴露复杂的 UI 状态。
+
+---
+
+## 特性
+
+- **Rust 引擎**：解析器、求值器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
+- **Ling 语言**
+  - `param` / `define` / `component` / `use` / `if` / `assert` / `color`
+  - 实体：box/cube、cylinder、cone、sphere、torus
+  - 截面：square、circle、poly，`extrude`、`revolve`
+  - 布尔：union、subtract、intersect、hull，2D/3D 同构
+  - 变换：move、rotate、scale、mirror
+  - 阵列：`pattern` 线性、`ring` 圆周
+  - 修形：`fillet` 凸边倒圆、`chamfer` 凸边倒角、`shell` 抽壳、`offset` 截面偏移
+  - 数学：向量/标量运算、三角函数、比较
+  - 单位：mm/cm/m/in/ft/um；角度 deg/rad
+- **标准库** `lib/std.ling`：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`
+- **AI 工具**
+  - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
+  - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`、`/examples`、`/manual`、`/capabilities`
+  - CLI：`run`、`check`、`render`、`turntable`、`export`、`serve`、`mcp`、`manual`、`capabilities`、`examples`
+- **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样），输出 PNG；Web 查看器用 Three.js。
+- **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、透明背景 `--transparent`，以及 `sheet` 四视图。
+- **照片 / 视频重建技能**：`product-360-reconstruct` 把「看图/看视频 → 精准建模 → 预测整圈 360°」固化成可复用的 agent 技能；带抽帧、网格、参考对比、转台 GIF 工具脚本。
+- **Web 工作台**：左侧编辑 Ling、实时参数控件、指标/错误面板；右侧 Three.js 交互视图；AI 接入弹窗。
+- **导出**：二进制 STL、OBJ（含法线）；后续路线图包含 STEP/B-rep。
+- **可复现**：结果 `id` 由源码、参数、依赖和颜色决定；`geometryHash` 标识网格。
+- **安全加载**：`use` 只能读取允许目录；MCP 导出只写入 `out/`。
+
+---
+
+## Web 工作台
+
+`lingmo serve` 会启动一个本地工作台：左侧是 Ling 编辑器和参数控件，右侧是 Three.js 实时视图，下方是指标/错误/导出。它和 MCP 使用同一个 Rust 引擎。
+
+![LingMo Web 工作台](docs/assets/viewer.png)
+
+- 参数控件只发送 `params`，不重发源码——对应 AI 的 `ling_set` 循环
+- 错误卡片显示 `code`、`hint`、行列号和带 `>` 的代码片段
+- “AI 接入”弹窗提供 MCP 配置、可直接复制给 AI 的提示词和语言手册
+- 支持 PNG / 四视图 / STL / OBJ 直接下载
+
+---
+
+## 照片 / 视频 → 360° 产品模型
+
+已创建并安装技能 **`product-360-reconstruct`**（DSH 用户技能目录 + 仓库 `skills/`）。它把这条链路固化下来：
+
+```text
+照片 / 视频
+  → 均匀抽帧 + 关键帧拼图（可选用 grid 量比例）
+  → 识别朝向、比例、特征、尺度证据（无标尺则提示；不伪造绝对尺寸）
+  → 用 Ling 做 blockout（先比例）
+  → 渲染对应角度 → 对比参考图 → 调参数/加特征
+  → 360° 转台（12–24 帧）+ GIF
+  → 逐视角验证 + 置信度说明
+  → 交付 .ling / STL / OBJ / 360° 图 / 报告
+```
+
+在 DSH 或任意接入了 LingMo MCP/CLI 的 agent 里，可以直接说：
+
+> 用 `product-360-reconstruct` 技能，把这个视频/这几张照片里的产品重建成 3D 模型，并生成 360° 展示图。
+
+技能文件：[skills/product-360-reconstruct/SKILL.md](skills/product-360-reconstruct/SKILL.md)  
+辅助脚本：[scripts/product360.py](skills/product-360-reconstruct/scripts/product360.py)（抽帧、拼图、网格、参考对比、GIF）
+
+![360° 转台示例](docs/assets/phone-stand-360.png)
+
+**它会先说清楚边界**：单张照片不可能凭视觉恢复被遮挡结构和绝对尺寸；视频/多视角能显著提高覆盖度。没有用户给的尺寸或参照物时，技能会要求一个尺度依据，或交付带“尺度未校准”标记的比例模型；背面/底面会标成“inferred”。这样“精确”是指**可验证的比例、可见特征和可复现的模型**，不是把猜测包装成测量。
+
+360° 命令示例：
+
+```powershell
+# 360° 拼图 + 每帧（每帧可用于做 GIF/视频）
+.\target\release\lingmo.exe turntable examples\gear.ling --frames 12 --elevation 20 --frames-dir out\gear-360-frames --out out\gear-360.png
+
+# 参照照片角度渲染（透明背景，方便叠加对比）
+.\target\release\lingmo.exe render examples\gear.ling --azimuth 30 --elevation 15 --transparent --out out\gear-ref.png
+```
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- Rust **1.85+**
+- CMake 和一个 C++ 编译器（`manifold3d` 绑定会在首次构建时编译 Manifold C++ 内核）
+- 可选：Node.js（仅用于 `prototype-js/` 和辅助脚本；运行主引擎不需要）
+
+#### Windows（MSYS2 UCRT64）
+
+```powershell
+# 一次性安装工具链
+C:\msys64\usr\bin\pacman.exe -S --noconfirm `
+  mingw-w64-ucrt-x86_64-rust `
+  mingw-w64-ucrt-x86_64-gcc `
+  mingw-w64-ucrt-x86_64-cmake `
+  mingw-w64-ucrt-x86_64-ninja
+
+# 每个新终端
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+New-Item -ItemType Directory -Force target\tmp | Out-Null
+$env:TMP = "$PWD\target\tmp"; $env:TEMP = $env:TMP
+cargo build --release
+```
+
+> 如果 CMake 的 C++ 编译器测试报 `Cannot create temporary file in ...`，把 `TMP`/`TEMP` 指向可写目录（上面的 `target\tmp`）后重试。
+
+#### Linux / macOS
+
+```bash
+# Debian/Ubuntu 示例：sudo apt install build-essential cmake
+cargo build --release
+```
+
+### 启动
+
+```powershell
+# 1) 本地 Web 工作台 + HTTP API
+.\target\release\lingmo.exe serve
+# 打开 http://127.0.0.1:4317/
+
+# 2) 直接跑一个模型
+.\target\release\lingmo.exe run examples\phone-stand.ling
+.\target\release\lingmo.exe run examples\gear.ling --set teeth=16 --set r=36
+.\target\release\lingmo.exe run examples\phone-stand.ling --json
+
+# 3) 渲染
+.\target\release\lingmo.exe render examples\gear.ling --view sheet --out out\gear-sheet.png
+.\target\release\lingmo.exe render examples\cup.ling --view iso --width 1200 --height 900 --out out\cup.png
+.\target\release\lingmo.exe turntable examples\gear.ling --frames 12 --elevation 20 --out out\gear-360.png
+.\target\release\lingmo.exe render examples\phone-stand.ling --azimuth 30 --elevation 15 --transparent --out out\phone-stand-ref.png
+
+# 4) 导出
+.\target\release\lingmo.exe export examples\gear.ling --format stl
+.\target\release\lingmo.exe export examples\bracket.ling --format obj
+
+# 5) MCP 服务器（供 AI 客户端连接）
+.\target\release\lingmo.exe mcp
+```
+
+Linux/macOS 把 `lingmo.exe` 换成 `./target/release/lingmo`。首次构建可能花几分钟编译 Manifold；之后增量构建很快。
+
+### 让 AI 使用它
+
+在 Claude Desktop、Cursor、Claude Code 等支持 MCP 的客户端中加入：
+
+```json
+{
+  "mcpServers": {
+    "lingmo": {
+      "command": "C:\\path\\to\\lingmo.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+然后要求 AI：
+
+> 先调用 `ling_manual`，再用 LingMo 建模。做出一个 120×80×40 的开口外壳，壁厚 2.5，外圆角 4，底部加两个 6mm 安装孔，然后导出 STL。
+
+AI 会自行循环：`ling_run` → 看渲染图 → 读指标 → 修正 → `ling_set`/`ling_run` → `ling_export`。
+
+MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手册原文在 [docs/ai-manual.md](docs/ai-manual.md)。
+
+---
+
+## 一个 Ling 模型
+
+```ling
+; 纯 Ling：手机支架
+(part "phone-stand"
+  (param pw 78 "手机宽度")
+  (param gap 8 "两侧间隙")
+  (param depth 90 "底座深度")
+  (param base-t 6 "底板厚度")
+  (param back-h 85 "靠背高度")
+  (param back-t 6 "靠背厚度")
+  (param lip-h 15 "前挡边高度")
+  (param lip-t 6 "前挡边厚度")
+  (param cable true "是否留充电线孔")
+  (color "#f59e0b")
+
+  (define width (+ pw (* 2 gap)))
+  (define slab (box [width depth base-t]))
+  (define lip (move [0 0 base-t] (box [width lip-t lip-h])))
+  (define back (move [0 (- depth back-t) base-t] (box [width back-t back-h])))
+
+  (if cable
+    (subtract (union slab lip back)
+      (move [(/ width 2) (- depth (/ back-t 2)) (+ base-t 18)]
+        (rotate [90 0 0]
+          (cylinder :h (+ back-t 2) :r 5 :center true :seg 32))))
+    (union slab lip back)))
+```
+
+复用标准库：
+
+```ling
+(use "std")
+(part "enclosure"
+  (param w 110)
+  (param d 80)
+  (param h 42)
+  (enclosure :w w :d d :h h :wall 2.4 :floor 2.4 :radius 4))
+```
+
+---
+
+## 示例
+
+| 示例 | 展示内容 |
+|---|---|
+| [phone-stand.ling](examples/phone-stand.ling) | 纯 Ling、参数、布尔、旋转圆柱打孔、`if` |
+| [enclosure.ling](examples/enclosure.ling) | `use "std"`、参数化外壳、外圆角 |
+| [bracket.ling](examples/bracket.ling) | `pattern` 阵列孔、L 形支架 |
+| [cup.ling](examples/cup.ling) | 圆柱、抽壳式内腔、`ring` 圆周侧孔 |
+| [gear.ling](examples/gear.ling) | 圆周阵列齿形、中心孔、参数化 |
+
+渲染图在 `docs/assets/` 下：
+
+| 手机支架 | 齿轮 | 外壳 |
+|---|---|---|
+| ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) |
+
+---
+
+## 架构一览
+
+```text
+Ling 源码 / params
+        │
+        ▼
+  parser  →  evaluator  →  builtins
+  (S-expr)   (作用域、组件、       │
+              覆盖、assert)        ▼
+                              Manifold (Rust 绑定 → C++ 内核)
+                                     │
+                                     ▼
+                            Mesh / 指标 / geometryHash
+                              │             │
+                              ▼             ▼
+                        软件光栅化       HTTP / MCP / CLI
+                        PNG 渲染        存储与导出 STL/OBJ
+```
+
+- `src/parser.rs`：Ling 读取器，行列定位、单位换算、颜色字面量
+- `src/evaluator.rs`：词法作用域、组件、参数覆盖、`part`、`use`、`assert`
+- `src/builtins.rs`：全部几何/数学原语及其元数据
+- `src/model.rs`：构建管线、指标、哈希、错误格式化
+- `src/render.rs`：软件渲染 + PNG
+- `src/export.rs`：STL / OBJ
+- `src/server.rs`：tiny_http 服务端
+- `src/mcp.rs`：MCP stdio 服务器与会话状态
+- `src/store.rs`：HTTP 模型 LRU 缓存
+- `web/`：单页查看器（Three.js）；`lib/std.ling`：标准组件库
+- `docs/`：语言规范、AI 手册、协议、架构
+
+详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；语言规范见 [docs/LANGUAGE.md](docs/LANGUAGE.md)。
+
+---
+
+## 当前限制（说在前面）
+
+v0.1 是**面向概念设计/结构验证的网格建模引擎**，不是替代 SolidWorks 的完整 B-rep CAD：
+
+- 几何内核是三角网格 CSG；导出 STL/OBJ；**STEP/B-rep 尚未实现**。
+- 没有草图约束求解、装配配合、工程图、多色装配、文字实体。
+- 倒圆/倒角是形态学运算：只处理凸边/凸角，复杂形状较慢。
+- 圆形/球面用分段近似（`:seg` 控制平滑度）。
+- 无网络/云服务；引擎在本机运行。
+- 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
+
+路线图：
+1. 第二几何后端：B-rep / STEP（OCCT 或纯 Rust B-rep），保持 Ling 语法不变。
+2. 装配体、实例、多色材质。
+3. 草图约束、尺寸链、拔模/抽壳/筋等产品特征。
+4. 特征树与增量重算（修改一个 `define` 只重算受影响的子树）。
+5. 标准组件库扩展（外壳螺钉柱、铰链、卡扣、接口开孔）。
+6. 更强的视觉反馈（截面图、标注、爆炸图）。
+
+---
+
+## 开发与测试
+
+```powershell
+cargo test          # 单元/集成测试（会编译 Manifold）
+cargo run --release -- check examples\gear.ling
+```
+
+项目目录里保留了一个早期 Node.js 原型 `prototype-js/`，用于对照语言与渲染算法；**产品实现以 Rust 版 `src/` 为准**。
+
+---
+
+## 许可
+
+MIT。详见 [LICENSE](LICENSE)。
+
+第三方组件：
+- [Manifold](https://github.com/elalish/manifold) 几何内核 — Apache-2.0
+- [`manifold3d`](https://crates.io/crates/manifold3d) Rust 绑定 — Apache-2.0
+- [Three.js](https://threejs.org/) Web 查看器 — MIT（`web/vendor/three.LICENSE`）
+- Rust crates：`serde_json`、`sha2`、`png`、`clap`、`tiny_http`、`base64`

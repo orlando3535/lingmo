@@ -1,0 +1,20 @@
+import Module from 'manifold-3d';
+
+console.log('typeof Module', typeof Module);
+const wasm = typeof Module === 'function' ? await Module() : Module;
+console.log('keys', Object.keys(wasm).slice(0, 30));
+if (typeof wasm.setup === 'function') wasm.setup();
+const { Manifold, CrossSection } = wasm;
+const box = Manifold.cube([10, 20, 30], false);
+const cyl = Manifold.cylinder(50, 4, 4, 32, true);
+const out = box.subtract(cyl);
+console.log('volume', out.volume(), 'area', out.surfaceArea(), 'bbox', out.boundingBox());
+console.log('genus', out.genus(), 'tri', out.numTri(), 'vert', out.numVert());
+const mesh = out.getMesh();
+console.log('mesh fields', Object.keys(mesh), 'numTri', mesh.numTri, 'numVert', mesh.numVert, 'numProp', mesh.numProp, 'triVerts', mesh.triVerts.length);
+const cs = CrossSection.square([5, 5], true);
+const ext = cs.extrude(10, 0, 0, 1, false);
+console.log('ext volume', ext.volume());
+const rev = new CrossSection([[0, 0], [5, 0], [5, 10], [0, 10]]).revolve(64, 360);
+console.log('rev volume', rev.volume(), rev.boundingBox());
+console.log('version', wasm.version?.());

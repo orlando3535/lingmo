@@ -1,0 +1,21 @@
+pub mod builtins;
+pub mod color;
+pub mod env;
+pub mod error;
+pub mod evaluator;
+pub mod examples;
+pub mod export;
+pub mod loader;
+pub mod mcp;
+pub mod model;
+pub mod parser;
+pub mod render;
+pub mod server;
+pub mod store;
+pub mod value;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn version() -> &'static str {
+    VERSION
+}

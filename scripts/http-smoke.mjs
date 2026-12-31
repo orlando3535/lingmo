@@ -1,0 +1,117 @@
+// HTTP smoke test for a running LingMo server.
+// Usage: node scripts/http-smoke.mjs [baseUrl]
+const base = (process.argv[2] || 'http://127.0.0.1:4317').replace(/\/$/, '');
+
+function assert(condition, message) {
+  if (!condition) throw new Error(`assertion failed: ${message}`);
+}
+
+async function getJson(path) {
+  const response = await fetch(base + path);
+  const text = await response.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`${path} did not return JSON (HTTP ${response.status}): ${text.slice(0, 200)}`);
+  }
+  return { response, json };
+}
+
+const health = await getJson('/api/health');
+assert(health.json.ok && health.json.kernel.includes('manifold3d'), 'health');
+
+const manual = await fetch(base + '/api/manual');
+assert(manual.ok && (await manual.text()).includes('LingMo'), 'manual');
+
+const capabilities = await getJson('/api/capabilities');
+assert(capabilities.json.groups.some((g) => g.group === 'shape'), 'capabilities');
+
+const examples = await getJson('/api/examples');
+assert(examples.json.examples.some((e) => e.name === 'gear'), 'examples');
+
+const example = await getJson('/api/examples/gear');
+assert(example.json.source.includes('(use "std")'), 'example source');
+
+const source = [
+  '(use "std")',
+  '(part "http-demo"',
+  '  (param teeth 10)',
+  '  (param r 26)',
+  '  (color "#22c55e")',
+  '  (gear :teeth teeth :r r :tooth-h 7 :tooth-w 5 :t 7 :bore 9))',
+].join('\n');
+
+const runResponse = await fetch(base + '/api/run', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ source }),
+});
+const run = await runResponse.json();
+assert(run.ok, 'run ok');
+assert(run.links && run.links.render && run.links.sheet && run.links.stl, 'links');
+const id = run.id;
+console.log('run:', id, 'volume', run.model.metrics.volume, 'triangles', run.model.metrics.triangles);
+
+const mesh = await getJson(`/api/model/${id}/mesh`);
+assert(mesh.json.positions.length === mesh.json.vertexCount * 3, 'mesh positions');
+assert(mesh.json.indices.length === mesh.json.triangleCount * 3, 'mesh indices');
+
+const png = await fetch(`${base}/api/model/${id}/render?view=iso&w=400&h=300`);
+const pngBytes = new Uint8Array(await png.arrayBuffer());
+assert(png.headers.get('content-type') === 'image/png', 'render content type');
+assert(pngBytes[0] === 0x89 && pngBytes[1] === 0x50 && pngBytes[2] === 0x4e && pngBytes[3] === 0x47, 'png magic');
+console.log('render:', pngBytes.length, 'bytes');
+
+const sheet = await fetch(`${base}/api/model/${id}/render?sheet=1&w=800&h=600`);
+const sheetBytes = new Uint8Array(await sheet.arrayBuffer());
+assert(sheetBytes[0] === 0x89 && sheetBytes.length > 5000, 'sheet png');
+console.log('sheet:', sheetBytes.length, 'bytes');
+
+const turntable = await fetch(`${base}/api/model/${id}/render?turntable=1&frames=6&w=600&h=450`);
+const turntableBytes = new Uint8Array(await turntable.arrayBuffer());
+assert(turntableBytes[0] === 0x89 && turntableBytes.length > 5000, 'turntable png');
+console.log('turntable:', turntableBytes.length, 'bytes');
+
+const custom = await fetch(`${base}/api/model/${id}/render?azimuth=30&elevation=15&transparent=1&w=300&h=200`);
+const customBytes = new Uint8Array(await custom.arrayBuffer());
+assert(customBytes[0] === 0x89 && customBytes.length > 500, 'custom/transparent png');
+console.log('custom transparent:', customBytes.length, 'bytes');
+
+const stl = await fetch(`${base}/api/model/${id}/export?format=stl`);
+const stlBytes = new Uint8Array(await stl.arrayBuffer());
+assert(stlBytes.length === 84 + mesh.json.triangleCount * 50, 'stl size');
+console.log('stl:', stlBytes.length, 'bytes');
+
+const withParams = await fetch(base + '/api/run', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ source, params: { teeth: 12 } }),
+});
+const paramRun = await withParams.json();
+assert(paramRun.ok && paramRun.id !== run.id, 'params change model');
+assert(paramRun.model.params.find((p) => p.name === 'teeth').value === 12, 'param value');
+console.log('params:', paramRun.id, 'volume', paramRun.model.metrics.volume);
+
+const bad = await fetch(base + '/api/run', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ source: '(part "bad" (box [1 2 3]' }),
+});
+const badRun = await bad.json();
+assert(badRun.ok === false && badRun.errors[0].code === 'PARSE_UNCLOSED', 'error response');
+console.log('error:', badRun.errors[0].code);
+
+const missing = await fetch(`${base}/api/model/nope/render`);
+assert(missing.status === 404, 'missing model 404');
+
+const html = await fetch(base + '/');
+const htmlText = await html.text();
+assert(html.ok && htmlText.includes('LingMo'), 'viewer html');
+const app = await fetch(base + '/app.js');
+assert(app.ok, 'viewer js');
+const three = await fetch(base + '/vendor/three.module.js');
+assert(three.ok, 'three.js vendor');
+console.log('viewer: html, app.js, three.js ok');
+
+console.log('HTTP smoke: OK');

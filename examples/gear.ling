@@ -1,0 +1,15 @@
+; title: 直齿圆柱齿轮（Spur Gear）
+; 演示圆周阵列齿形、轴孔与参数化。
+(use "std")
+(part "gear"
+  (param teeth 12 "齿数")
+  (param r 30 "分度圆半径")
+  (param tooth-h 8 "齿高")
+  (param tooth-w 6 "齿宽")
+  (param t 8 "厚度")
+  (param bore 10 "中心孔径")
+  (color "#94a3b8")
+  (gear
+    :teeth teeth :r r
+    :tooth-h tooth-h :tooth-w tooth-w
+    :t t :bore bore))

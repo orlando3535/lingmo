@@ -1,0 +1,236 @@
+# Ling 语言规范（LingMo v0.1）
+
+Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
+
+1. **确定性**：同一份源码 + 同一组参数 → 同一个几何结果。
+2. **可自纠正**：每个错误都有稳定的 `code`、中文 `message`、可执行的 `hint` 和位置。
+3. **低 token 成本**：短小的 S 表达式、隐式单位、默认值。
+4. **可组合**：`component` + `use` 复用产品组件；`param` 暴露可调参数。
+5. **可验证**：引擎返回体积、表面积、包围盒、质心、连通体、亏格、三角面数和渲染图，AI 不靠猜。
+
+---
+
+## 1. 词法
+
+- 空白、`,`：分隔符。
+- 注释：`;` 或 `//` 到行尾。
+- 数字：`123`、`1.5`、`.5`、`1e-3`，可带单位后缀：
+  - 长度：`mm`（默认）、`cm`、`m`、`um`、`in`、`ft`
+  - 角度：`deg`（默认）、`rad`
+  - 带单位的值在解析时统一换算为 mm / 度。
+- 字符串：`"..."` 或 `'...'`，支持 `\n`、`\t`、`\\`、`\"`、`\uXXXX` 等转义。
+- 布尔：`true` / `false`。
+- 颜色字面量：`#RGB` 或 `#RRGGBB`（解析为字符串值）。
+- 符号：除分隔符外的连续字符，例如 `box`、`phone-stand`、`hole-d`、`+`、`>`。
+- 关键字：`:` 加名称，例如 `:center`、`:r`、`:seg`。
+
+## 2. 语法
+
+```text
+program   := form*
+form      := atom | list | vector
+list      := '(' form* ')'
+vector    := '[' form* ']'
+atom      := number | string | symbol | keyword | bool
+```
+
+调用形式是 `(操作 参数...)`，命名参数是 `:key value`。关键字不能当作值使用。
+
+## 3. 求值模型
+
+每个 `part` / `component` / 顶层块按顺序处理“语句”：
+
+```ling
+(param 名称 默认值 ["描述"])    ; 定义可调参数
+(define 名称 表达式)            ; 定义局部变量
+(component 名称 ...)            ; 定义组件
+(use "路径")                    ; 加载库文件
+(color 颜色)                     ; 设置模型级颜色
+(assert 条件 ["说明"])           ; 自检
+```
+
+其它形式都作为表达式求值；块内**最后一个表达式的值**是该块的返回值（`part` 要求它必须是 Solid）。语句本身不参与返回值。
+
+- `if` 是表达式：`(if 条件 真分支 [假分支])`。只求值命中的分支。
+- 真值：`false`、`0`、空字符串、`null` 为假；其余为真。
+- 作用域：词法作用域。`component` 捕获定义环境；调用时创建子环境。
+- 名称可以重定义；后定义覆盖先定义。
+- 顶层 `param` 和 `part` 内 `param` 会记录到结果 `model.params`；组件调用时在**模型作用域**（root 或 part）传入/省略的参数也可能被 `params` 覆盖机制影响。
+
+### 3.1 参数覆盖
+
+API / CLI / MCP 的 `params` 会覆盖：
+- 顶层和 `part` 内的 `param`（按名称）；
+- 在 root/part 作用域直接调用组件时、未显式传值的组件参数（按名称）。
+
+若 `params` 中的名字没有被任何 `param` 使用，构建返回 `UNKNOWN_PARAM`，并在 `hint` 中列出可用名称。这样 AI 不会静默忽略拼错的参数。
+
+### 3.2 组件
+
+```ling
+(component bracket
+  (param w 80 "宽度")
+  (param t 6 "板厚")
+  ...
+  (box [w 60 t]))
+
+(part "b"
+  (bracket :w 100 :t 8))
+```
+
+- 调用参数：关键字优先；位置参数按 `param` 定义顺序绑定。
+- 未传的参数使用默认值；默认值表达式可以引用前面已绑定的参数。
+- 未知参数 → `UNKNOWN_PARAMETER`；重复赋值 → `DUPLICATE_ARG`。
+- 递归深度上限 64。
+
+### 3.3 use 与路径
+
+- `(use "std")` 加载内置 `lib/std.ling`。
+- 相对路径相对于当前文件；裸名称先查找 `lib/<name>.ling`，再查找模型目录 / 包目录。
+- 只能读取允许的根目录：包根、模型目录、模块目录；越界返回 `LOAD_FORBIDDEN`。
+- 循环引用返回 `USE_CYCLE`。
+- 单文件上限 2 MB；依赖文件数上限 64。
+
+---
+
+## 4. 坐标与放置约定
+
+- 长度单位 mm；角单位度；Z 向上；右手系。
+- `box [x y z]` / `square [w h]` 默认从原点向正方向展开；`:center true` 居中。
+- `cylinder` / `cone` 底面在 z=0，圆心在 XY 原点；`:center true` 时沿 Z 居中。
+- `sphere` 以原点为中心。
+- `torus` 在 XY 平面，绕 Z 轴。
+- `extrude` 沿 +Z；`center true` 时上下居中。
+- `revolve` 绕 Y 轴旋转，输出以 Z 为高度轴：截面 x 是半径，y 是高度；轮廓必须在 x ≥ 0 一侧。
+- `mirror` 的向量是平面法线，镜像平面过原点。
+- `pattern` 的 `:step` 是相邻副本的平移；`ring` 的副本中心位于半径 `:radius` 的圆上，角度均分，默认 360°。
+
+---
+
+## 5. 内置操作
+
+### 实体 / 截面
+- `(box [x y z] :center false)`（别名 `cube`）
+- `(square [w h] :center false)`
+- `(cylinder h r :r2 r :seg 64 :center false)`，也可 `(cylinder h r r2)`
+- `(cone h r1 r2 :seg 64 :center false)`
+- `(sphere r :seg 64)`
+- `(torus :r 20 :r2 4 :seg 64)`
+- `(circle r :seg 64)`
+- `(poly [[x y] ...])`（别名 `polygon`）
+- `(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)`
+- `(revolve profile :angle 360 :seg 64)`
+
+### 布尔 / 阵列 / 检查
+- `(union a b ...)`
+- `(subtract a b ...)`（别名 `difference`、`cut`）
+- `(intersect a b ...)`（别名 `intersection`）
+- `(hull a b ...)`
+- `(slice solid :z 0)`
+- `(project solid)`
+- `(pattern geometry :count 3 :step [20 0 0])`
+- `(ring geometry :count 6 :radius 20 :angle 360)`
+
+### 变换
+- `(move [dx dy dz] geometry)`（参数顺序可交换）
+- `(rotate [rx ry rz] geometry)`（截面传角度）
+- `(scale s geometry)`（s 为正数或向量）
+- `(mirror [nx ny nz] geometry)`
+
+### 圆角 / 倒角 / 壳 / 偏移
+- `(fillet geometry :r 2 :seg 24)` — 凸边/凸角倒圆
+- `(chamfer geometry :c 1)` — 凸边/凸角 45° 倒角
+- `(shell solid :t 2 :seg 24)` — 封闭抽壳
+- `(offset section :d 2 :join "round" :seg 32 :miter 2)` — 仅截面
+
+这些操作由 Manifold 的形态学 Minkowski 和/差实现。它们对复杂形状可能较慢；只处理凸边/凸角，凹边保持尖锐。`fillet`/`chamfer` 半径过大会触发 `VALUE_RANGE`。`shell` 没有开口；开口容器用布尔差集或标准库 `enclosure`。
+
+### 数学
+- 算术：`+ - * / % ^ pow`
+- 取值：`min max abs sqrt floor ceil round sign clamp lerp hypot`
+- 三角：`sin cos tan asin acos atan atan2`（角度制）
+- 向量：`dot cross`
+- 比较：`== != > >= < <=`
+- 常量：`pi tau e`
+
+`+`/`-` 对同维向量逐项运算；`*` 支持标量 × 向量；`/` 支持向量 ÷ 标量。`==`/`!=` 支持数字、布尔、字符串和向量；几何体不能直接比较。
+
+---
+
+## 6. 结果与错误
+
+成功：
+
+```json
+{
+  "ok": true,
+  "id": "16 位十六进制",
+  "geometryHash": "16 位十六进制",
+  "model": {
+    "name": "phone-stand",
+    "color": "#f59e0b",
+    "params": [{"name": "pw", "value": 78, "description": "手机宽度", "scope": "part"}],
+    "metrics": {
+      "volume": 0.0, "surfaceArea": 0.0,
+      "boundingBox": {"min": [0,0,0], "max": [0,0,0]},
+      "size": {"x": 0, "y": 0, "z": 0},
+      "center": [0,0,0], "centroid": [0,0,0],
+      "triangles": 0, "vertices": 0, "bodies": 1, "genus": 0,
+      "units": {"length": "mm", "area": "mm^2", "volume": "mm^3"}
+    },
+    "dependencies": [],
+    "warnings": []
+  },
+  "source": "...",
+  "file": null,
+  "kernel": "manifold3d 4.0.0",
+  "timing": {"evaluateMs": 1.0, "extractMs": 1.0}
+}
+```
+
+失败：
+
+```json
+{
+  "ok": false,
+  "errors": [{
+    "code": "UNKNOWN_OPERATION",
+    "message": "未知操作 'boxx'。",
+    "hint": "你是不是想用 'box'？",
+    "phase": "eval",
+    "file": "<inline>",
+    "line": 3, "col": 10,
+    "snippet": "> 3 |   (boxx [10 20 30])"
+  }],
+  "source": "...",
+  "file": null
+}
+```
+
+- `phase`：`parse` / `eval`。
+- 错误码前缀 `PARSE_*` 表示读取阶段失败。
+- 警告 `warnings` 包括：尺寸 > 2000 mm（单位检查）、体积 < 1 mm³、多个不连通实体。
+
+---
+
+## 7. 失败自纠正建议
+
+1. 先看 `code` 和 `hint`，不要逐字阅读长文本。
+2. 看 `snippet` 的 `>` 行，定位到具体括号/操作。
+3. `TYPE_ERROR` 通常意味着把二维截面当三维用（记得 `extrude`/`revolve`）。
+4. `EMPTY_MODEL` 通常是差集把实体全切掉了，或尺寸为零/负数。
+5. `VALUE_RANGE` 通常是半径/阵列/尺寸越界；改到合理范围。
+6. `UNKNOWN_PARAM` 时看 `model.params` 或 `hint` 中的参数名。
+
+---
+
+## 8. 限制与路线图
+
+当前版本（Rust + Manifold 三角网格内核）：
+- 输出可制造性以 STL/OBJ 为主；STEP/B-rep 未实现。
+- 无多色装配；颜色是模型级。
+- 无文字实体、无草图约束求解、无装配配合约束。
+- 精度为网格近似；圆/球用分段近似。
+- 不支持读取任意路径的库。
+
+路线图：B-rep/STEP 后端、装配体与多色、草图约束、工程图与标注、MCP 会话持久化、更多标准组件。

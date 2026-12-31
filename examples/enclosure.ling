@@ -1,0 +1,17 @@
+; title: 电子外壳（Enclosure）
+; 演示 (use "std") 复用标准组件，并暴露一组模型参数。
+(use "std")
+(part "enclosure"
+  (param w 110 "外宽 X")
+  (param d 80 "外深 Y")
+  (param h 42 "总高 Z")
+  (param wall 2.4 "壁厚")
+  (param floor 2.4 "底厚")
+  (param radius 4 "外圆角半径")
+  (param open-top true "是否开口")
+  (color "#64748b")
+  (enclosure
+    :w w :d d :h h
+    :wall wall :floor floor
+    :radius radius
+    :open-top open-top))

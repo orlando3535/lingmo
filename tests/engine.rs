@@ -1,0 +1,359 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use lingmo::model::{build_model, BuildOptions, ModelFailure, ModelSuccess};
+use lingmo::parser::parse;
+use lingmo::render::{render_png, render_turntable, render_view, RenderOptions};
+use lingmo::value::Value;
+
+fn build(source: &str) -> ModelSuccess {
+    build_model(BuildOptions {
+        source: Some(source.to_string()),
+        ..Default::default()
+    })
+    .unwrap_or_else(|failure| panic!("model failed: {}", failure))
+}
+
+fn build_params(source: &str, params: &[(&str, f64)]) -> Result<ModelSuccess, ModelFailure> {
+    let mut map = HashMap::new();
+    for (name, value) in params {
+        map.insert((*name).to_string(), Value::Number(*value));
+    }
+    build_model(BuildOptions {
+        source: Some(source.to_string()),
+        params: map,
+        ..Default::default()
+    })
+}
+
+fn failure(source: &str) -> ModelFailure {
+    build_model(BuildOptions {
+        source: Some(source.to_string()),
+        ..Default::default()
+    })
+    .err()
+    .expect("expected model failure")
+}
+
+fn error_code(failure: &ModelFailure) -> &str {
+    failure.json["errors"][0]["code"].as_str().unwrap_or("")
+}
+
+fn volume(success: &ModelSuccess) -> f64 {
+    success.result["model"]["metrics"]["volume"]
+        .as_f64()
+        .unwrap()
+}
+
+fn size(success: &ModelSuccess) -> [f64; 3] {
+    let s = &success.result["model"]["metrics"]["size"];
+    [
+        s["x"].as_f64().unwrap(),
+        s["y"].as_f64().unwrap(),
+        s["z"].as_f64().unwrap(),
+    ]
+}
+
+#[test]
+fn parser_units_and_comments() {
+    let forms = parse("; comment\n(box [1in 2cm 10mm]) // trailing\n", "<test>").unwrap();
+    assert_eq!(forms.len(), 1);
+    let items = forms[0].list().unwrap();
+    assert_eq!(items[0].symbol(), Some("box"));
+}
+
+#[test]
+fn parser_reports_unclosed_list() {
+    let err = parse("(box [1 2 3]", "<test>").unwrap_err();
+    assert_eq!(err.code, "PARSE_UNCLOSED");
+    assert_eq!(err.loc.unwrap().line, 1);
+}
+
+#[test]
+fn parser_rejects_unknown_unit() {
+    let err = parse("(box [10 20 30px])", "<test>").unwrap_err();
+    assert_eq!(err.code, "PARSE_UNIT");
+}
+
+#[test]
+fn box_metrics_and_units() {
+    let success = build("(part \"box\" (box [1in 2cm 10mm]))");
+    let expected = 25.4 * 20.0 * 10.0;
+    assert!((volume(&success) - expected).abs() < 1e-6);
+    let s = size(&success);
+    assert!((s[0] - 25.4).abs() < 1e-6);
+    assert!((s[1] - 20.0).abs() < 1e-6);
+    assert!((s[2] - 10.0).abs() < 1e-6);
+    assert_eq!(success.result["model"]["metrics"]["triangles"], 12);
+    assert_eq!(success.result["model"]["metrics"]["bodies"], 1);
+}
+
+#[test]
+fn parameters_and_overrides() {
+    let source = "(part \"p\" (param w 10 \"width\") (box [w 20 30]))";
+    let success = build(source);
+    assert!((volume(&success) - 6000.0).abs() < 1e-6);
+    let success = build_params(source, &[("w", 25.0)]).unwrap();
+    assert!((volume(&success) - 15000.0).abs() < 1e-6);
+    assert_eq!(success.result["model"]["params"][0]["value"], 25.0);
+
+    let failure = build_params(source, &[("nope", 1.0)]).unwrap_err();
+    assert_eq!(error_code(&failure), "UNKNOWN_PARAM");
+}
+
+#[test]
+fn components_and_defaults() {
+    let source = "\
+(component plate
+  (param w 10)
+  (param h 5)
+  (box [w 20 h]))
+(part \"p\" (plate :w 20))";
+    let success = build(source);
+    assert!((volume(&success) - 2000.0).abs() < 1e-6);
+    assert_eq!(size(&success), [20.0, 20.0, 5.0]);
+}
+
+#[test]
+fn standard_library_component() {
+    let success = build(
+        "(use \"std\")\n(part \"g\" (gear :teeth 10 :r 25 :tooth-h 6 :tooth-w 5 :t 6 :bore 8))",
+    );
+    assert!(volume(&success) > 1000.0);
+    assert_eq!(success.result["model"]["metrics"]["bodies"], 1);
+    assert!(size(&success)[0] > 50.0);
+}
+
+#[test]
+fn boolean_and_hole() {
+    let source = "\
+(part \"plate\"
+  (subtract (box [40 30 10])
+    (move [20 15 0] (cylinder :h 30 :r 6 :center true :seg 64))))";
+    let success = build(source);
+    let v = volume(&success);
+    assert!(v > 10860.0 && v < 10880.0, "volume was {v}");
+    assert_eq!(
+        success.result["model"]["metrics"]["genus"].as_f64(),
+        Some(1.0)
+    );
+}
+
+#[test]
+fn extrude_revolve_and_polygon() {
+    let circle = build("(part \"c\" (extrude (circle :r 5 :seg 64) :h 10))");
+    let v = volume(&circle);
+    assert!(v > 780.0 && v < 790.0, "volume {v}");
+    let revolved = build("(part \"r\" (revolve (square [5 10]) :angle 360))");
+    assert!((volume(&revolved) - v).abs() < 1.0);
+    let poly = build("(part \"p\" (extrude (poly [[0 0] [10 0] [10 10]]) :h 5))");
+    assert!((volume(&poly) - 250.0).abs() < 1e-6);
+}
+
+#[test]
+fn arrays_and_hull() {
+    let pattern = build("(part \"p\" (pattern (box [10 10 10]) :count 3 :step [15 0 0]))");
+    assert!((volume(&pattern) - 3000.0).abs() < 1e-6);
+    let ring = build("(part \"p\" (ring (box [4 4 6]) :count 4 :radius 20))");
+    assert!((volume(&ring) - 384.0).abs() < 1e-6);
+    let hull = build("(part \"h\" (hull (box [10 10 10]) (move [10 10 10] (box [10 10 10]))))");
+    assert!(volume(&hull) > 1000.0);
+}
+
+#[test]
+fn fillet_chamfer_shell() {
+    let boxed = build("(part \"b\" (box [40 30 20]))");
+    let filleted = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :seg 24))");
+    assert!(volume(&filleted) < volume(&boxed));
+    assert!(volume(&filleted) > 23000.0, "volume {}", volume(&filleted));
+    let s = size(&filleted);
+    assert!((s[0] - 40.0).abs() < 0.01 && (s[2] - 20.0).abs() < 0.01);
+
+    let chamfered = build("(part \"c\" (chamfer (box [40 30 20]) :c 1))");
+    assert!(volume(&chamfered) < volume(&boxed));
+
+    let shelled = build("(part \"s\" (shell (box [40 30 20]) :t 2 :seg 24))");
+    assert!(volume(&shelled) < volume(&boxed));
+    assert!(volume(&shelled) > 3000.0);
+
+    let section = build("(part \"sf\" (extrude (fillet (square [40 30]) :r 2 :seg 16) :h 10))");
+    assert!(volume(&section) < 12000.0 && volume(&section) > 11000.0);
+}
+
+#[test]
+fn transforms_and_colors() {
+    let success =
+        build("(part \"p\" (color \"#ff7f50\") (mirror [1 0 0] (move [10 0 0] (box [10 10 10]))))");
+    assert_eq!(success.result["model"]["color"], "#ff7f50");
+    let min = success.result["model"]["metrics"]["boundingBox"]["min"][0]
+        .as_f64()
+        .unwrap();
+    assert!((min + 20.0).abs() < 1e-6);
+    let rotated = build("(part \"p\" (rotate [0 0 90] (box [20 10 10])))");
+    let s = size(&rotated);
+    assert!((s[0] - 10.0).abs() < 1e-6 && (s[1] - 20.0).abs() < 1e-6);
+}
+
+#[test]
+fn errors_are_structured() {
+    let cases = [
+        ("(part \"p\" (boxx [1 2 3]))", "UNKNOWN_OPERATION"),
+        ("(part \"p\" (circle 5))", "NOT_A_SOLID"),
+        (
+            "(part \"p\" (subtract (box [10 10 10]) (box [20 20 20])))",
+            "EMPTY_MODEL",
+        ),
+        (
+            "(part \"p\" (assert false \"no\") (box [1 1 1]))",
+            "ASSERTION_FAILED",
+        ),
+        ("(part \"p\" (box [1 2 3]", "PARSE_UNCLOSED"),
+        ("(part \"p\" (box [1 2 3] :zz 1))", "UNKNOWN_KEYWORD"),
+        ("(part \"p\" (move [1 2] (box [1 2 3])))", "TYPE_ERROR"),
+    ];
+    for (source, code) in cases {
+        let failure = failure(source);
+        assert_eq!(error_code(&failure), code, "source: {source}");
+        let error = &failure.json["errors"][0];
+        assert!(error["message"].as_str().is_some_and(|m| !m.is_empty()));
+        if code.starts_with("PARSE") || code == "UNKNOWN_KEYWORD" || code == "TYPE_ERROR" {
+            assert!(error["snippet"].as_str().is_some_and(|s| !s.is_empty()));
+            assert!(error["line"].as_u64().is_some());
+        }
+    }
+}
+
+#[test]
+fn missing_library_is_a_load_error() {
+    let failure = failure("(use \"does-not-exist\")\n(part \"p\" (box [1 1 1]))");
+    assert_eq!(error_code(&failure), "LOAD_ERROR");
+}
+
+#[test]
+fn render_png_and_export() {
+    let success = build("(part \"p\" (color \"#3b82f6\") (box [40 30 20]))");
+    let options = RenderOptions {
+        view: "iso".to_string(),
+        width: 320,
+        height: 240,
+        color: "#3b82f6".to_string(),
+        ..RenderOptions::default()
+    };
+    let (png, w, h, views) = render_png(&success.mesh, &options, false).unwrap();
+    assert_eq!((w, h), (320, 240));
+    assert_eq!(views, vec!["iso".to_string()]);
+    assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert!(png.len() > 1000);
+
+    let sheet = render_png(&success.mesh, &options, true).unwrap();
+    assert_eq!((sheet.1, sheet.2), (320, 240));
+    assert_eq!(sheet.3.len(), 4);
+
+    let stl = lingmo::export::export_mesh(&success.mesh, "stl", "p").unwrap();
+    assert_eq!(stl.data.len(), 84 + success.mesh.triangle_count() * 50);
+    let obj = lingmo::export::export_mesh(&success.mesh, "obj", "p").unwrap();
+    let text = String::from_utf8(obj.data).unwrap();
+    assert!(text.starts_with("# LingMo export"));
+    assert!(text.contains("\nv "));
+    assert!(text.contains("\nf "));
+}
+
+#[test]
+fn turntable_and_transparent_rendering() {
+    let success = build("(part \"p\" (box [20 20 20]))");
+    let options = RenderOptions {
+        width: 1080,
+        height: 810,
+        transparent: true,
+        ..RenderOptions::default()
+    };
+    let turntable = render_turntable(&success.mesh, &options, 12, 20.0).unwrap();
+    assert_eq!(turntable.frames.len(), 12);
+    assert_eq!(turntable.sheet.width, 1080);
+    assert_eq!(turntable.azimuths.len(), 12);
+    assert!((turntable.azimuths[0] - 0.0).abs() < 1e-9);
+    assert!((turntable.azimuths[1] - 30.0).abs() < 1e-9);
+    let has_transparent = turntable.frames[0]
+        .rgba
+        .chunks_exact(4)
+        .any(|pixel| pixel[3] == 0);
+    let has_opaque = turntable.frames[0]
+        .rgba
+        .chunks_exact(4)
+        .any(|pixel| pixel[3] == 255);
+    assert!(
+        has_transparent,
+        "transparent background should have alpha 0 pixels"
+    );
+    assert!(has_opaque, "the solid should have opaque pixels");
+
+    let custom = render_view(
+        &success.mesh,
+        &RenderOptions {
+            azimuth: Some(30.0),
+            elevation: Some(15.0),
+            transparent: true,
+            ..RenderOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(custom.views[0], "az=30.0°,el=15.0°");
+
+    let missing = render_view(
+        &success.mesh,
+        &RenderOptions {
+            azimuth: Some(30.0),
+            elevation: None,
+            ..RenderOptions::default()
+        },
+    );
+    assert!(missing.is_err());
+}
+
+#[test]
+fn every_example_builds() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let entries = std::fs::read_dir(&dir).unwrap();
+    let mut count = 0;
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("ling") {
+            continue;
+        }
+        let outcome = build_model(BuildOptions {
+            source: None,
+            file: Some(path.clone()),
+            ..Default::default()
+        });
+        match outcome {
+            Ok(success) => {
+                assert!(volume(&success) > 0.0, "example {:?} has no volume", path);
+                assert_eq!(success.result["ok"], true, "example {:?}", path);
+                count += 1;
+            }
+            Err(failure) => panic!("example {:?} failed: {}", path, failure),
+        }
+    }
+    assert!(count >= 5, "expected at least 5 examples, got {count}");
+}
+
+#[test]
+fn standard_library_examples_are_available() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let examples = lingmo::examples::list_examples();
+    assert!(examples.iter().any(|e| e.name == "gear"));
+    assert!(dir.join("gear.ling").exists());
+}
+
+#[test]
+fn configurable_gear_through_ling_set_equivalent() {
+    let source = "(use \"std\")\n(part \"g\" (param teeth 12) (gear :teeth teeth :r 30))";
+    let first = build(source);
+    let second = build_params(source, &[("teeth", 16.0)]).unwrap();
+    assert_ne!(first.id, second.id);
+    assert_ne!(
+        first.result["model"]["metrics"]["volume"],
+        second.result["model"]["metrics"]["volume"]
+    );
+    assert_eq!(second.result["model"]["params"][0]["name"], "teeth");
+}

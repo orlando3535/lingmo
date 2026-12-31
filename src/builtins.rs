@@ -1,0 +1,2183 @@
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use manifold3d::{CrossSection, JoinType, Manifold, OpType};
+use serde_json::{json, Value as JsonValue};
+
+use crate::error::LingError;
+use crate::value::Value;
+
+pub struct Args {
+    pub pos: Vec<Value>,
+    pub kw: HashMap<String, Value>,
+}
+
+pub struct BuiltinDef {
+    pub name: &'static str,
+    pub group: &'static str,
+    pub sig: &'static str,
+    pub desc: &'static str,
+    pub aliases: &'static [&'static str],
+}
+
+pub const BUILTINS: &[BuiltinDef] = &[
+    BuiltinDef {
+        name: "box",
+        group: "shape",
+        sig: "(box [x y z] :center false)",
+        desc: "长方体。默认范围 0..x, 0..y, 0..z；:center true 时以原点为中心。",
+        aliases: &["cube"],
+    },
+    BuiltinDef {
+        name: "square",
+        group: "profile",
+        sig: "(square [w h] :center false)",
+        desc: "二维矩形截面。默认从原点向 +X/+Y 展开；:center true 时居中。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "cylinder",
+        group: "shape",
+        sig: "(cylinder h r :r2 r :seg 64 :center false)",
+        desc: "圆柱/圆台，沿 +Z 轴，默认底面在 z=0。:r2 可指定顶部半径；也接受 (cylinder h r r2)。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "cone",
+        group: "shape",
+        sig: "(cone h r1 r2 :seg 64 :center false)",
+        desc: "圆台：底半径 r1、顶半径 r2，沿 +Z 轴。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "sphere",
+        group: "shape",
+        sig: "(sphere r :seg 64)",
+        desc: "球体，以原点为中心。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "torus",
+        group: "shape",
+        sig: "(torus :r 20 :r2 4 :seg 64)",
+        desc: "圆环体，位于 XY 平面；:r 为主半径，:r2 为管半径（必须小于 :r）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "circle",
+        group: "profile",
+        sig: "(circle r :seg 64)",
+        desc: "二维圆形截面，以原点为中心。通常配合 extrude 使用。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "poly",
+        group: "profile",
+        sig: "(poly [[x y] [x y] ...])",
+        desc: "二维多边形截面。顶点按顺序给出，程序会自动闭合；多轮廓可组合。",
+        aliases: &["polygon"],
+    },
+    BuiltinDef {
+        name: "extrude",
+        group: "shape",
+        sig: "(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)",
+        desc: "把二维截面沿 +Z 轴挤出。:twist 为顶部扭转角，:scale 为顶部缩放，:div 为中间分层数。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "revolve",
+        group: "shape",
+        sig: "(revolve profile :angle 360 :seg 64)",
+        desc: "把二维截面绕 Y 轴旋转，结果以 Z 为高度轴：截面 x 是半径、y 是高度。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "union",
+        group: "boolean",
+        sig: "(union a b ...)",
+        desc: "并集，从左到右。支持实体和同类型二维截面。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "subtract",
+        group: "boolean",
+        sig: "(subtract a b ...)",
+        desc: "差集，从左到右。支持实体和同类型二维截面。",
+        aliases: &["difference", "cut"],
+    },
+    BuiltinDef {
+        name: "intersect",
+        group: "boolean",
+        sig: "(intersect a b ...)",
+        desc: "交集，从左到右。支持实体和同类型二维截面。",
+        aliases: &["intersection"],
+    },
+    BuiltinDef {
+        name: "move",
+        group: "transform",
+        sig: "(move [dx dy dz] geometry)",
+        desc: "平移几何体。参数顺序可交换；截面的向量为二维。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "rotate",
+        group: "transform",
+        sig: "(rotate [rx ry rz] geometry)",
+        desc: "旋转（角度制）。实体按 X/Y/Z 欧拉角；截面只需一个角度（绕 Z 轴）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "scale",
+        group: "transform",
+        sig: "(scale s geometry)",
+        desc: "缩放。s 为正数或对应维度的向量。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "mirror",
+        group: "transform",
+        sig: "(mirror [nx ny nz] geometry)",
+        desc: "关于过原点的平面镜像，向量是平面法线。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "pattern",
+        group: "transform",
+        sig: "(pattern geometry :count 3 :step [20 0 0])",
+        desc: "线性阵列：复制 count 份，相邻副本平移 step，再求并集。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "ring",
+        group: "transform",
+        sig: "(ring geometry :count 6 :radius 20 :angle 360)",
+        desc: "圆周阵列：在 XY 平面内绕原点均匀分布 count 份。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "hull",
+        group: "boolean",
+        sig: "(hull a b ...)",
+        desc: "凸包：对多个实体或二维截面做凸包。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "slice",
+        group: "boolean",
+        sig: "(slice solid :z 0)",
+        desc: "在高度 z 处水平切一刀，返回二维截面。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "project",
+        group: "boolean",
+        sig: "(project solid)",
+        desc: "返回实体向 XY 平面的投影轮廓（二维截面）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "fillet",
+        group: "refine",
+        sig: "(fillet geometry :r 2 :seg 24)",
+        desc: "凸边/凸角倒圆（形态学开运算）。只对凸边、凸角生效，凹边保持尖锐。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "chamfer",
+        group: "refine",
+        sig: "(chamfer geometry :c 1)",
+        desc: "凸边/凸角 45° 倒角（形态学开运算，八面体结构元）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "shell",
+        group: "refine",
+        sig: "(shell solid :t 2 :seg 24)",
+        desc: "抽壳：得到有壁厚 t 的封闭空心实体（内部空腔，不开口）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "offset",
+        group: "refine",
+        sig: "(offset section :d 2 :join \"round\" :seg 32)",
+        desc: "二维截面偏移：d > 0 外扩，d < 0 内缩。:join 可选 round/miter/bevel/square。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "+",
+        group: "math",
+        sig: "(+ a b ...)",
+        desc: "数字求和，或同维向量逐项相加。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "-",
+        group: "math",
+        sig: "(- a ...)",
+        desc: "数字/向量减法；单参数时为取负。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "*",
+        group: "math",
+        sig: "(* a b ...)",
+        desc: "乘法；支持标量 × 向量。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "/",
+        group: "math",
+        sig: "(/ a b ...)",
+        desc: "除法；向量可除以标量。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "^",
+        group: "math",
+        sig: "(^ a b)",
+        desc: "幂运算 a^b。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "pow",
+        group: "math",
+        sig: "(pow a b)",
+        desc: "幂运算 a^b。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "%",
+        group: "math",
+        sig: "(% a b)",
+        desc: "取模（余数）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "min",
+        group: "math",
+        sig: "(min a b ...)",
+        desc: "取最小值。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "max",
+        group: "math",
+        sig: "(max a b ...)",
+        desc: "取最大值。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "abs",
+        group: "math",
+        sig: "(abs x)",
+        desc: "绝对值。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "sqrt",
+        group: "math",
+        sig: "(sqrt x)",
+        desc: "平方根（x 必须 >= 0）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "floor",
+        group: "math",
+        sig: "(floor x)",
+        desc: "向下取整。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "ceil",
+        group: "math",
+        sig: "(ceil x)",
+        desc: "向上取整。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "round",
+        group: "math",
+        sig: "(round x)",
+        desc: "四舍五入到整数。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "sign",
+        group: "math",
+        sig: "(sign x)",
+        desc: "符号：-1、0 或 1。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "sin",
+        group: "math",
+        sig: "(sin deg)",
+        desc: "正弦，角度制。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "cos",
+        group: "math",
+        sig: "(cos deg)",
+        desc: "余弦，角度制。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "tan",
+        group: "math",
+        sig: "(tan deg)",
+        desc: "正切，角度制。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "asin",
+        group: "math",
+        sig: "(asin x)",
+        desc: "反正弦，返回角度制，x ∈ [-1,1]。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "acos",
+        group: "math",
+        sig: "(acos x)",
+        desc: "反余弦，返回角度制，x ∈ [-1,1]。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "atan",
+        group: "math",
+        sig: "(atan x)",
+        desc: "反正切，返回角度制。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "atan2",
+        group: "math",
+        sig: "(atan2 y x)",
+        desc: "两参数反正切，返回角度制。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "clamp",
+        group: "math",
+        sig: "(clamp x lo hi)",
+        desc: "把 x 限制在 [lo, hi]。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "lerp",
+        group: "math",
+        sig: "(lerp a b t)",
+        desc: "线性插值 a + (b-a)*t。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "hypot",
+        group: "math",
+        sig: "(hypot a b ...)",
+        desc: "欧几里得范数 sqrt(a²+b²+...)。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "dot",
+        group: "math",
+        sig: "(dot a b)",
+        desc: "两个同维向量的点积。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "cross",
+        group: "math",
+        sig: "(cross a b)",
+        desc: "两个三维向量的叉积。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "==",
+        group: "math",
+        sig: "(== a b)",
+        desc: "相等比较。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "!=",
+        group: "math",
+        sig: "(!= a b)",
+        desc: "不相等比较。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: ">",
+        group: "math",
+        sig: "(> a b ...)",
+        desc: "大于比较。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: ">=",
+        group: "math",
+        sig: "(>= a b ...)",
+        desc: "大于等于比较。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "<",
+        group: "math",
+        sig: "(< a b ...)",
+        desc: "小于比较。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "<=",
+        group: "math",
+        sig: "(<= a b ...)",
+        desc: "小于等于比较。",
+        aliases: &[],
+    },
+];
+
+pub fn resolve(name: &str) -> Option<&'static BuiltinDef> {
+    BUILTINS
+        .iter()
+        .find(|def| def.name == name || def.aliases.contains(&name))
+}
+
+pub fn names() -> Vec<String> {
+    let mut out = Vec::new();
+    for def in BUILTINS {
+        out.push(def.name.to_string());
+        for alias in def.aliases {
+            out.push((*alias).to_string());
+        }
+    }
+    out
+}
+
+pub fn capabilities() -> JsonValue {
+    let mut groups: Vec<(&str, Vec<JsonValue>)> = Vec::new();
+    for def in BUILTINS {
+        let item = if def.aliases.is_empty() {
+            json!({ "name": def.name, "signature": def.sig, "description": def.desc })
+        } else {
+            json!({ "name": def.name, "signature": def.sig, "description": def.desc, "aliases": def.aliases })
+        };
+        match groups.iter_mut().find(|(g, _)| *g == def.group) {
+            Some((_, items)) => items.push(item),
+            None => groups.push((def.group, vec![item])),
+        }
+    }
+    let version = manifold3d::manifold_version();
+    json!({
+        "language": "Ling",
+        "version": env!("CARGO_PKG_VERSION"),
+        "kernel": format!("manifold3d {}.{}.{}", version[0], version[1], version[2]),
+        "conventions": {
+            "units": "长度默认 mm，角度默认度；支持 10mm/2cm/1in 后缀",
+            "axes": "Z 向上；box/cylinder 默认贴地（z=0，XY 从 0 开始或圆心在原点）",
+            "color": "颜色为模型级属性，使用 #RRGGBB 或常用英文名"
+        },
+        "groups": groups.into_iter().map(|(group, items)| json!({ "group": group, "items": items })).collect::<Vec<_>>()
+    })
+}
+
+fn fail(code: &str, message: impl Into<String>, hint: impl Into<String>) -> LingError {
+    LingError::new(code, message).with_hint(hint)
+}
+
+fn type_error(what: &str, got: &Value, expected: &str) -> LingError {
+    LingError::new(
+        "TYPE_ERROR",
+        format!(
+            "{what} 的类型不对：需要{expected}，但得到{}。",
+            got.describe()
+        ),
+    )
+    .with_hint("请检查这个参数的类型。")
+}
+
+fn unknown_kw(args: &Args, allowed: &[&str], op: &str) -> Result<(), LingError> {
+    for key in args.kw.keys() {
+        if !allowed.contains(&key.as_str()) {
+            let hint = if allowed.is_empty() {
+                format!("{op} 不接受关键字参数。")
+            } else {
+                format!(
+                    "可用关键字：{}。",
+                    allowed
+                        .iter()
+                        .map(|k| format!(":{k}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )
+            };
+            return Err(fail(
+                "UNKNOWN_KEYWORD",
+                format!("{op} 不认识关键字 :{key}。"),
+                hint,
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn pick<'a>(args: &'a Args, aliases: &[&str]) -> Result<Option<&'a Value>, LingError> {
+    let mut hit: Option<&str> = None;
+    for alias in aliases {
+        if args.kw.contains_key(*alias) {
+            if let Some(prev) = hit {
+                return Err(fail(
+                    "DUPLICATE_ARG",
+                    format!("参数重复：:{prev} 与 :{alias} 含义相同。"),
+                    "只保留一个。",
+                ));
+            }
+            hit = Some(alias);
+        }
+    }
+    Ok(hit.and_then(|name| args.kw.get(name)))
+}
+
+fn no_kw(args: &Args, op: &str) -> Result<(), LingError> {
+    unknown_kw(args, &[], op)
+}
+
+fn as_number(value: &Value, what: &str) -> Result<f64, LingError> {
+    match value {
+        Value::Number(n) if n.is_finite() => Ok(*n),
+        _ => Err(type_error(what, value, "有限数字")),
+    }
+}
+
+fn as_bool(value: &Value, what: &str) -> Result<bool, LingError> {
+    match value {
+        Value::Bool(b) => Ok(*b),
+        _ => Err(type_error(what, value, "布尔值 true/false")),
+    }
+}
+
+fn as_string<'a>(value: &'a Value, what: &str) -> Result<&'a str, LingError> {
+    match value {
+        Value::Str(s) => Ok(s),
+        _ => Err(type_error(what, value, "字符串")),
+    }
+}
+
+fn as_f64_vec(value: &Value, dims: Option<usize>, what: &str) -> Result<Vec<f64>, LingError> {
+    let items = match value {
+        Value::Vector(items) => items,
+        _ => return Err(type_error(what, value, "数字向量")),
+    };
+    if let Some(d) = dims {
+        if items.len() != d {
+            return Err(fail(
+                "TYPE_ERROR",
+                format!(
+                    "{what} 需要长度为 {d} 的向量，但得到 {} 个元素。",
+                    items.len()
+                ),
+                "请检查向量的维度。",
+            ));
+        }
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (i, item) in items.iter().enumerate() {
+        out.push(as_number(item, &format!("{what}[{i}]"))?);
+    }
+    Ok(out)
+}
+
+fn as_bool_kw(args: &Args, names: &[&str], default: bool, what: &str) -> Result<bool, LingError> {
+    match pick(args, names)? {
+        Some(v) => as_bool(v, what),
+        None => Ok(default),
+    }
+}
+
+fn as_int(value: &Value, what: &str, min: i64, max: i64) -> Result<i64, LingError> {
+    let n = as_number(value, what)?;
+    if n.fract() != 0.0 {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 必须是整数，得到 {n}。"),
+            "请改成整数。",
+        ));
+    }
+    let n = n as i64;
+    if n < min || n > max {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 必须在 {min} 到 {max} 之间，得到 {n}。"),
+            "请调整这个参数。",
+        ));
+    }
+    Ok(n)
+}
+
+fn positive(value: &Value, what: &str) -> Result<f64, LingError> {
+    let n = as_number(value, what)?;
+    if n <= 0.0 {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 必须大于 0，得到 {n}。"),
+            "请使用正数。",
+        ));
+    }
+    Ok(n)
+}
+
+fn nonneg(value: &Value, what: &str) -> Result<f64, LingError> {
+    let n = as_number(value, what)?;
+    if n < 0.0 {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 不能小于 0，得到 {n}。"),
+            "请调整这个参数。",
+        ));
+    }
+    Ok(n)
+}
+
+fn seg_arg(args: &Args, default: usize, min: usize, max: usize) -> Result<i32, LingError> {
+    match pick(args, &["seg"])? {
+        Some(v) => Ok(as_int(v, "seg", min as i64, max as i64)? as i32),
+        None => Ok(default as i32),
+    }
+}
+
+fn size_arg(args: &Args, dims: usize, op: &str) -> Result<Vec<f64>, LingError> {
+    if let Some(size) = pick(args, &["size"])? {
+        if !args.pos.is_empty() {
+            return Err(fail(
+                "DUPLICATE_ARG",
+                format!("{op} 同时给出了位置尺寸和 :size。"),
+                "只保留一种写法。",
+            ));
+        }
+        return as_f64_vec(size, Some(dims), &format!("{op} 的 size"));
+    }
+    if args.pos.len() == 1 {
+        return as_f64_vec(&args.pos[0], Some(dims), &format!("{op} 的 size"));
+    }
+    if args.pos.len() == dims {
+        let mut out = Vec::with_capacity(dims);
+        for (i, v) in args.pos.iter().enumerate() {
+            out.push(as_number(v, &format!("{op} 的 size[{i}]"))?);
+        }
+        return Ok(out);
+    }
+    Err(fail(
+        "ARG_COUNT",
+        format!("{op} 需要 {dims} 个尺寸。"),
+        format!("例如：({op} [{}])。", vec!["x"; dims].join(" ")),
+    ))
+}
+
+fn geo_kind(value: &Value) -> Option<&'static str> {
+    match value {
+        Value::Solid(_) => Some("solid"),
+        Value::Section(_) => Some("section"),
+        _ => None,
+    }
+}
+
+fn as_solid(value: &Value, what: &str) -> Result<Rc<Manifold>, LingError> {
+    match value {
+        Value::Solid(m) => Ok(m.clone()),
+        _ => Err(type_error(what, value, "三维实体")),
+    }
+}
+
+fn as_section(value: &Value, what: &str) -> Result<Rc<CrossSection>, LingError> {
+    match value {
+        Value::Section(s) => Ok(s.clone()),
+        _ => Err(type_error(what, value, "二维截面")),
+    }
+}
+
+fn geometry_list(args: &Args, op: &str, min: usize) -> Result<Vec<Value>, LingError> {
+    if args.pos.len() < min {
+        return Err(fail(
+            "ARG_COUNT",
+            format!("{op} 至少需要 {min} 个几何体参数。"),
+            "请补充几何体参数。",
+        ));
+    }
+    no_kw(args, op)?;
+    let kind = geo_kind(&args.pos[0])
+        .ok_or_else(|| type_error(&format!("{op} 的参数"), &args.pos[0], "几何体"))?;
+    for (i, value) in args.pos.iter().enumerate() {
+        match geo_kind(value) {
+            Some(k) if k == kind => {}
+            Some(_) => {
+                return Err(fail(
+                    "TYPE_ERROR",
+                    format!("{op} 不能混用实体和截面。"),
+                    "对二维截面使用二维布尔运算，对三维实体使用三维布尔运算，类型必须一致。",
+                ))
+            }
+            None => {
+                return Err(type_error(
+                    &format!("{op} 的参数 #{}", i + 1),
+                    value,
+                    "几何体（实体或截面）",
+                ))
+            }
+        }
+    }
+    Ok(args.pos.clone())
+}
+
+fn transform_split<'a>(args: &'a Args, op: &str) -> Result<(&'a Value, &'a Value), LingError> {
+    no_kw(args, op)?;
+    if args.pos.len() != 2 {
+        return Err(fail(
+            "ARG_COUNT",
+            format!("{op} 需要 2 个参数：几何体和一个向量/数字。"),
+            "参数顺序可以交换。",
+        ));
+    }
+    if geo_kind(&args.pos[0]).is_some() {
+        Ok((&args.pos[0], &args.pos[1]))
+    } else if geo_kind(&args.pos[1]).is_some() {
+        Ok((&args.pos[1], &args.pos[0]))
+    } else {
+        Err(type_error(&format!("{op} 的参数"), &args.pos[0], "几何体"))
+    }
+}
+
+fn num_vec_or_number(value: &Value, dims: usize, what: &str) -> Result<Vec<f64>, LingError> {
+    match value {
+        Value::Number(n) => {
+            if *n <= 0.0 {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    format!("{what} 必须大于 0，得到 {n}。"),
+                    "请使用正数。",
+                ));
+            }
+            Ok(vec![*n; dims])
+        }
+        Value::Vector(_) => {
+            let v = as_f64_vec(value, Some(dims), what)?;
+            if v.iter().any(|x| *x <= 0.0) {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    format!("{what} 的每个分量都必须大于 0。"),
+                    "请调整缩放比例。",
+                ));
+            }
+            Ok(v)
+        }
+        _ => Err(type_error(what, value, "正数或向量")),
+    }
+}
+
+fn expected_dim_hint(dims: usize) -> String {
+    format!(
+        "例如 [{}]。",
+        (0..dims)
+            .map(|i| match i {
+                0 => "x",
+                1 => "y",
+                _ => "z",
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    )
+}
+
+fn num_vector_arg(value: &Value, dims: usize, what: &str) -> Result<Vec<f64>, LingError> {
+    as_f64_vec(value, Some(dims), what).map_err(|e| {
+        let old = e.hint.clone().unwrap_or_default();
+        e.with_hint(format!("{} {}", old, expected_dim_hint(dims)))
+    })
+}
+
+fn points_arg(value: &Value, what: &str) -> Result<Vec<[f64; 2]>, LingError> {
+    let items = match value {
+        Value::Vector(items) => items,
+        _ => return Err(type_error(what, value, "由 [x y] 组成的轮廓")),
+    };
+    if items.len() < 3 {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 至少需要 3 个顶点。"),
+            "多边形轮廓需要至少 3 个点。",
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = as_f64_vec(p, Some(2), &format!("{what} 顶点 #{i}"))?;
+            Ok([v[0], v[1]])
+        })
+        .collect()
+}
+
+fn looks_like_point(value: &Value) -> bool {
+    matches!(value, Value::Vector(items) if items.len() == 2 && items.iter().all(|v| matches!(v, Value::Number(_))))
+}
+
+fn looks_like_contour(value: &Value) -> bool {
+    matches!(value, Value::Vector(items) if !items.is_empty() && items.iter().all(looks_like_point))
+}
+
+fn join_type(kw: &str) -> Result<JoinType, LingError> {
+    match kw.to_ascii_lowercase().as_str() {
+        "round" => Ok(JoinType::Round),
+        "miter" => Ok(JoinType::Miter),
+        "bevel" => Ok(JoinType::Bevel),
+        "square" => Ok(JoinType::Square),
+        _ => Err(fail(
+            "VALUE_RANGE",
+            format!("offset 的 join 类型无效：'{kw}'。"),
+            "可用：round、miter、bevel、square。",
+        )),
+    }
+}
+
+/* ------------------------------- metrics helpers ------------------------------- */
+
+fn collect_numbers(args: &Args, op: &str, min: usize) -> Result<Vec<f64>, LingError> {
+    if args.pos.len() < min {
+        return Err(fail(
+            "ARG_COUNT",
+            format!("{op} 至少需要 {min} 个参数。"),
+            "请补充参数。",
+        ));
+    }
+    args.pos
+        .iter()
+        .enumerate()
+        .map(|(i, v)| as_number(v, &format!("{op} 的参数 #{}", i + 1)))
+        .collect()
+}
+
+fn no_kw_numbers(args: &Args, op: &str, min: usize) -> Result<Vec<f64>, LingError> {
+    no_kw(args, op)?;
+    collect_numbers(args, op, min)
+}
+
+/* --------------------------------- arithmetic -------------------------------- */
+
+fn vector_numeric(value: &Value, what: &str) -> Result<Vec<f64>, LingError> {
+    as_f64_vec(value, None, what)
+}
+
+fn arithmetic_add(args: &Args) -> Result<Value, LingError> {
+    no_kw(args, "+")?;
+    if args.pos.is_empty() {
+        return Err(fail("ARG_COUNT", "+ 至少需要 1 个参数。", ""));
+    }
+    let all_num = args.pos.iter().all(|v| matches!(v, Value::Number(_)));
+    if all_num {
+        let nums = collect_numbers(args, "+", 1)?;
+        return Ok(Value::Number(nums.iter().sum()));
+    }
+    let all_vec = args.pos.iter().all(|v| matches!(v, Value::Vector(_)));
+    if !all_vec {
+        return Err(fail(
+            "TYPE_ERROR",
+            "+ 不能混合数字和向量。",
+            "请让所有参数都是数字，或都是同维向量。",
+        ));
+    }
+    let vecs: Vec<Vec<f64>> = args
+        .pos
+        .iter()
+        .enumerate()
+        .map(|(i, v)| vector_numeric(v, &format!("+ 的参数 #{}", i + 1)))
+        .collect::<Result<_, _>>()?;
+    let len = vecs[0].len();
+    if vecs.iter().any(|v| v.len() != len) {
+        return Err(fail(
+            "TYPE_ERROR",
+            "+ 的向量维度不一致。",
+            "请使用相同维度的向量。",
+        ));
+    }
+    let out = (0..len)
+        .map(|i| Value::Number(vecs.iter().map(|v| v[i]).sum()))
+        .collect();
+    Ok(Value::Vector(out))
+}
+
+fn arithmetic_sub(args: &Args) -> Result<Value, LingError> {
+    no_kw(args, "-")?;
+    if args.pos.is_empty() {
+        return Err(fail("ARG_COUNT", "- 至少需要 1 个参数。", ""));
+    }
+    let all_num = args.pos.iter().all(|v| matches!(v, Value::Number(_)));
+    if all_num {
+        let nums = collect_numbers(args, "-", 1)?;
+        if nums.len() == 1 {
+            return Ok(Value::Number(-nums[0]));
+        }
+        let mut acc = nums[0];
+        for n in &nums[1..] {
+            acc -= *n;
+        }
+        return Ok(Value::Number(acc));
+    }
+    let all_vec = args.pos.iter().all(|v| matches!(v, Value::Vector(_)));
+    if !all_vec {
+        return Err(fail(
+            "TYPE_ERROR",
+            "- 不能混合数字和向量。",
+            "请让所有参数都是同维向量。",
+        ));
+    }
+    let vecs: Vec<Vec<f64>> = args
+        .pos
+        .iter()
+        .enumerate()
+        .map(|(i, v)| vector_numeric(v, &format!("- 的参数 #{}", i + 1)))
+        .collect::<Result<_, _>>()?;
+    let len = vecs[0].len();
+    if vecs.iter().any(|v| v.len() != len) {
+        return Err(fail(
+            "TYPE_ERROR",
+            "- 的向量维度不一致。",
+            "请使用相同维度。",
+        ));
+    }
+    if vecs.len() == 1 {
+        return Ok(Value::Vector(
+            vecs[0].iter().map(|x| Value::Number(-x)).collect(),
+        ));
+    }
+    let out = (0..len)
+        .map(|i| {
+            let mut acc = vecs[0][i];
+            for v in &vecs[1..] {
+                acc -= v[i];
+            }
+            Value::Number(acc)
+        })
+        .collect();
+    Ok(Value::Vector(out))
+}
+
+fn arithmetic_mul(args: &Args) -> Result<Value, LingError> {
+    no_kw(args, "*")?;
+    if args.pos.is_empty() {
+        return Err(fail("ARG_COUNT", "* 至少需要 1 个参数。", ""));
+    }
+    let mut acc = args.pos[0].clone();
+    for (i, b) in args.pos.iter().enumerate().skip(1) {
+        acc = match (&acc, b) {
+            (Value::Number(a), Value::Number(c)) => Value::Number(a * c),
+            (Value::Number(a), Value::Vector(items)) => {
+                let mut out = Vec::with_capacity(items.len());
+                for (k, item) in items.iter().enumerate() {
+                    out.push(Value::Number(
+                        *a * as_number(item, &format!("* 的向量[{k}]"))?,
+                    ));
+                }
+                Value::Vector(out)
+            }
+            (Value::Vector(items), Value::Number(c)) => {
+                let mut out = Vec::with_capacity(items.len());
+                for (k, item) in items.iter().enumerate() {
+                    out.push(Value::Number(
+                        as_number(item, &format!("* 的向量[{k}]"))? * c,
+                    ));
+                }
+                Value::Vector(out)
+            }
+            (Value::Vector(_), Value::Vector(_)) => {
+                return Err(fail(
+                    "TYPE_ERROR",
+                    "两个向量不能直接相乘。",
+                    "标量乘法用 (* 2 [x y z])；点积用 (dot a b)，叉积用 (cross a b)。",
+                ))
+            }
+            (_, other) => {
+                return Err(type_error(
+                    &format!("* 的第 {} 个参数", i + 1),
+                    other,
+                    "数字或向量",
+                ))
+            }
+        };
+    }
+    Ok(acc)
+}
+
+fn arithmetic_div(args: &Args) -> Result<Value, LingError> {
+    no_kw(args, "/")?;
+    if args.pos.len() < 2 {
+        return Err(fail("ARG_COUNT", "/ 至少需要 2 个参数。", ""));
+    }
+    let mut acc = args.pos[0].clone();
+    for b in args.pos.iter().skip(1) {
+        acc = match (&acc, b) {
+            (Value::Number(a), Value::Number(c)) => {
+                if *c == 0.0 {
+                    return Err(fail(
+                        "DIVISION_BY_ZERO",
+                        "除数不能为 0。",
+                        "检查分母表达式。",
+                    ));
+                }
+                Value::Number(a / c)
+            }
+            (Value::Vector(items), Value::Number(c)) => {
+                if *c == 0.0 {
+                    return Err(fail(
+                        "DIVISION_BY_ZERO",
+                        "除数不能为 0。",
+                        "检查分母表达式。",
+                    ));
+                }
+                let mut out = Vec::with_capacity(items.len());
+                for (k, item) in items.iter().enumerate() {
+                    out.push(Value::Number(
+                        as_number(item, &format!("/ 的向量[{k}]"))? / c,
+                    ));
+                }
+                Value::Vector(out)
+            }
+            _ => {
+                return Err(fail(
+                    "TYPE_ERROR",
+                    "除法只支持数字/数字或向量/数字。",
+                    "例如 (/ w 2) 或 (/ [x y z] 2)。",
+                ))
+            }
+        };
+    }
+    Ok(acc)
+}
+
+fn unary(args: &Args, op: &str, f: impl Fn(f64) -> f64) -> Result<Value, LingError> {
+    let nums = no_kw_numbers(args, op, 1)?;
+    if nums.len() != 1 {
+        return Err(fail("ARG_COUNT", format!("{op} 需要 1 个数字参数。"), ""));
+    }
+    Ok(Value::Number(f(nums[0])))
+}
+
+fn binary(args: &Args, op: &str, f: impl Fn(f64, f64) -> f64) -> Result<Value, LingError> {
+    let nums = no_kw_numbers(args, op, 2)?;
+    if nums.len() != 2 {
+        return Err(fail("ARG_COUNT", format!("{op} 需要 2 个数字参数。"), ""));
+    }
+    Ok(Value::Number(f(nums[0], nums[1])))
+}
+
+fn deep_equal(a: &Value, b: &Value) -> Result<bool, LingError> {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => Ok(x == y),
+        (Value::Bool(x), Value::Bool(y)) => Ok(x == y),
+        (Value::Str(x), Value::Str(y)) => Ok(x == y),
+        (Value::Null, Value::Null) => Ok(true),
+        (Value::Vector(x), Value::Vector(y)) => {
+            if x.len() != y.len() {
+                return Ok(false);
+            }
+            for (xa, ya) in x.iter().zip(y.iter()) {
+                if !deep_equal(xa, ya)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        (Value::Solid(_), _)
+        | (Value::Section(_), _)
+        | (_, Value::Solid(_))
+        | (_, Value::Section(_)) => Err(fail(
+            "TYPE_ERROR",
+            "不能直接比较几何体。",
+            "请比较数值属性（如包围盒、体积）或分别渲染查看。",
+        )),
+        _ => Ok(false),
+    }
+}
+
+fn compare_numbers(
+    args: &Args,
+    op: &str,
+    f: impl Fn(f64, f64) -> bool,
+) -> Result<Value, LingError> {
+    let nums = no_kw_numbers(args, op, 2)?;
+    for pair in nums.windows(2) {
+        if !f(pair[0], pair[1]) {
+            return Ok(Value::Bool(false));
+        }
+    }
+    Ok(Value::Bool(true))
+}
+
+/* --------------------------------- dispatch --------------------------------- */
+
+pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
+    if def.group == "math" && !args.kw.is_empty() {
+        return Err(fail(
+            "UNKNOWN_KEYWORD",
+            format!("{} 不接受关键字参数。", def.name),
+            "",
+        ));
+    }
+    match def.name {
+        "box" => {
+            unknown_kw(&args, &["size", "center"], "box")?;
+            let size = size_arg(&args, 3, "box")?;
+            for (i, v) in size.iter().enumerate() {
+                if *v <= 0.0 {
+                    return Err(fail(
+                        "VALUE_RANGE",
+                        format!("box 的 size[{i}] 必须大于 0，得到 {v}。"),
+                        "请使用正尺寸。",
+                    ));
+                }
+            }
+            let center = as_bool_kw(&args, &["center"], false, "box 的 center")?;
+            Ok(Value::Solid(Rc::new(Manifold::cube(
+                size[0], size[1], size[2], center,
+            ))))
+        }
+        "square" => {
+            unknown_kw(&args, &["size", "center"], "square")?;
+            let size = size_arg(&args, 2, "square")?;
+            for (i, v) in size.iter().enumerate() {
+                if *v <= 0.0 {
+                    return Err(fail(
+                        "VALUE_RANGE",
+                        format!("square 的 size[{i}] 必须大于 0，得到 {v}。"),
+                        "请使用正尺寸。",
+                    ));
+                }
+            }
+            let center = as_bool_kw(&args, &["center"], false, "square 的 center")?;
+            Ok(Value::Section(Rc::new(CrossSection::square(
+                size[0], size[1], center,
+            ))))
+        }
+        "cylinder" | "cone" => {
+            let op = def.name;
+            unknown_kw(
+                &args,
+                &["h", "height", "r", "radius", "r1", "r2", "seg", "center"],
+                op,
+            )?;
+            let mut h = args.pos.get(0).cloned();
+            let mut r1 = args.pos.get(1).cloned();
+            let mut r2 = args.pos.get(2).cloned();
+            if args.pos.len() > 3 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    format!("{op} 最多接受 3 个位置参数：h、r、r2。"),
+                    "用 :center 设置居中，用 :seg 设置段数。",
+                ));
+            }
+            if let Some(v) = pick(&args, &["h", "height"])? {
+                if h.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        format!("{op} 同时给出了位置高度和 :h。"),
+                        "只保留一种写法。",
+                    ));
+                }
+                h = Some(v.clone());
+            }
+            if let Some(v) = pick(&args, &["r", "radius", "r1"])? {
+                if r1.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        format!("{op} 同时给出了位置半径和 :r。"),
+                        "只保留一种写法。",
+                    ));
+                }
+                r1 = Some(v.clone());
+            }
+            if let Some(v) = pick(&args, &["r2"])? {
+                if r2.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        format!("{op} 同时给出了位置 r2 和 :r2。"),
+                        "只保留一种写法。",
+                    ));
+                }
+                r2 = Some(v.clone());
+            }
+            let h_value = h.ok_or_else(|| {
+                fail(
+                    "ARG_COUNT",
+                    format!("{op} 缺少高度 h。"),
+                    "例如 (cylinder 20 5)。",
+                )
+            })?;
+            let r1_value = r1.ok_or_else(|| {
+                fail(
+                    "ARG_COUNT",
+                    format!("{op} 缺少半径 r。"),
+                    "例如 (cylinder 20 5)。",
+                )
+            })?;
+            let h = positive(&h_value, &format!("{op} 的 h"))?;
+            let r1 = positive(&r1_value, &format!("{op} 的 r"))?;
+            let r2 = match r2 {
+                Some(v) => nonneg(&v, &format!("{op} 的 r2"))?,
+                None => {
+                    if op == "cone" {
+                        0.0
+                    } else {
+                        r1
+                    }
+                }
+            };
+            if r1 == 0.0 && r2 == 0.0 {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    format!("{op} 的底半径和顶半径不能同时为 0。"),
+                    "",
+                ));
+            }
+            let center = as_bool_kw(&args, &["center"], false, &format!("{op} 的 center"))?;
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            Ok(Value::Solid(Rc::new(Manifold::cylinder(
+                h, r1, r2, seg, center,
+            ))))
+        }
+        "sphere" => {
+            unknown_kw(&args, &["r", "radius", "seg"], "sphere")?;
+            if args.pos.len() > 1 {
+                return Err(fail("ARG_COUNT", "sphere 只需要 1 个位置参数：r。", ""));
+            }
+            let r_value = match (args.pos.get(0), pick(&args, &["r", "radius"])?) {
+                (Some(_), Some(_)) => {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "sphere 同时给出了位置 r 和 :r。",
+                        "只保留一种写法。",
+                    ))
+                }
+                (Some(v), None) => v.clone(),
+                (None, Some(v)) => v.clone(),
+                (None, None) => {
+                    return Err(fail(
+                        "ARG_COUNT",
+                        "sphere 缺少半径 r。",
+                        "例如 (sphere 10)。",
+                    ))
+                }
+            };
+            let r = positive(&r_value, "sphere 的 r")?;
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            Ok(Value::Solid(Rc::new(Manifold::sphere(r, seg))))
+        }
+        "torus" => {
+            unknown_kw(&args, &["r", "r2", "seg"], "torus")?;
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "torus 最多接受 2 个位置参数：r、r2。",
+                    "",
+                ));
+            }
+            let r_value = match (args.pos.get(0), pick(&args, &["r"])?) {
+                (Some(_), Some(_)) => {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "torus 同时给出了位置 r 和 :r。",
+                        "只保留一种写法。",
+                    ))
+                }
+                (Some(v), None) => v.clone(),
+                (None, Some(v)) => v.clone(),
+                (None, None) => Value::Number(20.0),
+            };
+            let r2_value = match (args.pos.get(1), pick(&args, &["r2"])?) {
+                (Some(_), Some(_)) => {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "torus 同时给出了位置 r2 和 :r2。",
+                        "只保留一种写法。",
+                    ))
+                }
+                (Some(v), None) => v.clone(),
+                (None, Some(v)) => v.clone(),
+                (None, None) => Value::Number(4.0),
+            };
+            let r = positive(&r_value, "torus 的 r")?;
+            let r2 = positive(&r2_value, "torus 的 r2")?;
+            if !(r > r2) {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    "torus 需要 r > r2，否则截面会穿过旋转轴。",
+                    "增大主半径或减小管半径。",
+                ));
+            }
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            let profile = CrossSection::circle(r2, seg).translate(r, 0.0);
+            Ok(Value::Solid(Rc::new(Manifold::revolve(
+                &profile, seg, 360.0,
+            ))))
+        }
+        "circle" => {
+            unknown_kw(&args, &["r", "radius", "seg"], "circle")?;
+            if args.pos.len() > 1 {
+                return Err(fail("ARG_COUNT", "circle 只需要 1 个位置参数：r。", ""));
+            }
+            let r_value = match (args.pos.get(0), pick(&args, &["r", "radius"])?) {
+                (Some(_), Some(_)) => {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "circle 同时给出了位置 r 和 :r。",
+                        "只保留一种写法。",
+                    ))
+                }
+                (Some(v), None) => v.clone(),
+                (None, Some(v)) => v.clone(),
+                (None, None) => {
+                    return Err(fail(
+                        "ARG_COUNT",
+                        "circle 缺少半径 r。",
+                        "例如 (circle 5)。",
+                    ))
+                }
+            };
+            let r = positive(&r_value, "circle 的 r")?;
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            Ok(Value::Section(Rc::new(CrossSection::circle(r, seg))))
+        }
+        "poly" => {
+            no_kw(&args, "poly")?;
+            if args.pos.is_empty() {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "poly 至少需要一个轮廓。",
+                    "例如 (poly [[0 0] [10 0] [10 10]])。",
+                ));
+            }
+            let contours: Vec<Vec<[f64; 2]>>;
+            if args.pos.len() == 1 {
+                let a = &args.pos[0];
+                let items = match a {
+                    Value::Vector(items) => items,
+                    _ => return Err(type_error("poly 的参数", a, "顶点列表")),
+                };
+                if looks_like_contour(a) {
+                    contours = vec![points_arg(a, "poly 轮廓")?];
+                } else if !items.is_empty() && items.iter().all(looks_like_contour) {
+                    contours = items
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| points_arg(c, &format!("poly 轮廓 #{}", i + 1)))
+                        .collect::<Result<_, _>>()?;
+                } else {
+                    return Err(fail(
+                        "VALUE_RANGE",
+                        "poly 的顶点格式不正确。",
+                        "例如 (poly [[0 0] [10 0] [10 10]])。",
+                    ));
+                }
+            } else if args.pos.len() >= 3 && args.pos.iter().all(looks_like_point) {
+                contours = vec![points_arg(&Value::Vector(args.pos.clone()), "poly 轮廓")?];
+            } else if args.pos.iter().all(looks_like_contour) {
+                contours = args
+                    .pos
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| points_arg(c, &format!("poly 轮廓 #{}", i + 1)))
+                    .collect::<Result<_, _>>()?;
+            } else {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "poly 的写法应为 (poly [[x y] [x y] ...])。",
+                    "也可以把每个 [x y] 作为单独的位置参数。",
+                ));
+            }
+            Ok(Value::Section(Rc::new(CrossSection::from_polygons(
+                &contours,
+            ))))
+        }
+        "extrude" => {
+            unknown_kw(
+                &args,
+                &[
+                    "h",
+                    "height",
+                    "twist",
+                    "scale",
+                    "center",
+                    "div",
+                    "divisions",
+                ],
+                "extrude",
+            )?;
+            let Some(profile_value) = args.pos.get(0) else {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "extrude 需要二维截面作为第一个参数。",
+                    "",
+                ));
+            };
+            let section = as_section(profile_value, "extrude 的 profile")?;
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "extrude 只接受 profile 和可选的 h 两个位置参数。",
+                    "",
+                ));
+            }
+            let mut h = args.pos.get(1).cloned();
+            if let Some(v) = pick(&args, &["h", "height"])? {
+                if h.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "extrude 同时给出了位置高度和 :h。",
+                        "只保留一种写法。",
+                    ));
+                }
+                h = Some(v.clone());
+            }
+            let h_value = h.ok_or_else(|| {
+                fail(
+                    "ARG_COUNT",
+                    "extrude 缺少高度 h。",
+                    "例如 (extrude (circle 5) :h 10)。",
+                )
+            })?;
+            let h = positive(&h_value, "extrude 的 h")?;
+            let twist = match pick(&args, &["twist"])? {
+                Some(v) => as_number(v, "extrude 的 twist")?,
+                None => 0.0,
+            };
+            let (sx, sy) = match pick(&args, &["scale"])? {
+                Some(Value::Number(n)) => {
+                    if *n <= 0.0 {
+                        return Err(fail("VALUE_RANGE", "extrude 的 scale 必须大于 0。", ""));
+                    }
+                    (*n, *n)
+                }
+                Some(Value::Vector(_)) => {
+                    let v = as_f64_vec(args.kw.get("scale").unwrap(), Some(2), "extrude 的 scale")?;
+                    if v.iter().any(|x| *x <= 0.0) {
+                        return Err(fail(
+                            "VALUE_RANGE",
+                            "extrude 的 scale 每个分量都必须大于 0。",
+                            "",
+                        ));
+                    }
+                    (v[0], v[1])
+                }
+                Some(other) => return Err(type_error("extrude 的 scale", other, "正数或 [sx sy]")),
+                None => (1.0, 1.0),
+            };
+            let center = as_bool_kw(&args, &["center"], false, "extrude 的 center")?;
+            let div = match pick(&args, &["div", "divisions"])? {
+                Some(v) => as_int(v, "extrude 的 div", 0, 1000)? as i32,
+                None => 0,
+            };
+            let mut solid = Manifold::extrude_with_options(&section, h, div, twist, sx, sy);
+            if center {
+                solid = solid.translate(0.0, 0.0, -h / 2.0);
+            }
+            Ok(Value::Solid(Rc::new(solid)))
+        }
+        "revolve" => {
+            unknown_kw(&args, &["angle", "a", "seg"], "revolve")?;
+            let Some(profile_value) = args.pos.get(0) else {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "revolve 需要二维截面作为第一个参数。",
+                    "",
+                ));
+            };
+            let section = as_section(profile_value, "revolve 的 profile")?;
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "revolve 只接受 profile 和可选的 angle 两个位置参数。",
+                    "",
+                ));
+            }
+            let mut angle = args.pos.get(1).cloned();
+            if let Some(v) = pick(&args, &["angle", "a"])? {
+                if angle.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "revolve 同时给出了位置角度和 :angle。",
+                        "只保留一种写法。",
+                    ));
+                }
+                angle = Some(v.clone());
+            }
+            let angle = match angle {
+                Some(v) => as_number(&v, "revolve 的 angle")?,
+                None => 360.0,
+            };
+            if angle == 0.0 {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    "revolve 的 angle 不能为 0。",
+                    "请给它一个非零角度。",
+                ));
+            }
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            Ok(Value::Solid(Rc::new(Manifold::revolve(
+                &section, seg, angle,
+            ))))
+        }
+        "union" | "subtract" | "intersect" => {
+            let min = if def.name == "union" { 1 } else { 2 };
+            let geos = geometry_list(&args, def.name, min)?;
+            if def.name == "union" && geos.len() == 1 {
+                return Ok(geos[0].clone());
+            }
+            if geo_kind(&geos[0]) == Some("solid") {
+                let shapes: Vec<Manifold> = geos
+                    .iter()
+                    .map(|v| match v {
+                        Value::Solid(m) => (**m).clone(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+                let result = match def.name {
+                    "union" => Manifold::batch_union(&shapes),
+                    "subtract" => Manifold::batch_difference(&shapes),
+                    _ => Manifold::batch_boolean(&shapes, OpType::Intersect),
+                };
+                Ok(Value::Solid(Rc::new(result)))
+            } else {
+                let sections: Vec<CrossSection> = geos
+                    .iter()
+                    .map(|v| match v {
+                        Value::Section(s) => (**s).clone(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+                let result = match def.name {
+                    "union" => CrossSection::batch_union(&sections),
+                    "subtract" => CrossSection::batch_boolean(&sections, OpType::Subtract),
+                    _ => CrossSection::batch_boolean(&sections, OpType::Intersect),
+                };
+                Ok(Value::Section(Rc::new(result)))
+            }
+        }
+        "move" => {
+            let (geo, other) = transform_split(&args, "move")?;
+            match geo {
+                Value::Solid(m) => {
+                    let v = num_vector_arg(other, 3, "move 的位移")?;
+                    Ok(Value::Solid(Rc::new(m.translate(v[0], v[1], v[2]))))
+                }
+                Value::Section(s) => {
+                    let v = num_vector_arg(other, 2, "move 的二维位移")?;
+                    Ok(Value::Section(Rc::new(s.translate(v[0], v[1]))))
+                }
+                _ => unreachable!(),
+            }
+        }
+        "rotate" => {
+            let (geo, other) = transform_split(&args, "rotate")?;
+            match geo {
+                Value::Solid(m) => {
+                    let angles = match other {
+                        Value::Number(n) => vec![0.0, 0.0, *n],
+                        _ => num_vector_arg(other, 3, "rotate 的角度")?,
+                    };
+                    Ok(Value::Solid(Rc::new(
+                        m.rotate(angles[0], angles[1], angles[2]),
+                    )))
+                }
+                Value::Section(s) => {
+                    let angle = match other {
+                        Value::Number(n) => *n,
+                        Value::Vector(items) if items.len() == 1 => {
+                            as_number(&items[0], "rotate 的角度")?
+                        }
+                        _ => {
+                            return Err(fail(
+                                "TYPE_ERROR",
+                                "截面的 rotate 需要一个角度数字（绕 Z 轴）。",
+                                "例如 (rotate 45 (square [10 10]))。",
+                            ))
+                        }
+                    };
+                    Ok(Value::Section(Rc::new(s.rotate(angle))))
+                }
+                _ => unreachable!(),
+            }
+        }
+        "scale" => {
+            let (geo, other) = transform_split(&args, "scale")?;
+            match geo {
+                Value::Solid(m) => {
+                    let v = num_vec_or_number(other, 3, "scale 的比例")?;
+                    Ok(Value::Solid(Rc::new(m.scale(v[0], v[1], v[2]))))
+                }
+                Value::Section(s) => {
+                    let v = num_vec_or_number(other, 2, "scale 的比例")?;
+                    Ok(Value::Section(Rc::new(s.scale(v[0], v[1]))))
+                }
+                _ => unreachable!(),
+            }
+        }
+        "mirror" => {
+            let (geo, other) = transform_split(&args, "mirror")?;
+            match geo {
+                Value::Solid(m) => {
+                    let v = num_vector_arg(other, 3, "mirror 的法线")?;
+                    Ok(Value::Solid(Rc::new(m.mirror([v[0], v[1], v[2]]))))
+                }
+                Value::Section(s) => {
+                    let v = num_vector_arg(other, 2, "mirror 的法线")?;
+                    Ok(Value::Section(Rc::new(s.mirror(v[0], v[1]))))
+                }
+                _ => unreachable!(),
+            }
+        }
+        "pattern" => {
+            unknown_kw(&args, &["count", "step"], "pattern")?;
+            if args.pos.is_empty() {
+                return Err(fail("ARG_COUNT", "pattern 需要几何体作为参数。", ""));
+            }
+            if args.pos.len() > 3 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "pattern 最多接受 3 个位置参数：geometry、count、step。",
+                    "",
+                ));
+            }
+            let geo = &args.pos[0];
+            if geo_kind(geo).is_none() {
+                return Err(type_error("pattern 的 geometry", geo, "几何体"));
+            }
+            let mut count = args.pos.get(1).cloned();
+            let mut step = args.pos.get(2).cloned();
+            if let Some(v) = pick(&args, &["count"])? {
+                if count.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "pattern 同时给出了位置 count 和 :count。",
+                        "",
+                    ));
+                }
+                count = Some(v.clone());
+            }
+            if let Some(v) = pick(&args, &["step"])? {
+                if step.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "pattern 同时给出了位置 step 和 :step。",
+                        "",
+                    ));
+                }
+                step = Some(v.clone());
+            }
+            let count = match count {
+                Some(v) => as_int(&v, "pattern 的 count", 1, 200)? as usize,
+                None => 2,
+            };
+            match geo {
+                Value::Solid(shape) => {
+                    let s = match step {
+                        Some(v) => num_vector_arg(&v, 3, "pattern 的 step")?,
+                        None => vec![10.0, 0.0, 0.0],
+                    };
+                    if count == 1 {
+                        return Ok(Value::Solid(shape.clone()));
+                    }
+                    let copies: Vec<Manifold> = (0..count)
+                        .map(|i| {
+                            let f = i as f64;
+                            shape.translate(s[0] * f, s[1] * f, s[2] * f)
+                        })
+                        .collect();
+                    Ok(Value::Solid(Rc::new(Manifold::batch_union(&copies))))
+                }
+                Value::Section(shape) => {
+                    let s = match step {
+                        Some(v) => num_vector_arg(&v, 2, "pattern 的 step")?,
+                        None => vec![10.0, 0.0],
+                    };
+                    if count == 1 {
+                        return Ok(Value::Section(shape.clone()));
+                    }
+                    let copies: Vec<CrossSection> = (0..count)
+                        .map(|i| {
+                            let f = i as f64;
+                            shape.translate(s[0] * f, s[1] * f)
+                        })
+                        .collect();
+                    Ok(Value::Section(Rc::new(CrossSection::batch_union(&copies))))
+                }
+                _ => unreachable!(),
+            }
+        }
+        "ring" => {
+            unknown_kw(&args, &["count", "radius", "angle"], "ring")?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "ring 只接受 1 个位置参数（几何体），其余用关键字。",
+                    "",
+                ));
+            }
+            let geo = &args.pos[0];
+            if geo_kind(geo).is_none() {
+                return Err(type_error("ring 的 geometry", geo, "几何体"));
+            }
+            let count = match pick(&args, &["count"])? {
+                Some(v) => as_int(v, "ring 的 count", 1, 200)? as usize,
+                None => 6,
+            };
+            let radius = match pick(&args, &["radius"])? {
+                Some(v) => nonneg(v, "ring 的 radius")?,
+                None => 20.0,
+            };
+            let total = match pick(&args, &["angle"])? {
+                Some(v) => as_number(v, "ring 的 angle")?,
+                None => 360.0,
+            };
+            let degs: Vec<f64> = (0..count)
+                .map(|i| total * (i as f64) / (count as f64))
+                .collect();
+            match geo {
+                Value::Solid(shape) => {
+                    if count == 1 {
+                        return Ok(Value::Solid(Rc::new(shape.translate(radius, 0.0, 0.0))));
+                    }
+                    let copies: Vec<Manifold> = degs
+                        .iter()
+                        .map(|deg| shape.translate(radius, 0.0, 0.0).rotate(0.0, 0.0, *deg))
+                        .collect();
+                    Ok(Value::Solid(Rc::new(Manifold::batch_union(&copies))))
+                }
+                Value::Section(shape) => {
+                    if count == 1 {
+                        return Ok(Value::Section(Rc::new(shape.translate(radius, 0.0))));
+                    }
+                    let copies: Vec<CrossSection> = degs
+                        .iter()
+                        .map(|deg| shape.translate(radius, 0.0).rotate(*deg))
+                        .collect();
+                    Ok(Value::Section(Rc::new(CrossSection::batch_union(&copies))))
+                }
+                _ => unreachable!(),
+            }
+        }
+        "hull" => {
+            let geos = geometry_list(&args, "hull", 1)?;
+            if geo_kind(&geos[0]) == Some("solid") {
+                let shapes: Vec<Manifold> = geos
+                    .iter()
+                    .map(|v| match v {
+                        Value::Solid(m) => (**m).clone(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+                Ok(Value::Solid(Rc::new(Manifold::batch_hull(&shapes))))
+            } else {
+                let sections: Vec<CrossSection> = geos
+                    .iter()
+                    .map(|v| match v {
+                        Value::Section(s) => (**s).clone(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+                Ok(Value::Section(Rc::new(CrossSection::batch_hull(&sections))))
+            }
+        }
+        "slice" => {
+            unknown_kw(&args, &["z"], "slice")?;
+            if args.pos.is_empty() {
+                return Err(fail("ARG_COUNT", "slice 需要三维实体。", ""));
+            }
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "slice 最多接受 2 个位置参数：solid、z。",
+                    "",
+                ));
+            }
+            let solid = as_solid(&args.pos[0], "slice 的 solid")?;
+            let mut z = args.pos.get(1).cloned();
+            if let Some(v) = pick(&args, &["z"])? {
+                if z.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "slice 同时给出了位置 z 和关键字 :z。",
+                        "",
+                    ));
+                }
+                z = Some(v.clone());
+            }
+            let z = match z {
+                Some(v) => as_number(&v, "slice 的 z")?,
+                None => 0.0,
+            };
+            Ok(Value::Section(Rc::new(solid.slice_to_cross_section(z))))
+        }
+        "project" => {
+            no_kw(&args, "project")?;
+            if args.pos.len() != 1 {
+                return Err(fail("ARG_COUNT", "project 需要 1 个三维实体。", ""));
+            }
+            let solid = as_solid(&args.pos[0], "project 的 solid")?;
+            let polygons = solid.project();
+            Ok(Value::Section(Rc::new(CrossSection::from_polygons(
+                &polygons,
+            ))))
+        }
+        "fillet" => {
+            unknown_kw(&args, &["r", "radius", "seg"], "fillet")?;
+            if args.pos.is_empty() {
+                return Err(fail("ARG_COUNT", "fillet 需要几何体。", ""));
+            }
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "fillet 最多接受 2 个位置参数：geometry、r。",
+                    "",
+                ));
+            }
+            let geo = &args.pos[0];
+            let mut r = args.pos.get(1).cloned();
+            if let Some(v) = pick(&args, &["r", "radius"])? {
+                if r.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "fillet 同时给出了位置参数和关键字 :r。",
+                        "",
+                    ));
+                }
+                r = Some(v.clone());
+            }
+            let Some(r) = r else {
+                return Err(fail("ARG_COUNT", "fillet 需要通过 :r 指定圆角半径。", ""));
+            };
+            let r = positive(&r, "fillet 的 r")?;
+            let seg = seg_arg(&args, 24, 8, 256)?;
+            match geo {
+                Value::Solid(shape) => {
+                    let sphere = Manifold::sphere(r, seg);
+                    let eroded = shape.minkowski_difference(&sphere);
+                    if eroded.is_empty() {
+                        return Err(fail(
+                            "VALUE_RANGE",
+                            format!("fillet 的半径 {r} 太大，实体被完全腐蚀掉了。"),
+                            "减小 :r，或先对更简单的毛坯倒圆后再做布尔运算。",
+                        ));
+                    }
+                    Ok(Value::Solid(Rc::new(eroded.minkowski_sum(&sphere))))
+                }
+                Value::Section(shape) => {
+                    let result = shape.offset(-r, JoinType::Round, 2.0, seg).offset(
+                        r,
+                        JoinType::Round,
+                        2.0,
+                        seg,
+                    );
+                    Ok(Value::Section(Rc::new(result)))
+                }
+                _ => Err(type_error("fillet 的 geometry", geo, "几何体")),
+            }
+        }
+        "chamfer" => {
+            unknown_kw(&args, &["c", "size", "seg"], "chamfer")?;
+            if args.pos.is_empty() {
+                return Err(fail("ARG_COUNT", "chamfer 需要几何体。", ""));
+            }
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "chamfer 最多接受 2 个位置参数：geometry、c。",
+                    "",
+                ));
+            }
+            let geo = &args.pos[0];
+            let mut c = args.pos.get(1).cloned();
+            if let Some(v) = pick(&args, &["c", "size"])? {
+                if c.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "chamfer 同时给出了位置参数和 :c。",
+                        "",
+                    ));
+                }
+                c = Some(v.clone());
+            }
+            let Some(c) = c else {
+                return Err(fail("ARG_COUNT", "chamfer 需要通过 :c 指定倒角尺寸。", ""));
+            };
+            let c = positive(&c, "chamfer 的 c")?;
+            let seg = seg_arg(&args, 24, 8, 256)?;
+            match geo {
+                Value::Solid(shape) => {
+                    let octa = Manifold::hull_pts(&[
+                        [c, 0.0, 0.0],
+                        [-c, 0.0, 0.0],
+                        [0.0, c, 0.0],
+                        [0.0, -c, 0.0],
+                        [0.0, 0.0, c],
+                        [0.0, 0.0, -c],
+                    ]);
+                    let eroded = shape.minkowski_difference(&octa);
+                    if eroded.is_empty() {
+                        return Err(fail(
+                            "VALUE_RANGE",
+                            format!("chamfer 的尺寸 {c} 太大，实体被完全腐蚀掉了。"),
+                            "减小 :c。",
+                        ));
+                    }
+                    Ok(Value::Solid(Rc::new(eroded.minkowski_sum(&octa))))
+                }
+                Value::Section(shape) => {
+                    let result = shape.offset(-c, JoinType::Bevel, 2.0, seg).offset(
+                        c,
+                        JoinType::Bevel,
+                        2.0,
+                        seg,
+                    );
+                    Ok(Value::Section(Rc::new(result)))
+                }
+                _ => Err(type_error("chamfer 的 geometry", geo, "几何体")),
+            }
+        }
+        "shell" => {
+            unknown_kw(&args, &["t", "thickness", "seg"], "shell")?;
+            if args.pos.is_empty() {
+                return Err(fail("ARG_COUNT", "shell 需要三维实体。", ""));
+            }
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "shell 最多接受 2 个位置参数：solid、t。",
+                    "",
+                ));
+            }
+            let solid = as_solid(&args.pos[0], "shell 的 solid")?;
+            let mut t = args.pos.get(1).cloned();
+            if let Some(v) = pick(&args, &["t", "thickness"])? {
+                if t.is_some() {
+                    return Err(fail("DUPLICATE_ARG", "shell 同时给出了位置参数和 :t。", ""));
+                }
+                t = Some(v.clone());
+            }
+            let Some(t) = t else {
+                return Err(fail("ARG_COUNT", "shell 需要通过 :t 指定壁厚。", ""));
+            };
+            let t = positive(&t, "shell 的 t")?;
+            let seg = seg_arg(&args, 24, 8, 256)?;
+            let inner = solid.minkowski_difference(&Manifold::sphere(t, seg));
+            if inner.is_empty() {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    format!("shell 的壁厚 {t} 太大，内部空腔消失。"),
+                    "减小 :t。",
+                ));
+            }
+            Ok(Value::Solid(Rc::new(solid.difference(&inner))))
+        }
+        "offset" => {
+            unknown_kw(&args, &["d", "delta", "join", "seg", "miter"], "offset")?;
+            if args.pos.is_empty() {
+                return Err(fail("ARG_COUNT", "offset 需要二维截面。", ""));
+            }
+            if args.pos.len() > 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "offset 最多接受 2 个位置参数：section、d。",
+                    "",
+                ));
+            }
+            let section = as_section(&args.pos[0], "offset 的 section")?;
+            let mut d = args.pos.get(1).cloned();
+            if let Some(v) = pick(&args, &["d", "delta"])? {
+                if d.is_some() {
+                    return Err(fail(
+                        "DUPLICATE_ARG",
+                        "offset 同时给出了位置参数和 :d。",
+                        "",
+                    ));
+                }
+                d = Some(v.clone());
+            }
+            let Some(d) = d else {
+                return Err(fail("ARG_COUNT", "offset 需要通过 :d 指定偏移量。", ""));
+            };
+            let d = as_number(&d, "offset 的 d")?;
+            let join = match pick(&args, &["join"])? {
+                Some(v) => join_type(as_string(v, "offset 的 join")?)?,
+                None => JoinType::Round,
+            };
+            let seg = seg_arg(&args, 32, 3, 512)?;
+            let miter = match pick(&args, &["miter"])? {
+                Some(v) => {
+                    let m = as_number(v, "offset 的 miter")?;
+                    if m < 2.0 {
+                        return Err(fail("VALUE_RANGE", "offset 的 miter 不能小于 2。", ""));
+                    }
+                    m
+                }
+                None => 2.0,
+            };
+            Ok(Value::Section(Rc::new(section.offset(d, join, miter, seg))))
+        }
+        "+" => arithmetic_add(&args),
+        "-" => arithmetic_sub(&args),
+        "*" => arithmetic_mul(&args),
+        "/" => arithmetic_div(&args),
+        "^" | "pow" => binary(&args, "^", |a, b| a.powf(b)),
+        "%" => {
+            let nums = no_kw_numbers(&args, "%", 2)?;
+            if nums.len() != 2 {
+                return Err(fail("ARG_COUNT", "% 需要 2 个数字参数。", ""));
+            }
+            if nums[1] == 0.0 {
+                return Err(fail(
+                    "DIVISION_BY_ZERO",
+                    "除数不能为 0。",
+                    "检查分母表达式。",
+                ));
+            }
+            Ok(Value::Number(nums[0] % nums[1]))
+        }
+        "min" | "max" => {
+            let nums = no_kw_numbers(&args, def.name, 1)?;
+            let result = if def.name == "min" {
+                nums.iter().copied().fold(f64::INFINITY, f64::min)
+            } else {
+                nums.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            };
+            Ok(Value::Number(result))
+        }
+        "abs" => unary(&args, "abs", f64::abs),
+        "sqrt" => {
+            let nums = no_kw_numbers(&args, "sqrt", 1)?;
+            if nums.len() != 1 {
+                return Err(fail("ARG_COUNT", "sqrt 需要 1 个数字参数。", ""));
+            }
+            if nums[0] < 0.0 {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    "sqrt 的参数不能为负数。",
+                    "检查尺寸表达式是否算出了负数。",
+                ));
+            }
+            Ok(Value::Number(nums[0].sqrt()))
+        }
+        "floor" => unary(&args, "floor", f64::floor),
+        "ceil" => unary(&args, "ceil", f64::ceil),
+        "round" => unary(&args, "round", f64::round),
+        "sign" => unary(&args, "sign", |x| {
+            if x > 0.0 {
+                1.0
+            } else if x < 0.0 {
+                -1.0
+            } else {
+                0.0
+            }
+        }),
+        "sin" => unary(&args, "sin", |d| d.to_radians().sin()),
+        "cos" => unary(&args, "cos", |d| d.to_radians().cos()),
+        "tan" => unary(&args, "tan", |d| d.to_radians().tan()),
+        "asin" => {
+            let nums = no_kw_numbers(&args, "asin", 1)?;
+            if nums.len() != 1 {
+                return Err(fail("ARG_COUNT", "asin 需要 1 个数字参数。", ""));
+            }
+            if !(-1.0..=1.0).contains(&nums[0]) {
+                return Err(fail("VALUE_RANGE", "asin 的参数必须在 [-1, 1] 内。", ""));
+            }
+            Ok(Value::Number(nums[0].asin().to_degrees()))
+        }
+        "acos" => {
+            let nums = no_kw_numbers(&args, "acos", 1)?;
+            if nums.len() != 1 {
+                return Err(fail("ARG_COUNT", "acos 需要 1 个数字参数。", ""));
+            }
+            if !(-1.0..=1.0).contains(&nums[0]) {
+                return Err(fail("VALUE_RANGE", "acos 的参数必须在 [-1, 1] 内。", ""));
+            }
+            Ok(Value::Number(nums[0].acos().to_degrees()))
+        }
+        "atan" => unary(&args, "atan", |x| x.atan().to_degrees()),
+        "atan2" => {
+            let nums = no_kw_numbers(&args, "atan2", 2)?;
+            if nums.len() != 2 {
+                return Err(fail("ARG_COUNT", "atan2 需要 2 个数字参数。", ""));
+            }
+            Ok(Value::Number(nums[0].atan2(nums[1]).to_degrees()))
+        }
+        "clamp" => {
+            let nums = no_kw_numbers(&args, "clamp", 3)?;
+            if nums.len() != 3 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "clamp 需要 3 个数字参数：x、lo、hi。",
+                    "",
+                ));
+            }
+            Ok(Value::Number(nums[0].clamp(nums[1], nums[2])))
+        }
+        "lerp" => {
+            let nums = no_kw_numbers(&args, "lerp", 3)?;
+            if nums.len() != 3 {
+                return Err(fail("ARG_COUNT", "lerp 需要 3 个数字参数。", ""));
+            }
+            Ok(Value::Number(nums[0] + (nums[1] - nums[0]) * nums[2]))
+        }
+        "hypot" => {
+            let nums = no_kw_numbers(&args, "hypot", 1)?;
+            Ok(Value::Number(
+                nums.iter().map(|v| v * v).sum::<f64>().sqrt(),
+            ))
+        }
+        "dot" => {
+            no_kw(&args, "dot")?;
+            if args.pos.len() != 2 {
+                return Err(fail("ARG_COUNT", "dot 需要 2 个向量。", ""));
+            }
+            let a = vector_numeric(&args.pos[0], "dot 的第一个向量")?;
+            let b = vector_numeric(&args.pos[1], "dot 的第二个向量")?;
+            if a.len() != b.len() {
+                return Err(fail("TYPE_ERROR", "dot 的两个向量维度不同。", ""));
+            }
+            Ok(Value::Number(
+                a.iter().zip(b.iter()).map(|(x, y)| x * y).sum(),
+            ))
+        }
+        "cross" => {
+            no_kw(&args, "cross")?;
+            if args.pos.len() != 2 {
+                return Err(fail("ARG_COUNT", "cross 需要 2 个三维向量。", ""));
+            }
+            let a = num_vector_arg(&args.pos[0], 3, "cross 的第一个向量")?;
+            let b = num_vector_arg(&args.pos[1], 3, "cross 的第二个向量")?;
+            Ok(Value::Vector(vec![
+                Value::Number(a[1] * b[2] - a[2] * b[1]),
+                Value::Number(a[2] * b[0] - a[0] * b[2]),
+                Value::Number(a[0] * b[1] - a[1] * b[0]),
+            ]))
+        }
+        "==" => {
+            no_kw(&args, "==")?;
+            if args.pos.len() != 2 {
+                return Err(fail("ARG_COUNT", "== 需要 2 个参数。", ""));
+            }
+            Ok(Value::Bool(deep_equal(&args.pos[0], &args.pos[1])?))
+        }
+        "!=" => {
+            no_kw(&args, "!=")?;
+            if args.pos.len() != 2 {
+                return Err(fail("ARG_COUNT", "!= 需要 2 个参数。", ""));
+            }
+            Ok(Value::Bool(!deep_equal(&args.pos[0], &args.pos[1])?))
+        }
+        ">" => compare_numbers(&args, ">", |a, b| a > b),
+        ">=" => compare_numbers(&args, ">=", |a, b| a >= b),
+        "<" => compare_numbers(&args, "<", |a, b| a < b),
+        "<=" => compare_numbers(&args, "<=", |a, b| a <= b),
+        _ => Err(fail(
+            "UNKNOWN_OPERATION",
+            format!("未实现的几何操作 '{}'。", def.name),
+            "这是引擎自身的缺陷，请提交 issue。",
+        )),
+    }
+}

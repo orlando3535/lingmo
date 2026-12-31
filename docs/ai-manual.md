@@ -1,0 +1,262 @@
+# LingMo · Ling 语言 AI 速查手册
+
+LingMo（灵模）是面向 AI 的产品建模引擎。你用 **Ling** 语言描述模型，引擎返回：
+- 结构化结果（体积、表面积、包围盒、质心、三角面数、连通体数量、亏格等）
+- 可视图（ISO 或四视图拼图）
+- 带 `code` / `hint` / `snippet` 的错误，方便你自我修正
+
+你通过 MCP 直接指挥引擎；不需要写 Python，也不需要打开 GUI。
+
+---
+
+## 1. 最小模型
+
+```ling
+(part "box"
+  (param w 20 "width")
+  (box [w 30 10]))
+```
+
+- 默认单位：**mm**；角度：**度**。也支持 `10mm`、`2cm`、`1in`、`90deg`、`rad`。
+- 坐标系：**Z 向上**。
+- 默认放置（与 OpenSCAD 一致）：
+  - `box [x y z]`：从原点向 +X/+Y/+Z 展开；` :center true` 时以原点为中心
+  - `square [w h]`：从原点向 +X/+Y 展开；` :center true` 时居中
+  - `cylinder` / `cone`：底面在 z=0，XY 以原点为圆心；` :center true` 时沿 Z 居中
+  - `sphere`：以原点为中心
+- 最终结果必须是**三维实体**（Solid）。二维截面必须先 `extrude` 或 `revolve`。
+
+---
+
+## 2. 程序结构
+
+语句（只在顶层 / part / component 体内使用）：
+```ling
+(param name default "描述")     ; 可调参数；描述可省略
+(define name expr)              ; 局部常量/几何
+(component name ...)            ; 定义可复用组件；name 不带引号
+(use "std")                     ; 加载库；"std" 是内置标准库
+(part "model-name" ... )        ; 命名模型；最后一条几何表达式为结果
+(color "#ffaa00")               ; 设置模型颜色；也支持 orange、silver 等常用名
+(assert cond "失败说明")         ; 自检；失败时返回 ASSERTION_FAILED
+```
+
+表达式：
+```ling
+(if cond then else)             ; 只求值命中的分支
+(box [20 30 10])
+(union a b ...)
+```
+
+组件：
+```ling
+(component enclosure
+  (param w 100 "width")
+  (param h 40 "height")
+  ...
+  (subtract (box [w 80 h]) (box [w-2 78 h])))
+
+(part "case"
+  (enclosure :w 120 :h 45))
+```
+- 组件参数用**关键字**传：`:w 120`；也支持按顺序的位置参数。
+- 组件可以调用其他组件，也可以递归（最多 64 层）。
+- 组件体内最后一条几何表达式是返回值。
+
+注释：`;` 或 `//` 到行尾。`,` 等价于空白。向量写 `[x y z]`。
+
+---
+
+## 3. 几何操作
+
+### 基本实体
+| 写法 | 说明 |
+|---|---|
+| `(box [x y z] :center false)` | 长方体；`cube` 是别名 |
+| `(cylinder h r :r2 r :seg 64 :center false)` | 圆柱/圆台；也接受 `(cylinder h r)` |
+| `(cone h r1 r2 :seg 64 :center false)` | 圆台，底 r1、顶 r2 |
+| `(sphere r :seg 64)` | 球，默认居中 |
+| `(torus :r 20 :r2 4 :seg 64)` | 圆环，XY 平面；要求 `r > r2` |
+
+### 二维截面
+| 写法 | 说明 |
+|---|---|
+| `(square [w h] :center false)` | 矩形 |
+| `(circle r :seg 64)` | 圆 |
+| `(poly [[x y] ...])` | 多边形；至少 3 点，自动闭合 |
+
+### 截面成体
+| 写法 | 说明 |
+|---|---|
+| `(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)` | 沿 +Z 挤出；`:scale` 可写 `[sx sy]` |
+| `(revolve profile :angle 360 :seg 64)` | 绕 Y 轴旋转，结果 Z 为高度；截面 x=半径、y=高度 |
+
+### 布尔
+| 写法 | 说明 |
+|---|---|
+| `(union a b ...)` | 并集 |
+| `(subtract a b ...)` | 差集（a 减去后面的） |
+| `(intersect a b ...)` | 交集 |
+| `(hull a b ...)` | 凸包 |
+| `(slice solid :z 0)` | 水平切片，返回二维截面 |
+| `(project solid)` | 向 XY 平面投影，返回二维截面 |
+| `(pattern geometry :count 3 :step [20 0 0])` | 线性阵列后求并 |
+| `(ring geometry :count 6 :radius 20 :angle 360)` | 圆周阵列；副本位于半径 radius 的圆上 |
+
+布尔运算也适用于二维截面；但实体与截面不能混用。
+
+### 变换（几何体与向量顺序可交换）
+| 写法 | 说明 |
+|---|---|
+| `(move [dx dy dz] geo)` | 平移；截面用二维向量 |
+| `(rotate [rx ry rz] geo)` | 旋转；截面传一个角度（绕 Z） |
+| `(scale s geo)` | 缩放；s 为正数或对应维度向量 |
+| `(mirror [nx ny nz] geo)` | 关于过原点的平面镜像；向量是法线 |
+
+### 圆角/倒角/薄壳
+| 写法 | 说明 |
+|---|---|
+| `(fillet geo :r 2 :seg 24)` | 凸边/凸角倒圆；截面也可用 |
+| `(chamfer geo :c 1)` | 凸边/凸角 45° 倒角；截面也可用 |
+| `(shell solid :t 2 :seg 24)` | 封闭抽壳（有壁厚，无开口） |
+| `(offset section :d 2 :join "round" :seg 32)` | 仅二维截面偏移；join 可写 `"round"`、`"miter"`、`"bevel"`、`"square"` |
+
+**性能提示**：`fillet` / `chamfer` / `shell` 使用形态学运算；对复杂形状可能较慢。优先对简单毛坯倒圆，再去打孔/布尔。默认 `:seg 24`；提高 `:seg` 更圆滑但更慢。形态学法只处理**凸**边/凸角，凹边保持尖锐。
+
+### 数学
+`(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。
+- 三角函数使用**角度制**；反三角函数返回角度制。
+- `+`、`-` 支持同维向量逐项运算；`*` 支持标量×向量。
+- 常量：`pi`、`tau`、`e`。
+
+---
+
+## 4. 常见模式
+
+**打孔**
+```ling
+(subtract
+  (box [40 30 10])
+  (move [20 15 0] (cylinder :h 30 :r 5 :center true)))
+```
+注意：把圆柱沿 Z 放，中心放在孔位；高度要覆盖整个料厚（`center true` 时中心在 z=0）。
+
+**横向孔**：圆柱默认沿 Z。转到沿 Y：`(rotate [90 0 0] (cylinder ...))`；转到沿 X：`(rotate [0 90 0] (cylinder ...))`。
+
+**阵列孔**
+```ling
+(pattern
+  (move [14 30 3] (cylinder :h 20 :r 3 :center true))
+  :count 2
+  :step [52 0 0])
+```
+
+**开口盒**
+```ling
+(part "tray"
+  (param w 100)
+  (param d 70)
+  (param h 30)
+  (param t 2)
+  (subtract
+    (box [w d h])
+    (move [t t t] (box [(- w (* 2 t)) (- d (* 2 t)) (+ (- h t) 2)]))))
+```
+
+**使用标准库**
+```ling
+(use "std")
+(part "case"
+  (param w 110)
+  (param d 80)
+  (param h 42)
+  (enclosure :w w :d d :h h :wall 2.4 :floor 2.4 :radius 4))
+```
+标准库组件：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`。可通过 `ling_examples` 查看完整示例。
+
+---
+
+## 5. 与 AI 的协作方式（MCP）
+
+工具：
+- `ling_manual` 读取本手册
+- `ling_capabilities` 列出全部操作/签名
+- `ling_examples` 列出示例或取回某示例源码
+- `ling_run` 构建/修改模型：提供 `source` 新建；`params` 覆盖参数；成功返回指标 + ISO 渲染图；失败返回结构化错误
+- `ling_set` 在当前模型上改参数并重跑（无需重发源码）
+- `ling_render` 渲染当前模型：单视图、`sheet` 四视图、`turntable` 360° 拼图；支持 `frames`、`elevation`、`azimuth`、`transparent`
+- `ling_export` 导出 STL/OBJ 到引擎 `out/` 目录
+
+推荐循环：
+1. 先调用 `ling_manual`。
+2. 用 `ling_run` 写第一版（尽量简单：先主体，再打孔/特征）。
+3. 看返回的**渲染图**和**指标**自检：尺寸、体积、包围盒、是否多实体。
+4. 用 `ling_set` 调参数，或重发 `ling_run` 改结构。
+5. 失败时读 `code`、`hint`、`snippet`，一次修一个点。
+6. 成功后调用 `ling_export` 拿 STL/OBJ 路径；需要多角度时用 `ling_render` 的 `sheet` 或 `turntable`。
+
+### 360° 与对照渲染
+
+- `ling_render` 传 `{"turntable": true, "frames": 12, "elevation": 20}` 会返回一圈均匀环绕的 360° 拼图；`frames` 3..72。
+- 参考照片不是标准视图时，用 `azimuth`（从 +X 转向 +Y）和 `elevation`（相对 XY 平面上方）指定相机；透明背景用 `transparent: true`，方便叠加。
+- 命令行等价：
+  ```powershell
+  lingmo turntable model.ling --frames 12 --elevation 20 --out out\360.png --frames-dir out\360-frames
+  lingmo render model.ling --azimuth 30 --elevation 15 --transparent --out out\ref.png
+  ```
+- 如果任务是“照片/视频 → 产品模型 → 360° 预测”，加载技能 `product-360-reconstruct`，按其中流程执行（抽帧、网格、尺度门禁、渲染对比、置信度报告）。
+
+成功响应大致结构：
+```json
+{
+  "ok": true,
+  "id": "…",
+  "model": {
+    "name": "phone-stand",
+    "color": "#f59e0b",
+    "params": [{"name": "pw", "value": 78, "description": "手机宽度", "scope": "part"}],
+    "metrics": {
+      "volume": 106691.8,
+      "surfaceArea": 12345.6,
+      "size": {"x": 94, "y": 90, "z": 91},
+      "triangles": 164,
+      "bodies": 1,
+      "genus": 0
+    },
+    "warnings": []
+  }
+}
+```
+
+---
+
+## 6. 错误与自检
+
+常见错误码：
+- `PARSE_*`：括号/引号/单位/颜色格式问题（`PARSE_UNCLOSED`、`PARSE_UNIT` 等）
+- `UNKNOWN_OPERATION` / `UNKNOWN_SYMBOL` / `UNKNOWN_PARAMETER` / `UNKNOWN_KEYWORD`：名字错了；`hint` 通常给出建议
+- `TYPE_ERROR`：需要实体却给了截面/数字等
+- `VALUE_RANGE`：尺寸非正、半径过大、阵列数量越界等
+- `ARG_COUNT` / `DUPLICATE_ARG`：参数个数或重复
+- `EMPTY_MODEL`：布尔运算把模型切空了
+- `ASSERTION_FAILED`：模型里的 `assert` 没通过
+- `GEOMETRY_ERROR`：内核错误（检查最近构造）
+- `NOT_A_SOLID` / `NO_MODEL`：最后结果不是实体或没有几何
+- `UNKNOWN_PARAM`：`params` 里有模型未使用的参数名；查看 `model.params` 中的可用名字
+
+自检建议：
+- 用 `assert` 检查关键约束，例如 `(assert (> wall 1) "壁厚太薄")`。
+- 注意 `warnings`：尺寸超过 2000 mm、体积小于 1 mm³、或者出现多个连通体时都会提示。
+- 需要看内部时，用 `(slice solid :z 0)` 得到截面，再 `extrude` 成薄片来看。
+- 不要在最终模型里保留空布尔结果。
+
+---
+
+## 7. 约定与限制
+
+- 颜色是**模型级**属性；目前不做多色装配。
+- 当前几何内核是三角网格 CSG（Manifold）。STL/OBJ 是主要导出格式；STEP/B-rep 与精确圆弧/样条面在路线图上。
+- 参数通常是数字；布尔、字符串和向量也可以。
+- `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
+- 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。
+- 没有内置字体/文字实体；需要文字时用 `poly` 近似或外部处理。

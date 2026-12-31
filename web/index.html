@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LingMo 灵模 — AI 原生的产品建模引擎</title>
+  <meta name="description" content="LingMo 是一个面向 AI 的产品建模引擎：AI 用 Ling 语言直接建模，通过 MCP 调用，并得到结构化指标、错误提示和渲染图。">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">LM</div>
+      <div class="brand-text">
+        <h1>LingMo <span>灵模</span></h1>
+        <p>AI 原生的产品建模引擎 · Rust core</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="pill">Rust + Manifold</span>
+      <button class="ghost" id="btn-ai" type="button">AI 接入</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="panel editor-panel" aria-label="Ling 编辑器">
+      <div class="panel-toolbar">
+        <label class="example-wrap">
+          <span>示例</span>
+          <select id="example-select" aria-label="选择示例"></select>
+        </label>
+        <div class="spacer"></div>
+        <button class="primary" id="btn-run" type="button">运行 <kbd>Ctrl ↵</kbd></button>
+      </div>
+
+      <div class="editor-shell">
+        <div class="gutter" id="gutter" aria-hidden="true"></div>
+        <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Ling 源码"></textarea>
+      </div>
+
+      <div class="params-bar" id="params-bar" aria-label="模型参数"></div>
+
+      <div class="result-panel">
+        <div class="status" id="status">
+          <span class="dot" id="status-dot"></span>
+          <span id="status-text">准备中…</span>
+        </div>
+        <div class="metrics" id="metrics"></div>
+        <div class="messages" id="messages"></div>
+        <div class="export-row" id="exports"></div>
+      </div>
+    </section>
+
+    <section class="panel viewer-panel" aria-label="三维视图">
+      <div class="viewport" id="viewport">
+        <canvas id="canvas"></canvas>
+        <div class="view-toolbar" role="group" aria-label="视角">
+          <button type="button" data-view="iso">ISO</button>
+          <button type="button" data-view="front">FRONT</button>
+          <button type="button" data-view="right">RIGHT</button>
+          <button type="button" data-view="top">TOP</button>
+          <button type="button" data-view="fit" title="适配模型">FIT</button>
+        </div>
+        <div class="viewport-badge" id="viewport-badge">拖拽旋转 · 滚轮缩放 · Shift+拖拽平移</div>
+        <div class="overlay" id="overlay">
+          <div class="overlay-card">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="overlay-text">正在启动建模引擎…</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="ai-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="ai-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="ai-modal-title">把 LingMo 接到 AI</h2>
+          <p class="modal-sub">AI 客户端通过 MCP 直接调用引擎；人类也可以在这里实时修改和查看。</p>
+        </div>
+        <button class="icon-btn" id="ai-modal-close" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <section class="modal-section">
+          <h3>1. 添加 MCP 服务器</h3>
+          <p>支持 MCP 的 AI 客户端（Claude Desktop、Cursor、Claude Code 等）使用 stdio 配置：</p>
+          <pre class="code" id="mcp-config"></pre>
+          <div class="copy-row">
+            <button class="ghost small" type="button" data-copy="mcp-config">复制配置</button>
+            <span class="hint">把 <code>&lt;LingMo 可执行文件路径&gt;</code> 换成你机器上的 <code>lingmo.exe</code>（或 <code>lingmo</code>）绝对路径。</span>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <h3>2. 让 AI 修改当前模型</h3>
+          <p>复制下面这段话给 AI。它会先读取语言手册，再用 <code>ling_run</code> / <code>ling_set</code> 迭代，并读取返回的渲染图自检。</p>
+          <pre class="code" id="ai-prompt"></pre>
+          <div class="copy-row">
+            <button class="ghost small" type="button" data-copy="ai-prompt">复制 AI 指令</button>
+            <button class="ghost small" type="button" id="btn-refresh-prompt">刷新当前源码</button>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <h3>Ling 速查手册</h3>
+          <div class="copy-row">
+            <button class="ghost small" type="button" data-copy="manual-view">复制手册</button>
+            <span class="hint">完整语言说明见仓库 <code>docs/LANGUAGE.md</code>。</span>
+          </div>
+          <pre class="code manual" id="manual-view">正在加载…</pre>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

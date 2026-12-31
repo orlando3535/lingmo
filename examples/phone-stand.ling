@@ -1,0 +1,27 @@
+; title: 手机支架（Phone Stand）
+; 纯 Ling 建模：底板 + 前挡边 + 靠背 + 可选充电线孔。
+(part "phone-stand"
+  (param pw 78 "手机宽度")
+  (param gap 8 "两侧间隙")
+  (param depth 90 "底座深度")
+  (param base-t 6 "底板厚度")
+  (param back-h 85 "靠背高度")
+  (param back-t 6 "靠背厚度")
+  (param lip-h 15 "前挡边高度")
+  (param lip-t 6 "前挡边厚度")
+  (param cable-r 5 "充电线孔半径")
+  (param cable true "是否留充电线孔")
+  (color "#f59e0b")
+  (assert (> pw 0) "pw 必须大于 0")
+  (assert (> depth (+ back-t 20)) "depth 太小")
+  (assert (> back-h (+ base-t 20)) "back-h 太小")
+  (define width (+ pw (* 2 gap)))
+  (define slab (box [width depth base-t]))
+  (define lip (move [0 0 base-t] (box [width lip-t lip-h])))
+  (define back (move [0 (- depth back-t) base-t] (box [width back-t back-h])))
+  (define body (union slab lip back))
+  (define hole
+    (move [(/ width 2) (- depth (/ back-t 2)) (+ base-t 18)]
+      (rotate [90 0 0]
+        (cylinder :h (+ back-t 2) :r cable-r :center true :seg 32))))
+  (if cable (subtract body hole) body))

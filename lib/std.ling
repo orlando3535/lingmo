@@ -1,0 +1,133 @@
+; LingMo 标准组件库
+; 用法：(use "std") 然后调用 enclosure / phone-stand / bracket / cup / gear
+; 所有尺寸单位为 mm，角度单位为度。
+
+(component enclosure
+  (param w 100 "外宽 X")
+  (param d 80 "外深 Y")
+  (param h 40 "总高 Z")
+  (param wall 2.4 "壁厚")
+  (param floor 2.4 "底厚")
+  (param radius 3 "外圆角半径，0 表示不倒圆")
+  (param open-top true "true 为开口盒，false 为封闭盒")
+  (assert (> w (* 2 wall)) "enclosure: w 必须大于 2*wall")
+  (assert (> d (* 2 wall)) "enclosure: d 必须大于 2*wall")
+  (assert (> h floor) "enclosure: h 必须大于 floor")
+  (assert (>= radius 0) "enclosure: radius 不能为负")
+  (define shell
+    (if (> radius 0)
+      (fillet (box [w d h]) :r radius :seg 24)
+      (box [w d h])))
+  (define cavity-h
+    (if open-top (+ h 2) (- h (* 2 floor))))
+  (define cavity-z
+    (if open-top floor floor))
+  (define cavity
+    (move [wall wall cavity-z]
+      (box [(- w (* 2 wall)) (- d (* 2 wall)) cavity-h])))
+  (subtract shell cavity))
+
+(component phone-stand
+  (param pw 78 "手机宽度")
+  (param gap 8 "两侧间隙")
+  (param depth 90 "底座深度")
+  (param base-t 6 "底板厚度")
+  (param back-h 85 "靠背高度")
+  (param back-t 6 "靠背厚度")
+  (param lip-h 15 "前挡边高度")
+  (param lip-t 6 "前挡边厚度")
+  (param cable-r 5 "充电线孔半径")
+  (param cable true "是否留充电线孔")
+  (assert (> pw 0) "phone-stand: pw 必须大于 0")
+  (assert (> depth (+ back-t 20)) "phone-stand: depth 太小")
+  (assert (> back-h (+ base-t 20)) "phone-stand: back-h 太小")
+  (define width (+ pw (* 2 gap)))
+  (define slab (box [width depth base-t]))
+  (define lip (move [0 0 base-t] (box [width lip-t lip-h])))
+  (define back (move [0 (- depth back-t) base-t] (box [width back-t back-h])))
+  (define body (union slab lip back))
+  (define hole
+    (move [(/ width 2) (- depth (/ back-t 2)) (+ base-t 18)]
+      (rotate [90 0 0]
+        (cylinder :h (+ back-t 2) :r cable-r :center true :seg 32))))
+  (if cable (subtract body hole) body))
+
+(component bracket
+  (param w 80 "宽度 X")
+  (param d 60 "底板深度 Y")
+  (param h 70 "立板高度 Z")
+  (param t 6 "板厚")
+  (param hole-d 6 "安装孔直径")
+  (param hole-inset 14 "孔中心到边缘的距离")
+  (param radius 0 "可选外圆角半径")
+  (assert (> w (+ (* 2 hole-inset) hole-d)) "bracket: 宽度不足以放两个孔")
+  (assert (> d t) "bracket: d 必须大于 t")
+  (assert (> h (+ hole-inset hole-d)) "bracket: h 太小")
+  (assert (> t 1) "bracket: t 太小")
+  (define base (box [w d t]))
+  (define upright (move [0 (- d t) 0] (box [w t h])))
+  (define body (union base upright))
+  (define base-holes
+    (pattern
+      (move [hole-inset (/ d 2) (/ t 2)]
+        (cylinder :h (+ t 4) :r (/ hole-d 2) :center true :seg 24))
+      :count 2
+      :step [(- w (* 2 hole-inset)) 0 0]))
+  (define upright-holes
+    (pattern
+      (move [hole-inset (- d (/ t 2)) (- h hole-inset)]
+        (rotate [90 0 0]
+          (cylinder :h (+ t 4) :r (/ hole-d 2) :center true :seg 24)))
+      :count 2
+      :step [(- w (* 2 hole-inset)) 0 0]))
+  (define drilled (subtract body base-holes upright-holes))
+  (if (> radius 0) (fillet drilled :r radius :seg 24) drilled))
+
+(component cup
+  (param r 45 "外半径")
+  (param h 90 "高度")
+  (param wall 3 "壁厚")
+  (param bottom 4 "底厚")
+  (param holes 8 "侧壁装饰孔数量，0 表示没有")
+  (param hole-r 4 "侧壁孔半径")
+  (param seg 72 "圆周分段数")
+  (assert (> r (+ wall 2)) "cup: r 必须大于 wall")
+  (assert (> h (+ bottom 2)) "cup: h 必须大于 bottom")
+  (assert (>= holes 0) "cup: holes 不能为负")
+  (define outer (cylinder :h h :r r :seg seg))
+  (define inner-h (+ (- h bottom) 2))
+  (define inner-z (+ bottom (/ inner-h 2)))
+  (define inner
+    (move [0 0 inner-z]
+      (cylinder :h inner-h :r (- r wall) :center true :seg seg)))
+  (define hollow (subtract outer inner))
+  (define hole-tool
+    (move [0 0 (* h 0.62)]
+      (rotate [0 90 0]
+        (cylinder :h (+ wall 30) :r hole-r :center true :seg 24))))
+  (if (> holes 0)
+    (subtract hollow
+      (ring hole-tool :count holes :radius (- r (/ wall 2)) :angle 360))
+    hollow))
+
+(component gear
+  (param teeth 12 "齿数")
+  (param r 30 "齿轮分度圆半径")
+  (param tooth-h 8 "齿高（径向）")
+  (param tooth-w 6 "齿宽（周向）")
+  (param t 8 "厚度")
+  (param bore 10 "中心孔径")
+  (assert (>= teeth 3) "gear: teeth 至少为 3")
+  (assert (> r (+ (/ bore 2) tooth-h)) "gear: r 必须大于 bore/2 + tooth-h")
+  (assert (> t 1) "gear: t 太小")
+  (define body (cylinder :h t :r r :seg 96))
+  (define tooth
+    (move [0 0 (/ t 2)]
+      (box [tooth-h tooth-w t] :center true)))
+  (define teeth-ring
+    (ring tooth :count teeth :radius (+ r (/ tooth-h 2) -0.5)))
+  (define solid (union body teeth-ring))
+  (define bore-hole
+    (move [0 0 (/ t 2)]
+      (cylinder :h (+ t 4) :r (/ bore 2) :center true :seg 48)))
+  (subtract solid bore-hole))

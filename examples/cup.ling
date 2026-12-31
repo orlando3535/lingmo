@@ -1,0 +1,15 @@
+; title: 圆筒笔筒（Pen Cup）
+; 演示圆柱、差集、圆周阵列（ring）侧壁装饰孔。
+(use "std")
+(part "cup"
+  (param r 45 "外半径")
+  (param h 95 "高度")
+  (param wall 3 "壁厚")
+  (param bottom 4 "底厚")
+  (param holes 10 "侧壁装饰孔数量")
+  (param hole-r 4 "侧壁孔半径")
+  (param seg 72 "圆周分段数")
+  (color "#14b8a6")
+  (cup
+    :r r :h h :wall wall :bottom bottom
+    :holes holes :hole-r hole-r :seg seg))

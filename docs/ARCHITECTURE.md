@@ -1,0 +1,238 @@
+# LingMo 架构
+
+## 1. 目标
+
+LingMo 的核心不是“让 AI 操作 CAD 界面”，而是把建模改造成一个对 AI 友好的**函数调用循环**：
+
+```text
+源码 + 参数
+   ↓ 解析 / 求值
+实体 / 截面（Manifold）
+   ↓ 网格化 + 质量检查
+指标 + 网格 + 错误/警告
+   ↓ 渲染
+PNG（给 AI 看）+ 结构化 JSON（给 AI 读）
+   ↓ AI 修改源码或参数
+重复，直到满足要求
+```
+
+因此每个模块都围绕三件事：**确定性**、**可检查**、**可恢复**。
+
+---
+
+## 2. 技术选型
+
+### 为什么是 Rust
+
+- 单二进制分发：CLI、HTTP 服务、MCP 服务共用一个可执行文件。
+- 内存安全 + 强类型：解析器/求值器/服务端没有 GC 停顿，错误处理用 `Result` 显式传播。
+- 与 C++ 几何内核的边界可控：`manifold3d` 提供安全 Rust 包装，`Manifold` / `CrossSection` 自动 `Drop`、实现了 `Send + Sync`。
+- 未来可编到 WASM，把引擎直接放进浏览器/边缘运行（尚未启用）。
+
+### 为什么是 Manifold
+
+- 对三角网格做布尔时，Manifold 的目标是**保证结果仍是流形**，这对自动化建模至关重要——AI 不需要处理破损网格。
+- 支持 f64、2D 截面、挤出/旋转、Minkowski 和/差、凸包、分解、法线计算。
+- 已有官方 Rust 绑定（`manifold3d` 0.5.1 封装 Manifold 4.0.0）。
+- 许可 Apache-2.0。
+
+代价是当前只有网格表示，没有 B-rep 精确曲面和 STEP。语言层已经把几何值抽象成 `Solid` / `Section`，后续可以接第二种内核而不改 Ling 语法。
+
+### 为什么渲染器自己写
+
+- 构建循环里需要**无头**（headless）PNG，不能依赖浏览器或 GPU。
+- 输出要确定、可重复；软件光栅化只需标准库 + `png`。
+- 支持特征边、超采样、四视图拼图；实现约 600 行 Rust。
+
+Web 查看器单独用 Three.js 做交互展示，它不参与模型构建。
+
+---
+
+## 3. 模块
+
+### `parser.rs`
+- 词法：空白、`,`、`;`/`//` 注释、字符串转义、数字+单位、`#RRGGBB`、`:keyword`。
+- 语法：S 表达式 + 向量 `[...]`。
+- 每个 AST 节点带 `Loc { file, line, col }`；读到未闭合括号时报告**左括号位置**。
+- 数值单位在读取时归一化（长度 → mm，角度 → 度），避免下游单位混乱。
+
+### `value.rs`
+```rust
+enum Value {
+  Number(f64), Bool(bool), Str(String), Vector(Vec<Value>),
+  Solid(Rc<Manifold>), Section(Rc<CrossSection>),
+  Component(Rc<Component>), Null
+}
+```
+- 几何用 `Rc` 共享，布尔/变换产生新值，不复制顶点。
+- `Component` 保存 `ParamSpec`、函数体 AST、定义时的环境弱引用。
+- `Value::to_json()` 用于参数和结果展示；`Geometry` 序列化为占位字符串。
+
+### `env.rs`
+- `EnvRef = Rc<RefCell<Env>>`，`Env { vars, parent, kind, file }`。
+- `kind`: Root / Part / Component / Block。用于决定 `param` 覆盖、组件参数覆盖、`part` 返回值检查。
+- 组件保存 `Weak<RefCell<Env>>` 定义环境，避免 `env → component → env` 循环引用。
+
+### `evaluator.rs`
+- `RunState`：参数覆盖、已应用覆盖、参数记录、模型名、颜色、警告、组件调用记录。
+- 逐条执行语句；记录最后一条表达式的值；`part` 要求它为实体。
+- 组件调用：
+  1. 求值参数（先位置后关键字）；
+  2. 校验名称与重复；
+  3. 解析/绑定参数（显式参数 > API 覆盖 > 默认值）；
+  4. 子环境 `kind = Component`；
+  5. 执行函数体（跳过其中 `param` 语句，因为已绑定）；
+  6. 深度上限 64。
+- `use`：通过 `Loader` 加载，维护文件栈；循环引用返回 `USE_CYCLE`；相对/绝对路径都有根目录限制。
+- 错误都收敛为 `LingError { code, message, hint, loc, phase, details }`；`snippet` 在模型层补上。
+
+### `builtins.rs`
+- `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
+- 参数解析统一用 `Args { pos, kw }`，每个操作显式校验未知关键字和位置参数数量。
+- 几何值构造后立刻包成 `Value::Solid`/`Section`。
+- 关键操作的语义：
+  - `fillet`：实体用 `minkowski_difference(sphere(r))` 再 `minkowski_sum(sphere(r))`（开运算）；截面用两次 `offset`。
+  - `chamfer`：实体用八面体作为结构元做开运算；截面用 `JoinType::Bevel` 两次 offset。
+  - `shell`：`solid - erosion(solid, sphere(t))`。
+  - `ring`：副本先平移 `(radius, 0, z)` 再绕 Z 旋转。
+  - `pattern`：逐副本平移后 batch union。
+  - `revolve`：沿用 Manifold 约定，轮廓 x=半径、y=高度，绕 Y 轴旋转后以 Z 为高度轴。
+
+### `model.rs`
+构建管线：
+
+1. 解析根文件，得到 AST。
+2. 求值，取得最终 `Solid` 与 `RunState`。
+3. 检查：
+   - 最终值必须是 Solid；
+   - 所有 API 参数覆盖都被使用，否则 `UNKNOWN_PARAM`；
+   - `solid.status()` 必须是 `NoError`；
+   - `solid.is_empty()` 必须为 false；
+   - 网格必须非空。
+4. 指标：
+   - `volume`、`surface_area`、`bounding_box`、`genus`、`decompose().len()`
+   - 质心用四面体体积加权从网格计算
+   - 三角面/顶点数来自 `to_mesh_f64()`
+5. 哈希：
+   - `id` = SHA-256(`"lingmo-v0.1"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
+6. 错误补全：
+   - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
+   - 保留 `phase`、`code`、`hint`、`line/col`。
+
+结果中 `params` 优先使用显式 `part`/顶层参数；若没有，则使用最近一次 root 级组件调用的绑定参数。这样 `(use "std") (gear ...)` 也能直接通过 `ling_set` 调参。
+
+### `loader.rs`
+- `find_package_root()`：依次查 `LINGMO_HOME`、可执行文件及祖先目录、当前目录、`CARGO_MANIFEST_DIR`。
+- 裸名先在 `lib/<name>.ling` 找（`std`）。
+- 文件读取前做 canonicalize，必须位于允许根目录之一。
+- 单文件 2MB、最多 64 个依赖；缓存解析结果；返回依赖哈希用于 `id`。
+
+### `render.rs`
+- 相机：正交投影；8 个预设视图；可选 `azimuth` + `elevation` 自定义相机；按模型顶点自动适配。
+- 转台：`render_turntable` 按给定帧数在 Z 轴周围均匀取方位角，拼成 contact sheet，并可返回每帧供 GIF/视频使用。
+- 透明背景：背景 alpha 置 0，下采样时按 alpha 加权，输出 RGBA PNG，便于与参考照片叠加。
+- 准备阶段：逐顶点法线（有则用，无则面积加权平均）、逐面法线、合并位置相同但法线拆分的顶点后识别特征边（二面角阈值默认 25°）。
+- 光栅化：边缘函数 + 重心坐标；透视无关；深度缓冲；逐像素插值法线；环境光 + 漫反射 + 高光；双面处理。
+- 特征边：DDA 画线，深度测试带 bias；线宽随超采样缩放。
+- 抗锯齿：2×（可配到 4×）超采样后 box downsample。
+- 背景：可关闭的垂直渐变。
+- `render_sheet`：按 `views` 顺序行优先拼四视图。
+- `encode_png` 用 `png` crate。
+
+### `export.rs`
+- 二进制 STL：80 字节头 + `u32` 三角数 + 每面 50 字节（法线、三顶点、属性）。
+- OBJ：`v`、`vn`（若有）、`f`。
+- 无 3MF/GLB/STEP；路线图里。
+
+### 服务端
+- `server.rs`：`tiny_http`，每个请求一个线程；`Store`（Mutex + LRU 32）。路由见 `docs/PROTOCOL.md`。
+- `mcp.rs`：stdio 行分隔 JSON-RPC；有会话状态（源码、参数、上次成功模型）。
+  - **提交策略**：`ling_run` 提供 source 时更新源码；构建成功才提交参数并更新上次模型。失败时回滚参数、清空上次模型，但保留源码以便重试。
+  - `ling_set` 合并参数；`replace: true` 替换；同样只在成功时提交。
+  - 成功结果返回文本 JSON + base64 PNG；失败返回 `isError: true`。
+- `store.rs`：只有模型结果和网格，渲染不缓存。
+
+### Web
+- `web/index.html`、`style.css`、`app.js`：无构建步骤，直接由 Rust 服务端提供。
+- Three.js 以 vendor 形式随仓库携带（`web/vendor/`）。
+- 编辑器、参数控件、指标面板、错误卡片、导出链接；右侧 3D 画布（阴影、网格、边线、Z-up、轨道控制）。
+- 参数改变时只发 `params`，不重发 source，模拟 AI 的 `ling_set` 循环。
+- AI 弹窗提供 MCP 配置、给 AI 的提示词、速查手册和复制按钮。
+
+---
+
+## 4. 错误设计
+
+```rust
+pub struct LingError {
+  code: String, message: String, hint: Option<String>,
+  loc: Option<Loc>, phase: &'static str, details: Option<JsonValue>
+}
+```
+
+- `code` 是稳定的机器接口；`message`/`hint` 允许未来本地化而不破坏调用方。
+- 评价器在某些操作失败时能给出“你可能想用 X”。
+- 模型层补充 `snippet`，并注明来自依赖库的 `sourceFile`。
+- 所有“模型能继续修”的问题都用 `ok:false` 而不是 panic 表达。Rust 侧用 `Result` 传播；内核 panic 会被服务边界转成失败响应（尚未加 `catch_unwind` 包裹，这是 TODO）。
+
+---
+
+## 5. 并发与资源
+
+- `Manifold` / `CrossSection` 实现了 `Send + Sync`；HTTP 线程各自持有/共享 `Arc<Store>`。
+- 每个 HTTP 请求的构建是独立的；同一源码的 `id` 相同，store 会复用结果（除非被 LRU 淘汰）。
+- MCP 单进程单会话，串行处理工具调用，避免参数/源码交错。
+- 渲染器内存：`width*height*ss²` 的 RGBA + depth；服务端限制 MCP 尺寸 2400px；HTTP 未硬限制，文档建议 1400 左右。
+- 依赖加载有文件数/大小上限；路径越界拒绝。
+
+---
+
+## 6. 测试策略
+
+- 解析器：注释、单位、向量、未闭合、错误位置。
+- 语言：参数、组件、默认值、覆盖、`if`、`assert`、`use`、错误码。
+- 几何：体积/包围盒/布尔/挤出/旋转/阵列/倒圆，以及与已知公式的误差。
+- 渲染：PNG 魔数/尺寸、输出非空、特征边不崩溃。
+- 导出：STL 长度/三角数、OBJ 头。
+- 示例：全部示例必须 `ok:true` 且体积 > 0。
+- 服务端/MCP：健康检查、未知路径、MCP initialize/tools/list/ling_run 基本往返。
+
+（当前仓库内的测试在 `tests/` 下，使用 `cargo test` 运行。）
+
+---
+
+## 7. 照片 / 视频 → 360° 重建技能
+
+`skills/product-360-reconstruct/` 是一个独立于引擎的 agent 技能，把「输入照片/视频 → 可编辑 3D 模型 → 360° 预测」编码成可复用流程：
+
+- **输入**：多张照片或视频。视频由技能脚本 `product360.py frames` 均匀抽帧并生成带时间戳的关键帧拼图。
+- **证据**：用视觉工具检查；`grid` 叠加百分比网格量比例；记录朝向、特征、尺度证据和不可见区域。
+- **尺度门禁**：没有用户尺寸或参照物时不伪造精度，交付带“尺度未校准”标记的比例模型。
+- **建模**：LingMo `ling_run`（blockout）→ `ling_render`（透明/自定义角度）→ 对比参考 → `ling_set` 调参 → 加细节。
+- **360°**：`ling_render`/`lingmo turntable` 生成 12–24 帧 360° 拼图，技能脚本再合成 GIF。
+- **交付**：`.ling`（可复现）、STL/OBJ、360° 图/GIF、`report.md`（假设、证据、置信度）。
+
+这是“视觉推理 + 参数化建模”的闭环，不是摄影测量：可见结构由参考视图约束，背面/内部必须推断并标记。技能会把这一边界写进报告；引擎只提供建模、渲染、比对和 360° 能力。
+
+---
+
+## 8. 未来工作
+
+1. **B-rep 后端**：`Value::Solid` 持有一个 trait object；Manifold 网格后端用于快速预览，OCCT/Truck 后端用于精确特征、STEP 导出、工程图。Ling 语法不变。
+2. **增量重算**：把 `define` 依赖建成图，修改 `param` 时只重算受影响的子树；用于大模型和实时参数拖动。
+3. **组件库**：在 `lib/` 里增加螺钉柱、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数和 `assert`。
+4. **装配体/多色**：`part` 返回多个独立实体和材质；渲染器/导出器支持材质组。
+5. **更强的检查**：壁厚分析、悬空/最小特征检测、应力/打印方向估算、干涉检查。
+6. **会话记忆**：MCP 会话持久化，允许 AI 在多个进程/客户端间恢复模型与历史。
+7. **WASM 引擎**：把 Rust 核心 + Manifold 编到 `wasm32`，让模型在浏览器本地运行；服务端只做可选同步与导出。
+
+---
+
+## 9. 设计取舍记录
+
+- **为什么用 S 表达式而不是 JSON**：括号少、没有键名重复、向量写法短；错误定位简单。代价是 LLM 需要熟悉括号结构，但 `snippet` 和 `suggestion` 弥补了这一点。
+- **为什么把 `fillet` 做成形态学**：Manifold 没有拓扑边选择；形态学开运算不需要选择边/面，AI 只需给半径，符合“少给 AI 选边任务”的原则。代价是只对凸边有效、复杂形状慢。
+- **为什么不内置 LLM**：引擎保持离线、可审计。MCP 把任意 AI 客户端接进来；Web 查看器不需要 API key。
+- **为什么 Web 查看器不做服务端渲染**：构建循环的渲染要快、纯软件、确定；交互预览交给浏览器 GPU，各司其职。
+- **为什么颜色是模型级**：Manifold 的面材质/ID 分组在 MVP 里增加复杂度；先保证几何和语言闭环，多色在路线图。
