@@ -121,7 +121,15 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(shell solid :t 2 :seg 24)` | 封闭抽壳（有壁厚，无开口） |
 | `(offset section :d 2 :join "round" :seg 32)` | 仅二维截面偏移；join 可写 `"round"`、`"miter"`、`"bevel"`、`"square"` |
 
-**性能提示**：`fillet` / `chamfer` / `shell` 使用形态学运算；对复杂形状可能较慢。优先对简单毛坯倒圆，再去打孔/布尔。默认 `:seg 24`；提高 `:seg` 更圆滑但更慢。形态学法只处理**凸**边/凸角，凹边保持尖锐。
+**性能提示**：在默认 OCCT 内核下，`fillet` / `chamfer` / `shell` 是 B-rep 全边精确操作。切换到 Manifold（`--kernel manifold` / `LINGMO_KERNEL=manifold`）时，它们使用形态学运算，对复杂形状可能较慢；形态学法只处理**凸**边/凸角，凹边保持尖锐。
+
+### STEP / 内核
+| 写法 | 说明 |
+|---|---|
+| `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
+| `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export` |
+
+OCCT v1 暂不支持实体 `hull`、`slice`、`project`、非均匀缩放、`:twist/:scale/:div` 挤出；这些会返回 `KERNEL_UNSUPPORTED`。
 
 ### 数学
 `(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。
@@ -185,7 +193,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 - `ling_run` 构建/修改模型：提供 `source` 新建；`params` 覆盖参数；成功返回指标 + ISO 渲染图；失败返回结构化错误
 - `ling_set` 在当前模型上改参数并重跑（无需重发源码）
 - `ling_render` 渲染当前模型：单视图、`sheet` 四视图、`turntable` 360° 拼图；支持 `frames`、`elevation`、`azimuth`、`transparent`
-- `ling_export` 导出 STL/OBJ 到引擎 `out/` 目录
+- `ling_export` 导出 STL/OBJ（OCCT 内核下还支持 STEP）到引擎 `out/` 目录
 
 推荐循环：
 1. 先调用 `ling_manual`。
@@ -193,7 +201,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 3. 看返回的**渲染图**和**指标**自检：尺寸、体积、包围盒、是否多实体。
 4. 用 `ling_set` 调参数，或重发 `ling_run` 改结构。
 5. 失败时读 `code`、`hint`、`snippet`，一次修一个点。
-6. 成功后调用 `ling_export` 拿 STL/OBJ 路径；需要多角度时用 `ling_render` 的 `sheet` 或 `turntable`。
+6. 成功后调用 `ling_export` 拿 STL/OBJ 路径（需要 B-rep/STEP 时让服务端以 `--kernel occt` 或 `LINGMO_KERNEL=occt` 启动）；需要多角度时用 `ling_render` 的 `sheet` 或 `turntable`。
 
 ### 360° 与对照渲染
 
@@ -243,6 +251,8 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 - `EMPTY_MODEL`：布尔运算把模型切空了
 - `ASSERTION_FAILED`：模型里的 `assert` 没通过
 - `GEOMETRY_ERROR`：内核错误（检查最近构造）
+- `KERNEL_UNSUPPORTED`：当前内核暂不支持该操作（例如 OCCT v1 的 hull/slice/project）
+- `STEP_UNSUPPORTED`：当前内核不支持 STEP（切换到 OCCT 内核）
 - `UNIT_MISMATCH`：Length/Angle 维度不匹配（编译期错误）
 - `NOT_A_SOLID` / `NO_MODEL`：最后结果不是实体或没有几何
 - `UNKNOWN_PARAM`：`params` 里有模型未使用的参数名；查看 `model.params` 中的可用名字
@@ -258,7 +268,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 ## 7. 约定与限制
 
 - 颜色是**模型级**属性；目前不做多色装配。
-- 几何操作已隔离在 `Kernel` trait 后面，当前默认实现是 Manifold 网格 CSG；STL/OBJ 是主要导出格式。B-rep/STEP 与精确圆弧/样条面需要实现第二个 Kernel，仍在路线图上。
+- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT v1 暂不支持 hull、slice、project、非均匀实体缩放和 twist/scale 挤出（这些操作请切到 Manifold）；2D 截面的布尔/偏移/倒圆仍用 Manifold。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
 - 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。

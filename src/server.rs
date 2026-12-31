@@ -109,6 +109,8 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                 "name": "lingmo",
                 "version": crate::VERSION,
                 "kernel": crate::model::kernel_version_string(),
+                "kernelName": crate::model::selected_kernel().name(),
+                "supportsStep": crate::model::selected_kernel().supports_step(),
                 "runtimes": { "rust": true, "engine": "lingmo-rust" },
             }),
         );
@@ -346,6 +348,28 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     .and_then(|m| m.get("name"))
                     .and_then(|n| n.as_str())
                     .unwrap_or("model");
+                if format.eq_ignore_ascii_case("step") {
+                    match crate::model::global_engine()
+                        .kernel()
+                        .export_step(&[&entry.solid])
+                    {
+                        Ok(data) => {
+                            let filename = format!("{name}.step");
+                            send(
+                                request,
+                                200,
+                                "model/step",
+                                data,
+                                vec![(
+                                    "Content-Disposition".to_string(),
+                                    format!("attachment; filename=\"{filename}\""),
+                                )],
+                            );
+                        }
+                        Err(err) => send_error(request, 400, err.code, &err.message),
+                    }
+                    return;
+                }
                 match export_mesh(&entry.mesh, &format, name) {
                     Ok(exported) => {
                         let filename = format!("{name}.{}", exported.extension);
@@ -382,16 +406,22 @@ fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
         id,
         result: success.result.clone(),
         mesh: success.mesh,
+        solid: success.solid,
     };
     store.insert(entry);
     let mut result = success.result;
-    result["links"] = json!({
-        "mesh": format!("/api/model/{}/mesh", result["id"].as_str().unwrap_or("")),
-        "render": format!("/api/model/{}/render?view=iso", result["id"].as_str().unwrap_or("")),
-        "sheet": format!("/api/model/{}/render?sheet=1", result["id"].as_str().unwrap_or("")),
-        "stl": format!("/api/model/{}/export?format=stl", result["id"].as_str().unwrap_or("")),
-        "obj": format!("/api/model/{}/export?format=obj", result["id"].as_str().unwrap_or("")),
+    let id = result["id"].as_str().unwrap_or("").to_string();
+    let mut links = json!({
+        "mesh": format!("/api/model/{id}/mesh"),
+        "render": format!("/api/model/{id}/render?view=iso"),
+        "sheet": format!("/api/model/{id}/render?sheet=1"),
+        "stl": format!("/api/model/{id}/export?format=stl"),
+        "obj": format!("/api/model/{id}/export?format=obj"),
     });
+    if crate::model::global_engine().kernel().supports_step() {
+        links["step"] = json!(format!("/api/model/{id}/export?format=step"));
+    }
+    result["links"] = links;
     result
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "lingmo"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.85"
 description = "LingMo (灵模) — an AI-native product modeling engine, written in Rust."
@@ -18,8 +18,14 @@ path = "src/lib.rs"
 name = "lingmo"
 path = "src/main.rs"
 
+[features]
+default = ["occt"]
+# OCCT/B-rep backend via cadrum (statically linked OpenCASCADE 8.0.2).
+occt = ["dep:cadrum"]
+
 [dependencies]
 manifold3d = { version = "0.5.1", default-features = false }
+cadrum = { version = "0.9.3", default-features = false, optional = true }
 serde_json = "1"
 sha2 = "0.10"
 png = "0.17"
@@ -31,3 +37,5 @@ base64 = "0.22"
 opt-level = 3
 lto = "thin"
 strip = true
+
+

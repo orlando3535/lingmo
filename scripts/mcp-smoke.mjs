@@ -82,8 +82,12 @@ try {
   console.log('manual chars:', manual.content[0].text.length);
 
   const caps = await send('tools/call', { name: 'ling_capabilities', arguments: {} });
-  assert(caps.content[0].text.includes('manifold3d'), 'capabilities content');
-  console.log('capabilities chars:', caps.content[0].text.length);
+  assert(
+    caps.content[0].text.includes('manifold3d') || caps.content[0].text.includes('OpenCASCADE'),
+    'capabilities content',
+  );
+  const capsJson = JSON.parse(caps.content[0].text);
+  console.log('capabilities chars:', caps.content[0].text.length, 'kernel', capsJson.kernel);
 
   const examples = await send('tools/call', {
     name: 'ling_examples',
@@ -153,6 +157,17 @@ try {
   const exportJson = JSON.parse(exported.content[0].text);
   assert(exportJson.bytes > 84, 'stl bytes');
   console.log('ling_export:', exportJson.path, exportJson.bytes, 'bytes');
+
+  if (capsJson.kernel.includes('OpenCASCADE')) {
+    const step = await send('tools/call', {
+      name: 'ling_export',
+      arguments: { format: 'step', name: 'mcp-demo-step' },
+    });
+    assert(!step.isError, 'ling_export step success');
+    const stepJson = JSON.parse(step.content[0].text);
+    assert(stepJson.bytes > 1000, 'step bytes');
+    console.log('ling_export step:', stepJson.path, stepJson.bytes, 'bytes');
+  }
 
   const bad = await send('tools/call', {
     name: 'ling_run',

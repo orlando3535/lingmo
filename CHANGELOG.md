@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0 — OCCT/B-rep backend and STEP I/O
+
+### OCCT/B-rep backend
+- Added `src/occt.rs` (`OcctKernel`) using `cadrum` and statically linked OpenCASCADE 8.0.2.
+- B-rep primitives: box, cylinder/cone, sphere, torus; boolean union/subtract/intersect (with multi-solid compounds for disjoint pattern arrays); move/rotate/uniform-scale/mirror.
+- B-rep features: all-edge fillet/chamfer, shell; metrics, tessellated meshing, genus; STEP import/export.
+- Sections are represented by Manifold cross-sections for booleans/offset/fillet, with exact OCCT profiles retained for square/circle/polygon and rigid transforms. Extrude/revolve use exact profiles when available, otherwise planar polygon conversion.
+- New `import-step` Ling builtin (alias `step`) for STEP files, requiring an OCCT kernel.
+- Kernel selection: `--kernel occt|manifold` (global CLI flag), `LINGMO_KERNEL` environment variable, `Engine::with_kernel`, `Engine::occt()`, `model::select_kernel`.
+- STEP export integrated into CLI (`lingmo export --format step`), HTTP (`/api/model/<id>/export?format=step`), MCP `ling_export`, and HTTP/MCP result links when the active kernel supports STEP.
+- Kernel-checked tests (`tests/occt.rs`): primitives/booleans/fillet/chamfer/shell, extrude/revolve sections, standard library examples, STEP round-trip and the `import-step` builtin. Unsupported operations return `KERNEL_UNSUPPORTED` cleanly.
+- Full test suite: 32 tests (26 default-engine + 6 OCCT).
+
+### Known v1 gaps
+- `hull` on solids, `slice`, `project`, non-uniform solid scale and extrude `:twist/:scale/:div` are not implemented in the OCCT backend yet (they return `KERNEL_UNSUPPORTED`).
+- 2D section fillet/offset/boolean operations still use Manifold; exact OCCT 2D features are next.
+- The default build now enables the `occt` feature, so CLI/`Engine::new()` default to OCCT; `--kernel manifold` / `LINGMO_KERNEL=manifold` / `select_kernel("manifold")` selects the Manifold fallback for still-missing OCCT operations.
+
 ## 0.3.0 — Length/Angle dimensions + Kernel ABI
 
 ### Language / static analysis

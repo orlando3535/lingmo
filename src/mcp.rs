@@ -7,7 +7,7 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::builtins;
 use crate::examples;
-use crate::export::export_mesh;
+use crate::export::{export_mesh, Exported};
 use crate::loader::{find_package_root, MAX_SOURCE_BYTES};
 use crate::model::{build_model, BuildOptions, ModelFailure, ModelSuccess};
 use crate::render::{encode_png, render_png, render_turntable, RenderOptions};
@@ -470,9 +470,20 @@ fn tool_export(session: &mut Session, args: &JsonValue) -> JsonValue {
         .and_then(|v| v.as_str())
         .map(sanitize_name)
         .unwrap_or_else(|| sanitize_name(model_name));
-    let exported = match export_mesh(&success.mesh, &format, &name) {
-        Ok(e) => e,
-        Err(err) => return tool_text(err, true),
+    let exported = if format.eq_ignore_ascii_case("step") {
+        match crate::model::global_engine().export_step(&[&success.solid]) {
+            Ok(data) => Exported {
+                data,
+                mime: "model/step",
+                extension: "step",
+            },
+            Err(err) => return tool_text(err.message, true),
+        }
+    } else {
+        match export_mesh(&success.mesh, &format, &name) {
+            Ok(e) => e,
+            Err(err) => return tool_text(err, true),
+        }
     };
     let root = find_package_root();
     let out_dir = root.join("out");
@@ -638,11 +649,11 @@ fn tools_list() -> JsonValue {
             },
             {
                 "name": "ling_export",
-                "description": "把当前模型导出为 STL 或 OBJ，写入 LingMo 的 out 目录并返回文件路径。",
+                "description": "把当前模型导出为 STL、OBJ 或 STEP（B-rep，需 OCCT 内核），写入 LingMo 的 out 目录并返回文件路径。",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "format": { "type": "string", "enum": ["stl", "obj"], "description": "默认 stl" },
+                        "format": { "type": "string", "enum": ["stl", "obj", "step"], "description": "默认 stl；step 需要 OCCT 内核" },
                         "name": { "type": "string", "description": "输出文件名（不含扩展名）" },
                         "source": { "type": "string" }
                     }

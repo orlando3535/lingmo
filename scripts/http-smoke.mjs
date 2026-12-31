@@ -19,7 +19,12 @@ async function getJson(path) {
 }
 
 const health = await getJson('/api/health');
-assert(health.json.ok && health.json.kernel.includes('manifold3d'), 'health');
+assert(
+  health.json.ok &&
+    (health.json.kernel.includes('manifold3d') || health.json.kernel.includes('OpenCASCADE')),
+  'health',
+);
+console.log('kernel:', health.json.kernelName, health.json.kernel);
 
 const manual = await fetch(base + '/api/manual');
 assert(manual.ok && (await manual.text()).includes('LingMo'), 'manual');
@@ -82,6 +87,14 @@ const stl = await fetch(`${base}/api/model/${id}/export?format=stl`);
 const stlBytes = new Uint8Array(await stl.arrayBuffer());
 assert(stlBytes.length === 84 + mesh.json.triangleCount * 50, 'stl size');
 console.log('stl:', stlBytes.length, 'bytes');
+
+if (health.json.supportsStep) {
+  assert(run.links.step, 'http links should include step for a B-rep kernel');
+  const step = await fetch(`${base}/api/model/${id}/export?format=step`);
+  const stepText = await step.text();
+  assert(step.status === 200 && stepText.startsWith('ISO-10303-21'), 'step export');
+  console.log('step:', stepText.length, 'chars');
+}
 
 const withParams = await fetch(base + '/api/run', {
   method: 'POST',

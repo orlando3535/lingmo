@@ -1,0 +1,1145 @@
+//! OCCT/B-rep backend (v1) implemented through the `cadrum` bindings.
+//!
+//! Solid operations, metrics, meshing and STEP I/O are real OpenCASCADE B-rep.
+//! 2D section operations are delegated to the Manifold cross-section kernel and
+//! converted to planar OCCT profiles for extrusion/revolve; exact profiles are
+//! preserved for basic square/circle/polygon sections and rigid transforms.
+//! Unsupported B-rep operations return an explicit kernel error instead of a
+//! silently wrong mesh.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard};
+
+use cadrum::{Boolean, DVec3, Edge, Face, Solid, Step, Tessellation};
+use manifold3d::{CrossSection, JoinType as ManifoldJoin, OpType};
+
+use crate::kernel::{JoinKind, Kernel, KernelError, Mesh, SectionShape, SolidShape};
+
+static OCCT_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_occt() -> MutexGuard<'static, ()> {
+    OCCT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn kernel_mismatch(what: &str) -> KernelError {
+    KernelError::new(
+        "KERNEL_MISMATCH",
+        format!("OCCT 内核收到了不属于它的{what}句柄。"),
+    )
+}
+
+fn cadrum_error(error: cadrum::Error) -> KernelError {
+    let code = match &error {
+        cadrum::Error::NotOne(0) => "EMPTY_MODEL",
+        cadrum::Error::NotOne(_) => "BOOLEAN_ERROR",
+        cadrum::Error::Io(_) => "IO_ERROR",
+        cadrum::Error::Fillet(_) | cadrum::Error::Chamfer(_) | cadrum::Error::Shell(_) => {
+            "VALUE_RANGE"
+        }
+        _ => "GEOMETRY_ERROR",
+    };
+    KernelError::new(code, error.to_string()).with_hint(match code {
+        "EMPTY_MODEL" => "布尔运算把几何体完全删除了；检查尺寸、位置和差集顺序。",
+        "VALUE_RANGE" => "圆角/倒角/壁厚可能超过几何允许范围。",
+        "IO_ERROR" => "检查 STEP 文件路径、权限和格式。",
+        "BOOLEAN_ERROR" => "布尔运算没有产生唯一实体；检查是否产生了多个互不相连的实体。",
+        _ => "检查最近的构造、布尔或特征参数。",
+    })
+}
+
+struct SolidState(Mutex<SolidData>);
+
+enum SolidData {
+    Brep(Vec<Solid>),
+    Error(KernelError),
+}
+
+#[derive(Clone)]
+enum ExactProfile {
+    Circle { center: [f64; 2], radius: f64 },
+    Contours(Vec<Vec<[f64; 2]>>),
+}
+
+#[derive(Clone)]
+struct SectionData {
+    cross: CrossSection,
+    exact: Option<ExactProfile>,
+}
+
+enum SectionState {
+    Data(SectionData),
+    Error(KernelError),
+}
+
+struct SectionHolder(Mutex<SectionState>);
+
+fn error_solid(error: KernelError) -> SolidShape {
+    SolidShape::new(SolidState(Mutex::new(SolidData::Error(error))))
+}
+
+fn error_section(error: KernelError) -> SectionShape {
+    SectionShape::new(SectionHolder(Mutex::new(SectionState::Error(error))))
+}
+
+fn make_solid(solid: Solid) -> SolidShape {
+    SolidShape::new(SolidState(Mutex::new(SolidData::Brep(vec![solid]))))
+}
+
+fn make_solids(solids: Vec<Solid>) -> SolidShape {
+    SolidShape::new(SolidState(Mutex::new(SolidData::Brep(solids))))
+}
+
+fn solids_from(shape: &SolidShape) -> Result<Vec<Solid>, KernelError> {
+    let holder = shape
+        .downcast_ref::<SolidState>()
+        .ok_or_else(|| kernel_mismatch("实体"))?;
+    let guard = holder
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match &*guard {
+        SolidData::Brep(solids) => Ok(solids.clone()),
+        SolidData::Error(error) => Err(error.clone()),
+    }
+}
+
+fn solid_error(shape: &SolidShape) -> Option<KernelError> {
+    let holder = shape.downcast_ref::<SolidState>()?;
+    let guard = holder
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match &*guard {
+        SolidData::Error(error) => Some(error.clone()),
+        SolidData::Brep(_) => None,
+    }
+}
+
+fn make_section(data: SectionData) -> SectionShape {
+    SectionShape::new(SectionHolder(Mutex::new(SectionState::Data(data))))
+}
+
+fn section_data(shape: &SectionShape) -> Result<SectionData, KernelError> {
+    let holder = shape
+        .downcast_ref::<SectionHolder>()
+        .ok_or_else(|| kernel_mismatch("截面"))?;
+    let guard = holder
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match &*guard {
+        SectionState::Data(data) => Ok(data.clone()),
+        SectionState::Error(error) => Err(error.clone()),
+    }
+}
+
+/// OCCT/B-rep geometry kernel.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OcctKernel;
+
+impl OcctKernel {
+    fn boolean_solids(
+        &self,
+        shapes: &[&SolidShape],
+        op: BooleanOp,
+    ) -> Result<SolidShape, KernelError> {
+        let _guard = lock_occt();
+        let groups: Vec<Vec<Solid>> = shapes
+            .iter()
+            .map(|shape| solids_from(shape))
+            .collect::<Result<_, _>>()?;
+        if groups.is_empty() {
+            return Err(KernelError::new("ARG_COUNT", "布尔运算至少需要一个实体。"));
+        }
+        let result: Vec<Solid> = match op {
+            BooleanOp::Union => {
+                let all: Vec<&Solid> = groups.iter().flatten().collect();
+                if all.len() == 1 {
+                    return Ok(make_solid(all[0].clone()));
+                }
+                union_solids_vec(all.into_iter().cloned().collect())?
+            }
+            BooleanOp::Subtract => {
+                let mut result = Vec::new();
+                let cutters: Vec<&Solid> = groups.iter().skip(1).flatten().collect();
+                for solid in &groups[0] {
+                    let mut expression = Boolean::from(solid);
+                    for cutter in &cutters {
+                        expression = expression - *cutter;
+                    }
+                    match expression.build_vec() {
+                        Ok(mut pieces) => result.append(&mut pieces),
+                        Err(cadrum::Error::NotOne(0)) => {}
+                        Err(error) => return Err(cadrum_error(error)),
+                    }
+                }
+                result
+            }
+            BooleanOp::Intersect => {
+                let mut current = groups[0].clone();
+                for group in groups.iter().skip(1) {
+                    let mut next = Vec::new();
+                    for a in &current {
+                        for b in group {
+                            let expression = Boolean::from(a) * b;
+                            match expression.build_vec() {
+                                Ok(mut pieces) => next.append(&mut pieces),
+                                Err(cadrum::Error::NotOne(0)) => {}
+                                Err(error) => return Err(cadrum_error(error)),
+                            }
+                        }
+                    }
+                    current = next;
+                    if current.is_empty() {
+                        break;
+                    }
+                }
+                current
+            }
+        };
+        if result.is_empty() {
+            return Err(
+                KernelError::new("EMPTY_MODEL", "布尔运算把几何体完全删除了。")
+                    .with_hint("检查尺寸、位置和差集顺序。"),
+            );
+        }
+        Ok(make_solids(result))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum BooleanOp {
+    Union,
+    Subtract,
+    Intersect,
+}
+
+/* ----------------------------- profile helpers ---------------------------- */
+
+fn clean_contour(contour: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(contour.len());
+    for point in contour {
+        if out.last().is_none_or(|last| {
+            (last[0] - point[0]).abs() > 1e-12 || (last[1] - point[1]).abs() > 1e-12
+        }) {
+            out.push(*point);
+        }
+    }
+    if out.len() > 1 {
+        let first = out[0];
+        let last = out[out.len() - 1];
+        if (first[0] - last[0]).abs() <= 1e-12 && (first[1] - last[1]).abs() <= 1e-12 {
+            out.pop();
+        }
+    }
+    out
+}
+
+fn signed_area(contour: &[[f64; 2]]) -> f64 {
+    let mut sum = 0.0;
+    for i in 0..contour.len() {
+        let [x0, y0] = contour[i];
+        let [x1, y1] = contour[(i + 1) % contour.len()];
+        sum += x0 * y1 - x1 * y0;
+    }
+    sum * 0.5
+}
+
+fn point_in_polygon(point: [f64; 2], polygon: &[[f64; 2]]) -> bool {
+    let [x, y] = point;
+    let mut inside = false;
+    let mut j = polygon.len().saturating_sub(1);
+    for i in 0..polygon.len() {
+        let [xi, yi] = polygon[i];
+        let [xj, yj] = polygon[j];
+        let cross = (xi - x) * (yj - y) - (yi - y) * (xj - x);
+        let on_boundary = cross.abs() < 1e-9
+            && x >= xi.min(xj) - 1e-9
+            && x <= xi.max(xj) + 1e-9
+            && y >= yi.min(yj) - 1e-9
+            && y <= yi.max(yj) + 1e-9;
+        if on_boundary {
+            return true;
+        }
+        if (yi > y) != (yj > y) {
+            let x_cross = (xj - xi) * (y - yi) / (yj - yi) + xi;
+            if x < x_cross {
+                inside = !inside;
+            }
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Group raw contours into (outer, holes) groups, using containment.
+fn group_contours(contours: &[Vec<[f64; 2]>]) -> Vec<Vec<Vec<[f64; 2]>>> {
+    let mut loops: Vec<Vec<[f64; 2]>> = contours
+        .iter()
+        .map(|contour| clean_contour(contour))
+        .filter(|contour| contour.len() >= 3)
+        .collect();
+    loops.sort_by(|a, b| {
+        signed_area(b)
+            .abs()
+            .partial_cmp(&signed_area(a).abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let areas: Vec<f64> = loops.iter().map(|l| signed_area(l).abs()).collect();
+    let mut parents: Vec<Option<usize>> = vec![None; loops.len()];
+    for i in 0..loops.len() {
+        let probe = loops[i][0];
+        for j in 0..i {
+            if areas[j] > areas[i] && point_in_polygon(probe, &loops[j]) {
+                parents[i] = Some(j);
+                break;
+            }
+        }
+    }
+    let mut groups: Vec<Vec<Vec<[f64; 2]>>> = Vec::new();
+    let mut group_index: HashMap<usize, usize> = HashMap::new();
+    for i in 0..loops.len() {
+        if parents[i].is_none() {
+            group_index.insert(i, groups.len());
+            groups.push(vec![loops[i].clone()]);
+        }
+    }
+    for i in 0..loops.len() {
+        if let Some(parent) = parents[i] {
+            if let Some(&gi) = group_index.get(&parent) {
+                groups[gi].push(loops[i].clone());
+            }
+        }
+    }
+    groups
+}
+
+fn contour_edges(contour: &[[f64; 2]]) -> Result<Vec<Edge>, KernelError> {
+    let points: Vec<DVec3> = contour
+        .iter()
+        .map(|[x, y]| DVec3::new(*x, *y, 0.0))
+        .collect();
+    Edge::polygon(&points).map_err(|err| KernelError::new("GEOMETRY_ERROR", err.to_string()))
+}
+
+fn profile_groups(data: &SectionData) -> Result<Vec<Vec<Edge>>, KernelError> {
+    match &data.exact {
+        Some(ExactProfile::Circle { center, radius }) => {
+            let edge = Edge::circle(*radius, DVec3::Z)
+                .and_then(|edge| Ok(edge.translate(DVec3::new(center[0], center[1], 0.0))))
+                .map_err(|err: cadrum::Error| {
+                    KernelError::new("GEOMETRY_ERROR", err.to_string())
+                })?;
+            Ok(vec![vec![edge]])
+        }
+        Some(ExactProfile::Contours(contours)) => group_contours(contours)
+            .iter()
+            .map(|group| {
+                let mut out = Vec::new();
+                for contour in group {
+                    out.extend(contour_edges(contour)?);
+                }
+                Ok(out)
+            })
+            .collect(),
+        None => group_contours(&data.cross.to_polygons())
+            .iter()
+            .map(|group| {
+                let mut out = Vec::new();
+                for contour in group {
+                    out.extend(contour_edges(contour)?);
+                }
+                Ok(out)
+            })
+            .collect(),
+    }
+}
+
+fn union_solids_vec(solids: Vec<Solid>) -> Result<Vec<Solid>, KernelError> {
+    if solids.is_empty() {
+        return Err(KernelError::new("EMPTY_MODEL", "几何结果为空。"));
+    }
+    if solids.len() == 1 {
+        return Ok(solids);
+    }
+    let expression = solids
+        .iter()
+        .map(Boolean::from)
+        .reduce(|a, b| a + b)
+        .expect("nonempty solids");
+    match expression.build_vec() {
+        Ok(pieces) if pieces.is_empty() => Err(KernelError::new(
+            "EMPTY_MODEL",
+            "布尔并集没有产生任何实体。",
+        )),
+        Ok(pieces) => Ok(pieces),
+        Err(error) => Err(cadrum_error(error)),
+    }
+}
+
+fn exact_translate(profile: &ExactProfile, dx: f64, dy: f64) -> ExactProfile {
+    match profile {
+        ExactProfile::Circle { center, radius } => ExactProfile::Circle {
+            center: [center[0] + dx, center[1] + dy],
+            radius: *radius,
+        },
+        ExactProfile::Contours(contours) => ExactProfile::Contours(
+            contours
+                .iter()
+                .map(|c| c.iter().map(|[x, y]| [x + dx, y + dy]).collect())
+                .collect(),
+        ),
+    }
+}
+
+fn exact_rotate(profile: &ExactProfile, degrees: f64) -> ExactProfile {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let rotate = |p: [f64; 2]| -> [f64; 2] { [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos] };
+    match profile {
+        ExactProfile::Circle { center, radius } => ExactProfile::Circle {
+            center: rotate(*center),
+            radius: *radius,
+        },
+        ExactProfile::Contours(contours) => ExactProfile::Contours(
+            contours
+                .iter()
+                .map(|c| c.iter().map(|p| rotate(*p)).collect())
+                .collect(),
+        ),
+    }
+}
+
+fn exact_scale(profile: &ExactProfile, sx: f64, sy: f64) -> Option<ExactProfile> {
+    match profile {
+        ExactProfile::Circle { center, radius } => {
+            if (sx - sy).abs() > 1e-12 {
+                None
+            } else {
+                Some(ExactProfile::Circle {
+                    center: [center[0] * sx, center[1] * sy],
+                    radius: radius * sx,
+                })
+            }
+        }
+        ExactProfile::Contours(contours) => Some(ExactProfile::Contours(
+            contours
+                .iter()
+                .map(|c| c.iter().map(|[x, y]| [x * sx, y * sy]).collect())
+                .collect(),
+        )),
+    }
+}
+
+fn exact_mirror(profile: &ExactProfile, normal: [f64; 2]) -> ExactProfile {
+    let len2 = normal[0] * normal[0] + normal[1] * normal[1];
+    let mirror = |p: [f64; 2]| -> [f64; 2] {
+        if len2 <= 1e-18 {
+            return p;
+        }
+        let dot = p[0] * normal[0] + p[1] * normal[1];
+        let k = 2.0 * dot / len2;
+        [p[0] - k * normal[0], p[1] - k * normal[1]]
+    };
+    match profile {
+        ExactProfile::Circle { center, radius } => ExactProfile::Circle {
+            center: mirror(*center),
+            radius: *radius,
+        },
+        ExactProfile::Contours(contours) => ExactProfile::Contours(
+            contours
+                .iter()
+                .map(|c| c.iter().map(|p| mirror(*p)).collect())
+                .collect(),
+        ),
+    }
+}
+
+fn exact_from_cross(cross: &CrossSection, contours: Vec<Vec<[f64; 2]>>) -> SectionData {
+    SectionData {
+        cross: cross.clone(),
+        exact: Some(ExactProfile::Contours(contours)),
+    }
+}
+
+/* --------------------------------- kernel -------------------------------- */
+
+impl Kernel for OcctKernel {
+    fn name(&self) -> &'static str {
+        "occt"
+    }
+
+    fn version(&self) -> String {
+        "OpenCASCADE 8.0.2 (cadrum 0.9.3)".to_string()
+    }
+
+    fn cube_solid(&self, size: [f64; 3], center: bool) -> SolidShape {
+        let _guard = lock_occt();
+        let half = DVec3::new(size[0] / 2.0, size[1] / 2.0, size[2] / 2.0);
+        let (a, b) = if center {
+            (-half, half)
+        } else {
+            (DVec3::ZERO, DVec3::new(size[0], size[1], size[2]))
+        };
+        make_solid(Solid::cube(a, b))
+    }
+
+    fn square_section(&self, size: [f64; 2], center: bool) -> SectionShape {
+        let (x0, y0) = if center {
+            (-size[0] / 2.0, -size[1] / 2.0)
+        } else {
+            (0.0, 0.0)
+        };
+        let contours = vec![vec![
+            [x0, y0],
+            [x0 + size[0], y0],
+            [x0 + size[0], y0 + size[1]],
+            [x0, y0 + size[1]],
+        ]];
+        let cross = CrossSection::square(size[0], size[1], center);
+        make_section(exact_from_cross(&cross, contours))
+    }
+
+    fn cylinder_solid(&self, h: f64, r: f64, r2: f64, _seg: i32, center: bool) -> SolidShape {
+        let _guard = lock_occt();
+        let mut solid = if (r - r2).abs() <= 1e-12 {
+            Solid::cylinder(r, DVec3::Z * h)
+        } else {
+            Solid::cone(r, r2, DVec3::Z * h)
+        };
+        if center {
+            solid = solid.translate(DVec3::Z * (-h / 2.0));
+        }
+        make_solid(solid)
+    }
+
+    fn sphere_solid(&self, r: f64, _seg: i32) -> SolidShape {
+        let _guard = lock_occt();
+        make_solid(Solid::sphere(r))
+    }
+
+    fn torus_solid(&self, r: f64, r2: f64, _seg: i32) -> SolidShape {
+        let _guard = lock_occt();
+        make_solid(Solid::torus(r, r2, DVec3::Z))
+    }
+
+    fn circle_section(&self, r: f64, _seg: i32) -> SectionShape {
+        let cross = CrossSection::circle(r, 64);
+        make_section(SectionData {
+            cross,
+            exact: Some(ExactProfile::Circle {
+                center: [0.0, 0.0],
+                radius: r,
+            }),
+        })
+    }
+
+    fn poly_section(&self, contours: &[Vec<[f64; 2]>]) -> SectionShape {
+        let cross = CrossSection::from_polygons(contours);
+        make_section(exact_from_cross(&cross, contours.to_vec()))
+    }
+
+    fn extrude(
+        &self,
+        section: &SectionShape,
+        h: f64,
+        center: bool,
+        div: i32,
+        twist: f64,
+        sx: f64,
+        sy: f64,
+    ) -> SolidShape {
+        if div != 0 || twist != 0.0 || (sx - 1.0).abs() > 1e-12 || (sy - 1.0).abs() > 1e-12 {
+            return error_solid(
+                KernelError::new(
+                    "KERNEL_UNSUPPORTED",
+                    "OCCT 后端 v1 的 extrude 暂不支持 :div/:twist/:scale。",
+                )
+                .with_hint("使用默认挤出选项，或改用 Manifold 内核。"),
+            );
+        }
+        let _guard = lock_occt();
+        let data = match section_data(section) {
+            Ok(data) => data,
+            Err(error) => return error_solid(error),
+        };
+        let groups = match profile_groups(&data) {
+            Ok(groups) => groups,
+            Err(error) => return error_solid(error),
+        };
+        let result = groups
+            .iter()
+            .map(|edges| {
+                let mut solid = Solid::extrude(edges, DVec3::Z * h).map_err(cadrum_error)?;
+                if center {
+                    solid = solid.translate(DVec3::Z * (-h / 2.0));
+                }
+                Ok(solid)
+            })
+            .collect::<Result<Vec<_>, KernelError>>()
+            .and_then(union_solids_vec);
+        match result {
+            Ok(solids) => make_solids(solids),
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn revolve(&self, section: &SectionShape, _seg: i32, angle: f64) -> SolidShape {
+        let _guard = lock_occt();
+        let data = match section_data(section) {
+            Ok(data) => data,
+            Err(error) => return error_solid(error),
+        };
+        let groups = match profile_groups(&data) {
+            Ok(groups) => groups,
+            Err(error) => return error_solid(error),
+        };
+        let radians = angle.clamp(-360.0, 360.0).to_radians();
+        let result = groups
+            .iter()
+            .map(|edges| {
+                Solid::revolve(edges, DVec3::ZERO, DVec3::Y, radians).map_err(cadrum_error)
+            })
+            .collect::<Result<Vec<_>, KernelError>>()
+            .and_then(union_solids_vec);
+        match result {
+            Ok(solids) => make_solids(solids),
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn union_solids(&self, shapes: &[&SolidShape]) -> SolidShape {
+        match self.boolean_solids(shapes, BooleanOp::Union) {
+            Ok(shape) => shape,
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn subtract_solids(&self, shapes: &[&SolidShape]) -> SolidShape {
+        match self.boolean_solids(shapes, BooleanOp::Subtract) {
+            Ok(shape) => shape,
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn intersect_solids(&self, shapes: &[&SolidShape]) -> SolidShape {
+        match self.boolean_solids(shapes, BooleanOp::Intersect) {
+            Ok(shape) => shape,
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn union_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        let sections: Vec<CrossSection> = match shapes
+            .iter()
+            .map(|shape| section_data(shape).map(|data| data.cross))
+            .collect::<Result<_, _>>()
+        {
+            Ok(sections) => sections,
+            Err(error) => return error_section(error),
+        };
+        make_section(SectionData {
+            cross: CrossSection::batch_union(&sections),
+            exact: None,
+        })
+    }
+
+    fn subtract_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        let sections: Vec<CrossSection> = match shapes
+            .iter()
+            .map(|shape| section_data(shape).map(|data| data.cross))
+            .collect::<Result<_, _>>()
+        {
+            Ok(sections) => sections,
+            Err(error) => return error_section(error),
+        };
+        make_section(SectionData {
+            cross: CrossSection::batch_boolean(&sections, OpType::Subtract),
+            exact: None,
+        })
+    }
+
+    fn intersect_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        let sections: Vec<CrossSection> = match shapes
+            .iter()
+            .map(|shape| section_data(shape).map(|data| data.cross))
+            .collect::<Result<_, _>>()
+        {
+            Ok(sections) => sections,
+            Err(error) => return error_section(error),
+        };
+        make_section(SectionData {
+            cross: CrossSection::batch_boolean(&sections, OpType::Intersect),
+            exact: None,
+        })
+    }
+
+    fn hull_solids(&self, _shapes: &[&SolidShape]) -> SolidShape {
+        error_solid(
+            KernelError::new("KERNEL_UNSUPPORTED", "OCCT 后端 v1 尚未实现实体凸包 hull。")
+                .with_hint("请使用 Manifold 内核，或等待 B-rep 凸包后端。"),
+        )
+    }
+
+    fn hull_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        let sections: Vec<CrossSection> = match shapes
+            .iter()
+            .map(|shape| section_data(shape).map(|data| data.cross))
+            .collect::<Result<_, _>>()
+        {
+            Ok(sections) => sections,
+            Err(error) => return error_section(error),
+        };
+        make_section(SectionData {
+            cross: CrossSection::batch_hull(&sections),
+            exact: None,
+        })
+    }
+
+    fn translate_solid(&self, shape: &SolidShape, v: [f64; 3]) -> SolidShape {
+        let _guard = lock_occt();
+        match solids_from(shape) {
+            Ok(solids) => make_solids(
+                solids
+                    .into_iter()
+                    .map(|solid| solid.translate(DVec3::new(v[0], v[1], v[2])))
+                    .collect(),
+            ),
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn rotate_solid(&self, shape: &SolidShape, angles: [f64; 3]) -> SolidShape {
+        let _guard = lock_occt();
+        match solids_from(shape) {
+            Ok(solids) => {
+                // Manifold applies Euler rotations in z-y'-x" order. Applying
+                // x, then y, then z to the solid yields the same Rz·Ry·Rx map.
+                make_solids(
+                    solids
+                        .into_iter()
+                        .map(|solid| {
+                            solid
+                                .rotate_x(angles[0].to_radians())
+                                .rotate_y(angles[1].to_radians())
+                                .rotate_z(angles[2].to_radians())
+                        })
+                        .collect(),
+                )
+            }
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn scale_solid(&self, shape: &SolidShape, v: [f64; 3]) -> SolidShape {
+        let _guard = lock_occt();
+        if (v[0] - v[1]).abs() > 1e-12 || (v[0] - v[2]).abs() > 1e-12 {
+            return error_solid(
+                KernelError::new(
+                    "KERNEL_UNSUPPORTED",
+                    "OCCT 后端 v1 暂不支持非均匀实体缩放。",
+                )
+                .with_hint("对于精细 B-rep 模型，请改变尺寸参数而不是对已有实体做非均匀缩放。"),
+            );
+        }
+        match solids_from(shape) {
+            Ok(solids) => make_solids(
+                solids
+                    .into_iter()
+                    .map(|solid| solid.scale(DVec3::ZERO, v[0]))
+                    .collect(),
+            ),
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn mirror_solid(&self, shape: &SolidShape, normal: [f64; 3]) -> SolidShape {
+        let _guard = lock_occt();
+        match solids_from(shape) {
+            Ok(solids) => make_solids(
+                solids
+                    .into_iter()
+                    .map(|solid| {
+                        solid.mirror(DVec3::ZERO, DVec3::new(normal[0], normal[1], normal[2]))
+                    })
+                    .collect(),
+            ),
+            Err(error) => error_solid(error),
+        }
+    }
+
+    fn translate_section(&self, shape: &SectionShape, v: [f64; 2]) -> SectionShape {
+        match section_data(shape) {
+            Ok(data) => {
+                let cross = data.cross.translate(v[0], v[1]);
+                let exact = data
+                    .exact
+                    .as_ref()
+                    .map(|profile| exact_translate(profile, v[0], v[1]));
+                make_section(SectionData { cross, exact })
+            }
+            Err(error) => error_section(error),
+        }
+    }
+
+    fn rotate_section(&self, shape: &SectionShape, angle: f64) -> SectionShape {
+        match section_data(shape) {
+            Ok(data) => {
+                let cross = data.cross.rotate(angle);
+                let exact = data
+                    .exact
+                    .as_ref()
+                    .map(|profile| exact_rotate(profile, angle));
+                make_section(SectionData { cross, exact })
+            }
+            Err(error) => error_section(error),
+        }
+    }
+
+    fn scale_section(&self, shape: &SectionShape, v: [f64; 2]) -> SectionShape {
+        match section_data(shape) {
+            Ok(data) => {
+                let cross = data.cross.scale(v[0], v[1]);
+                let exact = data
+                    .exact
+                    .as_ref()
+                    .and_then(|profile| exact_scale(profile, v[0], v[1]));
+                make_section(SectionData { cross, exact })
+            }
+            Err(error) => error_section(error),
+        }
+    }
+
+    fn mirror_section(&self, shape: &SectionShape, normal: [f64; 2]) -> SectionShape {
+        match section_data(shape) {
+            Ok(data) => {
+                let cross = data.cross.mirror(normal[0], normal[1]);
+                let exact = data
+                    .exact
+                    .as_ref()
+                    .map(|profile| exact_mirror(profile, normal));
+                make_section(SectionData { cross, exact })
+            }
+            Err(error) => error_section(error),
+        }
+    }
+
+    fn slice(&self, _solid: &SolidShape, _z: f64) -> SectionShape {
+        error_section(
+            KernelError::new("KERNEL_UNSUPPORTED", "OCCT 后端 v1 尚未实现 slice。")
+                .with_hint("请使用 Manifold 内核做截面可视化，或等待 B-rep 截面提取。"),
+        )
+    }
+
+    fn project(&self, _solid: &SolidShape) -> SectionShape {
+        error_section(
+            KernelError::new("KERNEL_UNSUPPORTED", "OCCT 后端 v1 尚未实现 project。")
+                .with_hint("请使用 Manifold 内核做投影，或等待 B-rep 投影提取。"),
+        )
+    }
+
+    fn fillet_solid(
+        &self,
+        shape: &SolidShape,
+        r: f64,
+        _seg: i32,
+    ) -> Result<SolidShape, KernelError> {
+        let _guard = lock_occt();
+        let solids = solids_from(shape)?;
+        solids
+            .into_iter()
+            .map(|solid| solid.fillet_edges(r, solid.iter_edge()))
+            .collect::<Result<Vec<_>, _>>()
+            .map(make_solids)
+            .map_err(cadrum_error)
+    }
+
+    fn fillet_section(
+        &self,
+        shape: &SectionShape,
+        r: f64,
+        seg: i32,
+    ) -> Result<SectionShape, KernelError> {
+        let data = section_data(shape)?;
+        let result = data.cross.offset(-r, ManifoldJoin::Round, 2.0, seg).offset(
+            r,
+            ManifoldJoin::Round,
+            2.0,
+            seg,
+        );
+        Ok(make_section(SectionData {
+            cross: result,
+            exact: None,
+        }))
+    }
+
+    fn chamfer_solid(
+        &self,
+        shape: &SolidShape,
+        c: f64,
+        _seg: i32,
+    ) -> Result<SolidShape, KernelError> {
+        let _guard = lock_occt();
+        let solids = solids_from(shape)?;
+        solids
+            .into_iter()
+            .map(|solid| solid.chamfer_edges(c, solid.iter_edge()))
+            .collect::<Result<Vec<_>, _>>()
+            .map(make_solids)
+            .map_err(cadrum_error)
+    }
+
+    fn chamfer_section(
+        &self,
+        shape: &SectionShape,
+        c: f64,
+        seg: i32,
+    ) -> Result<SectionShape, KernelError> {
+        let data = section_data(shape)?;
+        let result = data.cross.offset(-c, ManifoldJoin::Bevel, 2.0, seg).offset(
+            c,
+            ManifoldJoin::Bevel,
+            2.0,
+            seg,
+        );
+        Ok(make_section(SectionData {
+            cross: result,
+            exact: None,
+        }))
+    }
+
+    fn shell_solid(
+        &self,
+        shape: &SolidShape,
+        t: f64,
+        _seg: i32,
+    ) -> Result<SolidShape, KernelError> {
+        let _guard = lock_occt();
+        let solids = solids_from(shape)?;
+        solids
+            .into_iter()
+            .map(|solid| solid.shell(-t, std::iter::empty::<&Face>()))
+            .collect::<Result<Vec<_>, _>>()
+            .map(make_solids)
+            .map_err(cadrum_error)
+    }
+
+    fn offset_section(
+        &self,
+        shape: &SectionShape,
+        d: f64,
+        join: JoinKind,
+        miter: f64,
+        seg: i32,
+    ) -> Result<SectionShape, KernelError> {
+        let data = section_data(shape)?;
+        let join = match join {
+            JoinKind::Round => ManifoldJoin::Round,
+            JoinKind::Miter => ManifoldJoin::Miter,
+            JoinKind::Bevel => ManifoldJoin::Bevel,
+            JoinKind::Square => ManifoldJoin::Square,
+        };
+        Ok(make_section(SectionData {
+            cross: data.cross.offset(d, join, miter, seg),
+            exact: None,
+        }))
+    }
+
+    fn status(&self, solid: &SolidShape) -> Result<(), KernelError> {
+        if let Some(error) = solid_error(solid) {
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn is_empty_solid(&self, solid: &SolidShape) -> bool {
+        if let Some(_error) = solid_error(solid) {
+            return true;
+        }
+        let _guard = lock_occt();
+        solids_from(solid)
+            .map(|solids| solids.iter().map(|s| s.volume()).sum::<f64>() <= 1e-12)
+            .unwrap_or(true)
+    }
+
+    fn solid_volume(&self, solid: &SolidShape) -> f64 {
+        let _guard = lock_occt();
+        solids_from(solid)
+            .map(|solids| solids.iter().map(|s| s.volume()).sum())
+            .unwrap_or(0.0)
+    }
+
+    fn solid_surface_area(&self, solid: &SolidShape) -> f64 {
+        let _guard = lock_occt();
+        solids_from(solid)
+            .map(|solids| solids.iter().map(|s| s.area()).sum())
+            .unwrap_or(0.0)
+    }
+
+    fn solid_bounding_box(&self, solid: &SolidShape) -> Option<([f64; 3], [f64; 3])> {
+        let _guard = lock_occt();
+        let solids = solids_from(solid).ok()?;
+        let mut bounds: Option<([f64; 3], [f64; 3])> = None;
+        for solid in &solids {
+            let [min, max] = solid.bounding_box();
+            let min = [min.x, min.y, min.z];
+            let max = [max.x, max.y, max.z];
+            bounds = Some(match bounds {
+                None => (min, max),
+                Some((bmin, bmax)) => (
+                    [
+                        bmin[0].min(min[0]),
+                        bmin[1].min(min[1]),
+                        bmin[2].min(min[2]),
+                    ],
+                    [
+                        bmax[0].max(max[0]),
+                        bmax[1].max(max[1]),
+                        bmax[2].max(max[2]),
+                    ],
+                ),
+            });
+        }
+        bounds
+    }
+
+    fn solid_genus(&self, solid: &SolidShape) -> i32 {
+        let _guard = lock_occt();
+        solids_from(solid)
+            .map(|solids| {
+                solids
+                    .iter()
+                    .map(|solid| {
+                        Solid::mesh([solid], Tessellation::default())
+                            .map(|mesh| mesh_genus_from_cadrum(&mesh))
+                            .unwrap_or(0)
+                    })
+                    .sum()
+            })
+            .unwrap_or(0)
+    }
+
+    fn solid_decompose_count(&self, solid: &SolidShape) -> usize {
+        if solid_error(solid).is_some() {
+            0
+        } else {
+            solids_from(solid).map(|solids| solids.len()).unwrap_or(0)
+        }
+    }
+
+    fn solid_mesh(&self, solid: &SolidShape) -> Mesh {
+        let _guard = lock_occt();
+        let Ok(solids) = solids_from(solid) else {
+            return empty_mesh();
+        };
+        let Ok(mesh) = Solid::mesh(&solids, Tessellation::default()) else {
+            return empty_mesh();
+        };
+        cadrum_mesh_to_mesh(&mesh)
+    }
+
+    fn supports_step(&self) -> bool {
+        true
+    }
+
+    fn import_step(&self, bytes: &[u8]) -> Result<Vec<SolidShape>, KernelError> {
+        let _guard = lock_occt();
+        let mut cursor = std::io::Cursor::new(bytes);
+        let solids = Solid::read_step(&mut cursor, Step::default()).map_err(cadrum_error)?;
+        Ok(solids.into_iter().map(make_solid).collect())
+    }
+
+    fn export_step(&self, solids: &[&SolidShape]) -> Result<Vec<u8>, KernelError> {
+        let _guard = lock_occt();
+        let values: Vec<Solid> = solids
+            .iter()
+            .map(|shape| solids_from(shape))
+            .collect::<Result<Vec<Vec<Solid>>, KernelError>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        if values.is_empty() {
+            return Err(KernelError::new("NO_MODEL", "没有可导出的实体。"));
+        }
+        let mut bytes = Vec::new();
+        Solid::write_step(&values, &mut bytes, Step::default()).map_err(cadrum_error)?;
+        Ok(bytes)
+    }
+}
+
+/* -------------------------------- metrics -------------------------------- */
+
+fn empty_mesh() -> Mesh {
+    Mesh {
+        positions: Vec::new(),
+        normals: None,
+        indices: Vec::new(),
+    }
+}
+
+fn cadrum_mesh_to_mesh(mesh: &cadrum::Mesh) -> Mesh {
+    let positions = mesh.vertices.iter().flat_map(|v| [v.x, v.y, v.z]).collect();
+    let normals = if mesh.normals.len() == mesh.vertices.len() {
+        Some(mesh.normals.iter().flat_map(|n| [n.x, n.y, n.z]).collect())
+    } else {
+        None
+    };
+    Mesh {
+        positions,
+        normals,
+        indices: mesh.indices.iter().map(|i| *i as u32).collect(),
+    }
+}
+
+fn mesh_genus_from_cadrum(mesh: &cadrum::Mesh) -> i32 {
+    mesh_genus(&cadrum_mesh_to_mesh(mesh))
+}
+
+/// Compute genus from a welded triangle mesh. For a closed oriented surface,
+/// χ = V - E + F = 2C - 2g. Our kernel currently represents one connected solid.
+fn mesh_genus(mesh: &Mesh) -> i32 {
+    let vertex_count = mesh.positions.len() / 3;
+    if vertex_count == 0 || mesh.indices.len() < 3 {
+        return 0;
+    }
+    let mut remap = vec![0u32; vertex_count];
+    let mut welded: HashMap<(i64, i64, i64), u32> = HashMap::new();
+    let mut next = 0u32;
+    for i in 0..vertex_count {
+        let [x, y, z] = [
+            mesh.positions[i * 3],
+            mesh.positions[i * 3 + 1],
+            mesh.positions[i * 3 + 2],
+        ];
+        let key = (
+            (x * 1e6).round() as i64,
+            (y * 1e6).round() as i64,
+            (z * 1e6).round() as i64,
+        );
+        let id = *welded.entry(key).or_insert_with(|| {
+            let id = next;
+            next += 1;
+            id
+        });
+        remap[i] = id;
+    }
+    let mut edges: HashMap<(u32, u32), ()> = HashMap::new();
+    let mut triangles = 0i64;
+    for tri in mesh.indices.chunks_exact(3) {
+        let a = remap[tri[0] as usize];
+        let b = remap[tri[1] as usize];
+        let c = remap[tri[2] as usize];
+        if a == b || b == c || c == a {
+            continue;
+        }
+        triangles += 1;
+        for (x, y) in [(a, b), (b, c), (c, a)] {
+            let key = if x < y { (x, y) } else { (y, x) };
+            edges.insert(key, ());
+        }
+    }
+    let chi = next as i64 - edges.len() as i64 + triangles;
+    let genus = (2 - chi) / 2;
+    genus.max(0) as i32
+}

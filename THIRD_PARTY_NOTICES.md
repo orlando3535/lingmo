@@ -1,0 +1,18 @@
+# Third-Party Notices
+
+LingMo itself is MIT-licensed. The default build links the following third-party
+software:
+
+- **Manifold** — Apache-2.0 — <https://github.com/elalish/manifold>
+- **manifold3d** (Rust bindings) — Apache-2.0 — <https://crates.io/crates/manifold3d>
+- **OpenCASCADE (OCCT) 8.0.2** — LGPL-2.1 with the OCCT exception —
+  <https://dev.opencascade.org/>
+  - License: `licenses/OCCT_LGPL_21.txt`
+  - Exception: `licenses/OCCT_LGPL_EXCEPTION.txt`
+- **cadrum** (Rust OCCT bindings) — MIT — <https://github.com/lzpel/cadrum>
+  - License: `licenses/cadrum-MIT.txt`
+- Rust crates listed in `Cargo.lock` retain their own licenses.
+
+The `occt` Cargo feature is enabled by default. Builds can exclude it with
+`cargo build --release --no-default-features`, in which case the OCCT/cadrum
+components are not linked.

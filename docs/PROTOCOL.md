@@ -2,7 +2,7 @@
 
 LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 Ling 语言：
 
-- **CLI**：人/脚本使用（`lingmo run/render/export/serve/mcp`）
+- **CLI**：人/脚本使用（`lingmo [--kernel occt|manifold] run/render/export/serve/mcp`）
 - **HTTP**：无头 API，供程序化 HTTP 客户端使用（不提供 Web UI）
 - **MCP**：AI 客户端通过 stdio 使用（推荐给 AI）
 
@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.3.0","kernel":"manifold3d 4.0.0"}
+{"ok":true,"name":"lingmo","version":"0.4.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -61,10 +61,12 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
     "render": "/api/model/<id>/render?view=iso",
     "sheet": "/api/model/<id>/render?sheet=1",
     "stl": "/api/model/<id>/export?format=stl",
-    "obj": "/api/model/<id>/export?format=obj"
+    "obj": "/api/model/<id>/export?format=obj",
+    "step": "/api/model/<id>/export?format=step"
   }
 }
 ```
+`step` 链接只在当前内核支持 STEP（OCCT）时出现。
 - 失败返回 `{"ok":false,"errors":[...]}`，HTTP 状态仍为 200（便于前端处理）。
 
 ### `GET /api/model/<id>/mesh`
@@ -100,8 +102,8 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 /api/model/<id>/render?turntable=1&frames=12&elevation=20
 ```
 
-### `GET /api/model/<id>/export?format=stl|obj`
-返回二进制 STL 或文本 OBJ；`Content-Disposition` 为附件。
+### `GET /api/model/<id>/export?format=stl|obj|step`
+返回二进制 STL、文本 OBJ 或 STEP B-rep；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`。
 
 ### 无 Web UI
 引擎不提供静态页面。`GET /` 返回 404，并说明请使用 `/api/*`、CLI 或 MCP。
@@ -201,6 +203,7 @@ lingmo mcp
 ```json
 {"format": "stl", "name": "bracket", "source": "可选"}
 ```
+- `format` 可取 `stl`、`obj`、`step`（STEP 需 OCCT 内核）。
 - 写入 `<LingMo 包根>/out/<name>.<ext>`，返回绝对路径和字节数。
 - `source` 存在时先构建（参数为空）。
 - 当前只支持 `stl` 和 `obj`。
@@ -217,12 +220,14 @@ lingmo mcp
 ## 3. CLI
 
 ```text
-lingmo run <file> [--set k=v] [--json] [--render out.png]
+# 全局可选：--kernel occt（B-rep/STEP，默认 feature 下默认）或 --kernel manifold（网格回退）
+lingmo --kernel occt run <file> [--set k=v] [--json] [--render out.png]
 lingmo check <file> [--json]
 lingmo ir <file> [--set k=v] [--out ir.json]
 lingmo render <file> [--view iso|sheet] [--sheet] [--width N] [--height N] [--color #RRGGBB] [--azimuth DEG] [--elevation DEG] [--transparent] [--out png]
 lingmo turntable <file> [--frames 12] [--elevation 20] [--width 1400] [--height 1050] [--frames-dir DIR] [--out png]
-lingmo export <file> [--format stl|obj] [--out path]
+lingmo export <file> [--format stl|obj|step] [--out path]
+# STEP 示例：lingmo --kernel occt export examples\gear.ling --format step --out out\gear.step
 lingmo serve [--host 127.0.0.1] [--port 4317]
 lingmo mcp
 lingmo manual

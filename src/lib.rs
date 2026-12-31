@@ -13,6 +13,8 @@ pub mod kernel;
 pub mod loader;
 pub mod mcp;
 pub mod model;
+#[cfg(feature = "occt")]
+pub mod occt;
 pub mod parser;
 pub mod render;
 pub mod server;

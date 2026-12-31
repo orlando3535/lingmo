@@ -433,6 +433,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         desc: "小于等于比较。",
         aliases: &[],
     },
+    BuiltinDef {
+        name: "import-step",
+        group: "io",
+        sig: "(import-step \"part.step\")",
+        desc: "导入 STEP/B-rep 文件并返回实体（多实体自动取并集）；需要 OCCT 内核。",
+        aliases: &["step"],
+    },
 ];
 
 pub fn resolve(name: &str) -> Option<&'static BuiltinDef> {
@@ -468,7 +475,7 @@ pub fn capabilities() -> JsonValue {
     json!({
         "language": "Ling",
         "version": env!("CARGO_PKG_VERSION"),
-        "kernel": crate::kernel::default_kernel().version(),
+        "kernel": crate::model::kernel_version_string(),
         "conventions": {
             "units": "长度默认 mm，角度默认度；支持 10mm/2cm/1in 后缀",
             "axes": "Z 向上；box/cylinder 默认贴地（z=0，XY 从 0 开始或圆心在原点）",
@@ -1119,6 +1126,38 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
         ));
     }
     match def.name {
+        "import-step" => {
+            no_kw(&args, "import-step")?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "import-step 需要 1 个参数：STEP 文件路径字符串。",
+                    "例如 (import-step \"part.step\")。",
+                ));
+            }
+            let path = as_string(&args.pos[0], "import-step 的路径")?;
+            let bytes = std::fs::read(path).map_err(|err| {
+                fail(
+                    "LOAD_ERROR",
+                    format!("无法读取 STEP 文件 '{path}'：{err}"),
+                    "相对路径相对于进程工作目录；请确认文件存在且可读。",
+                )
+            })?;
+            let solids = kernel.import_step(&bytes)?;
+            if solids.is_empty() {
+                return Err(fail(
+                    "EMPTY_MODEL",
+                    format!("STEP 文件 '{path}' 没有实体。"),
+                    "确认文件包含 Solid 实体，而不是只有表面或线框。",
+                ));
+            }
+            if solids.len() == 1 {
+                Ok(Value::Solid(solids.into_iter().next().unwrap()))
+            } else {
+                let refs: Vec<&SolidShape> = solids.iter().collect();
+                Ok(Value::Solid(kernel.union_solids(&refs)))
+            }
+        }
         "box" => {
             unknown_kw(&args, &["size", "center"], "box")?;
             let size = size_arg(&args, 3, "box")?;

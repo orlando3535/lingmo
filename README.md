@@ -5,10 +5,10 @@
 LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模引擎。它把「产品建模」拆成一组 AI 能可靠调用的原语：
 
 - **Ling**：面向 LLM 设计的建模语言（S 表达式、参数化、可复用组件、自检、单位安全）
-- **引擎**：Rust + Kernel ABI；当前后端是 Manifold 网格 CSG，做布尔、变换、阵列、倒圆/倒角、抽壳；B-rep/OCCT 可替换后端
+- **引擎**：Rust + Kernel ABI；默认 OCCT B-rep（OpenCASCADE 8.0.2），可回退 Manifold 网格 CSG；布尔、变换、阵列、倒圆/倒角、抽壳、STEP 读写
 - **反馈**：每次构建都返回体积/表面积/包围盒/质心/连通体/亏格/三角面数 + 渲染图 + 结构化错误
 - **接口**：MCP（AI 直接调用）、CLI、可选无头 HTTP API——**引擎本身没有界面**
-- **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ
+- **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ，或在 OCCT 内核下导出 STEP B-rep
 
 ![LingMo 示例：手机支架](docs/assets/phone-stand.png)
 
@@ -32,7 +32,8 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 
 - **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
 - **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载；几何种类（Solid/Section/Number/Vector/…）与 Length/Angle 维度在编译期推断并检查，冲突返回 `UNIT_MISMATCH`。
-- **Kernel ABI**：`Kernel` trait + 不透明 `SolidShape`/`SectionShape`；builtins 与 model 不再直接调用 `manifold3d`；`Engine::with_kernel` 可注入其他后端，节点缓存按内核名/版本隔离。
+- **Kernel ABI**：`Kernel` trait + 不透明 `SolidShape`/`SectionShape`；builtins 与 model 不再直接调用几何内核；`Engine::with_kernel` 可注入后端，节点缓存按内核名/版本隔离。
+- **OCCT/B-rep 后端**：`OcctKernel` 基于 OpenCASCADE 8.0.2（cadrum），提供真实 B-rep 实体、精确布尔、全边倒圆/倒角、抽壳、度量/网格化；`--kernel occt` / `LINGMO_KERNEL=occt` 启用。STEP 导入 `(import-step "file.step")` 与导出 `lingmo export --format step` / HTTP / MCP。
 - **增量引擎**：未受参数变化影响的几何节点复用缓存（结果 `timing.cacheHits` 可见），HTTP/MCP 共享同一个缓存；`Value`/`Engine` 是 `Send + Sync`。
 - **Ling 语言**
   - `param` / `define` / `component` / `use` / `if` / `assert` / `color`
@@ -44,16 +45,17 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - 修形：`fillet` 凸边倒圆、`chamfer` 凸边倒角、`shell` 抽壳、`offset` 截面偏移
   - 数学：向量/标量运算、三角函数、比较
   - 单位：mm/cm/m/in/ft/um；角度 deg/rad；编译期 Length/Angle 维度代数、向量元素维度推断、几何/角度/无量纲参数校验
+  - STEP 导入：`(import-step "part.step")`（别名 `step`），需要 OCCT 内核
 - **标准库** `lib/std.ling`：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`
 - **AI 工具**
   - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
-  - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`、`/examples`、`/manual`、`/capabilities`
-  - CLI：`run`、`check`、`ir`、`render`、`turntable`、`export`、`serve`、`mcp`、`manual`、`capabilities`、`examples`
+  - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`（含 `format=step`）、`/examples`、`/manual`、`/capabilities`
+  - CLI：`run`、`check`、`ir`、`render`、`turntable`、`export`（含 `--format step`）、`serve`、`mcp`、`manual`、`capabilities`、`examples`；全局 `--kernel occt|manifold`
 - **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样），输出 PNG；不需要浏览器或 GPU。
 - **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、透明背景 `--transparent`，以及 `sheet` 四视图。
 - **照片 / 视频重建技能**：`product-360-reconstruct` 把「看图/看视频 → 精准建模 → 预测整圈 360°」固化成可复用的 agent 技能；带抽帧、网格、参考对比、转台 GIF 工具脚本。
 - **无头引擎**：核心是库 + CLI + MCP；`lingmo serve` 仅提供**无 Web UI** 的程序化 HTTP API。界面不是引擎的一部分。
-- **导出**：二进制 STL、OBJ（含法线）；后续路线图包含 STEP/B-rep。
+- **导出**：二进制 STL、OBJ（含法线）；在 OCCT 内核下可导出 **STEP AP214/AP203 实体**（B-rep，非网格）。
 - **可复现**：结果 `id` 由源码、参数、依赖和颜色决定；`geometryHash` 标识网格。
 - **安全加载**：`use` 只能读取允许目录；MCP 导出只写入 `out/`。
 
@@ -68,7 +70,7 @@ LingMo 不附带 Web UI。引擎由四部分组成：
 3. **MCP**：`lingmo mcp`，给 AI agent 直接调用；
 4. **可选无头 HTTP API**：`lingmo serve`，只暴露 `/api/*`，`/` 返回“无 Web UI”。
 
-之前的 Web 工作台只是开发期的 demo 客户端，已从引擎仓库移除，避免把“客户端”误当成“引擎”。模型结果用 PNG / STL / OBJ 直接交付，交互由调用方自己决定。
+之前的 Web 工作台只是开发期的 demo 客户端，已从引擎仓库移除，避免把“客户端”误当成“引擎”。模型结果用 PNG / STL / OBJ / STEP 直接交付，交互由调用方自己决定。
 
 ---
 
@@ -116,6 +118,7 @@ LingMo 不附带 Web UI。引擎由四部分组成：
 
 - Rust **1.85+**
 - CMake 和一个 C++ 编译器（`manifold3d` 绑定会在首次构建时编译 Manifold C++ 内核）
+- 网络（首次构建时，`cadrum` 会下载匹配目标的预构建 OCCT 8.0.2；Linux/Windows/macOS 的常见 64 位目标已覆盖）。离线/只要网格内核时可用 `cargo build --release --no-default-features`，然后加 `--kernel manifold` 使用 Manifold
 - 可选：Node.js（仅用于 `prototype-js/` 和辅助脚本；运行主引擎不需要）
 
 #### Windows（MSYS2 UCRT64）
@@ -136,6 +139,8 @@ cargo build --release
 ```
 
 > 如果 CMake 的 C++ 编译器测试报 `Cannot create temporary file in ...`，把 `TMP`/`TEMP` 指向可写目录（上面的 `target\tmp`）后重试。
+>
+> OCCT 是大型静态库：Windows GNU 的 `ld` 在并行链接多个测试二进制时可能内存不足。仓库的 `.cargo/config.toml` 默认把构建/链接串行化（`jobs = 1`）；如果不想串行，可安装 `mingw-w64-ucrt-x86_64-lld` 并改用 `-C link-arg=-fuse-ld=lld`。
 
 #### Linux / macOS
 
@@ -167,11 +172,17 @@ cargo build --release
 .\target\release\lingmo.exe export examples\gear.ling --format stl
 .\target\release\lingmo.exe export examples\bracket.ling --format obj
 
-# 5) MCP 服务器（供 AI 客户端连接）
+# 5) OCCT B-rep 内核 + STEP
+.\target\release\lingmo.exe --kernel occt run examples\gear.ling --json
+.\target\release\lingmo.exe --kernel occt export examples\gear.ling --format step --out out\gear.step
+# 让 Ling 模型引用一个已有 STEP：
+# (part "imported" (import-step "out/gear.step"))
+
+# 6) MCP 服务器（供 AI 客户端连接）
 .\target\release\lingmo.exe mcp
 ```
 
-Linux/macOS 把 `lingmo.exe` 换成 `./target/release/lingmo`。首次构建可能花几分钟编译 Manifold；之后增量构建很快。
+Linux/macOS 把 `lingmo.exe` 换成 `./target/release/lingmo`。首次构建会编译 Manifold，并下载/链接预构建 OCCT；之后增量构建很快。若不需要 OCCT，可加 `--no-default-features`。
 
 ### 让 AI 使用它
 
@@ -286,7 +297,7 @@ Ling 源码 / params
         │             │
         ▼             ▼
   软件光栅化       HTTP / MCP / CLI
-  PNG 渲染        模型缓存与导出 STL/OBJ
+  PNG 渲染        模型缓存与导出 STL/OBJ/STEP
 ```
 
 - `src/parser.rs`：Ling 读取器，行列定位、单位换算、颜色字面量
@@ -311,24 +322,26 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.3 是**面向概念设计/结构验证的网格建模引擎**，不是替代 SolidWorks 的完整 B-rep CAD：
+v0.4 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
-- 几何内核是三角网格 CSG；导出 STL/OBJ；**STEP/B-rep 尚未实现**。
-- 没有草图约束求解、装配配合、工程图、多色装配、文字实体。
-- 倒圆/倒角是形态学运算：只处理凸边/凸角，复杂形状较慢。
-- 圆形/球面用分段近似（`:seg` 控制平滑度）。
+- **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、全边倒圆/倒角、抽壳、度量/网格、STEP 读写。`hull`、`slice`、`project`、非均匀实体缩放、挤出 `:twist/:scale/:div` 尚未实现，会返回 `KERNEL_UNSUPPORTED`。
+- **2D 截面**的布尔/偏移/倒圆仍通过 Manifold cross-section 计算；方形/圆形/多边形及刚体变换会保留精确 OCCT profile，布尔后的截面在挤出时会转为平面轮廓。
+- 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 `hull`/`slice`/`project`/非均匀缩放/twist 挤出等尚缺的 OCCT 操作时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
+- 没有草图约束求解、装配配合、工程图、多色装配、文字实体；没有 Blender 那样的通用建模/雕刻/动画能力。
+- 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作；在 Manifold 下仍是形态学开运算（只对凸边有效）。
+- 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
 - 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；泛型组件、代数数据类型、用户自定义函数值与闭包仍未实现。
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
-- Kernel trait 已落地，builtins/model 不再直接调用 `manifold3d`；但当前只有 Manifold 网格后端，**OCCT/B-rep/STEP 后端尚未实现**。
+- 机械精细建模需要边选择、孔/螺纹/倒角特征库、装配约束、公差与工程图；这些是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 路线图（按当前优先级）：
-1. **B-rep/STEP 后端**：基于已落地的 Kernel trait 接入 OCCT 或纯 Rust B-rep 内核，并实现 STEP 导入/导出。
-2. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
-3. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。
-4. 装配体、实例、多色材质。
-5. 草图约束、尺寸链、拔模/抽壳/筋等产品特征。
+1. **B-rep 功能对齐**：OCCT 的凸包/切片/投影/非均匀缩放/扭曲挤出，以及按边/面选择的 fillet/chamfer、孔与螺纹、抽壳开口、loft/sweep。
+2. **机械特征库**：轴、键槽、轴承位、螺栓孔、齿轮、卡簧、倒角标注等参数化组件（优先在 OCCT 后端实现精确特征）。
+3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
+4. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。
+5. 装配体、实例、多色材质、尺寸链与工程图。
 6. 标准组件库扩展（外壳螺钉柱、铰链、卡扣、接口开孔）。
 7. 更强的视觉反馈（截面图、标注、爆炸图）。
 
@@ -337,7 +350,7 @@ v0.3 是**面向概念设计/结构验证的网格建模引擎**，不是替代 
 ## 开发与测试
 
 ```powershell
-cargo test          # 单元/集成测试（会编译 Manifold）
+cargo test          # 单元/集成测试（默认启用 OCCT，首次会下载/编译预构建 OCCT）
 cargo run --release -- check examples\gear.ling
 ```
 
@@ -352,4 +365,7 @@ MIT。详见 [LICENSE](LICENSE)。
 第三方组件：
 - [Manifold](https://github.com/elalish/manifold) 几何内核 — Apache-2.0
 - [`manifold3d`](https://crates.io/crates/manifold3d) Rust 绑定 — Apache-2.0
+- [OpenCASCADE](https://dev.opencascade.org/) 几何内核 — LGPL-2.1（含 OCCT LGPL exception）
+- [`cadrum`](https://crates.io/crates/cadrum) Rust 绑定 — MIT
+- 许可文本见 `licenses/`；第三方说明见 `THIRD_PARTY_NOTICES.md`。
 - Rust crates：`serde_json`、`sha2`、`png`、`clap`、`tiny_http`、`base64`

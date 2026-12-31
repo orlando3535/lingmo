@@ -1,0 +1,138 @@
+#![cfg(feature = "occt")]
+
+use std::sync::Arc;
+
+use lingmo::kernel::{Kernel, SolidShape};
+use lingmo::model::{BuildOptions, Engine, ModelFailure, ModelSuccess};
+use lingmo::occt::OcctKernel;
+
+fn engine() -> Engine {
+    Engine::with_kernel(Arc::new(OcctKernel))
+}
+
+fn build(source: &str) -> ModelSuccess {
+    engine()
+        .build(BuildOptions {
+            source: Some(source.to_string()),
+            ..Default::default()
+        })
+        .unwrap_or_else(|failure| panic!("OCCT model failed: {}", failure))
+}
+
+fn failure(source: &str) -> ModelFailure {
+    engine()
+        .build(BuildOptions {
+            source: Some(source.to_string()),
+            ..Default::default()
+        })
+        .err()
+        .expect("model should fail")
+}
+
+fn volume(success: &ModelSuccess) -> f64 {
+    success.result["model"]["metrics"]["volume"]
+        .as_f64()
+        .unwrap()
+}
+
+fn error_code(failure: &ModelFailure) -> &str {
+    failure.json["errors"][0]["code"].as_str().unwrap_or("")
+}
+
+#[test]
+fn occt_primitives_booleans_and_metrics() {
+    let boxed = build("(part \"b\" (box [10 20 30]))");
+    assert!((volume(&boxed) - 6000.0).abs() < 1e-3);
+    assert_eq!(boxed.result["kernel"], "OpenCASCADE 8.0.2 (cadrum 0.9.3)");
+
+    let holed = build(
+        "(part \"p\" (subtract (box [40 30 10]) (move [20 15 0] (cylinder :h 30 :r 6 :center true :seg 64))))",
+    );
+    let v = volume(&holed);
+    assert!(v > 10850.0 && v < 10890.0, "volume was {v}");
+    assert_eq!(
+        holed.result["model"]["metrics"]["genus"].as_f64(),
+        Some(1.0)
+    );
+
+    let filleted = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :seg 24))");
+    assert!(volume(&filleted) > 20000.0 && volume(&filleted) < 24000.0);
+    let chamfered = build("(part \"c\" (chamfer (box [40 30 20]) :c 1))");
+    assert!(volume(&chamfered) > 20000.0 && volume(&chamfered) < 24000.0);
+    let shelled = build("(part \"s\" (shell (box [40 30 20]) :t 2 :seg 24))");
+    assert!(volume(&shelled) > 3000.0 && volume(&shelled) < 24000.0);
+}
+
+#[test]
+fn occt_extrude_revolve_and_sections() {
+    let circle = build("(part \"c\" (extrude (circle :r 5 :seg 64) :h 10))");
+    let v = volume(&circle);
+    assert!(v > 780.0 && v < 790.0, "volume {v}");
+
+    let revolved = build("(part \"r\" (revolve (square [5 10]) :angle 360))");
+    assert!((volume(&revolved) - v).abs() < 5.0);
+
+    let poly = build("(part \"p\" (extrude (poly [[0 0] [10 0] [10 10]]) :h 5))");
+    assert!((volume(&poly) - 250.0).abs() < 1e-3);
+
+    let moved = build("(part \"m\" (extrude (move [2 3] (circle :r 2 :seg 32)) :h 5))");
+    assert!(volume(&moved) > 0.0);
+}
+
+#[test]
+fn occt_standard_library_examples_build() {
+    for source in [
+        "(use \"std\") (part \"e\" (enclosure :w 100 :d 80 :h 40 :wall 2.4 :floor 2.4 :radius 3 :open-top true))",
+        "(use \"std\") (part \"g\" (gear :teeth 12 :r 25 :tooth-h 6 :tooth-w 5 :t 6 :bore 8))",
+        "(use \"std\") (part \"b\" (bracket :w 80 :d 60 :h 70 :t 6 :hole-d 6 :hole-inset 14 :radius 0))",
+    ] {
+        let success = build(source);
+        assert!(volume(&success) > 0.0, "source: {source}");
+    }
+}
+
+#[test]
+fn occt_unsupported_operations_fail_cleanly() {
+    let hull = failure("(part \"h\" (hull (box [10 10 10]) (move [10 10 10] (box [10 10 10]))))");
+    assert_eq!(error_code(&hull), "KERNEL_UNSUPPORTED");
+    let scaled = failure("(part \"s\" (scale [2 3 1] (box [10 10 10])))");
+    assert_eq!(error_code(&scaled), "KERNEL_UNSUPPORTED");
+}
+
+#[test]
+fn occt_step_via_engine_and_import_builtin() {
+    let engine = engine();
+    let source = "(part \"p\" (box [2 3 4]))";
+    let success = engine
+        .build(BuildOptions {
+            source: Some(source.to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    let bytes = engine
+        .export_step(&[&success.solid])
+        .expect("export from model solid");
+    assert!(bytes.starts_with(b"ISO-10303-21"));
+    let path = std::env::temp_dir().join(format!("lingmo-occt-{}.step", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let path_text = path.to_string_lossy().replace('\\', "/");
+    let imported = engine
+        .build(BuildOptions {
+            source: Some(format!("(part \"i\" (import-step \"{path_text}\"))")),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!((volume(&imported) - 24.0).abs() < 1e-3);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn occt_step_roundtrip() {
+    let kernel = OcctKernel;
+    let boxed = kernel.cube_solid([10.0, 20.0, 30.0], false);
+    let bytes = kernel.export_step(&[&boxed]).expect("OCCT STEP export");
+    assert!(bytes.starts_with(b"ISO-10303-21"));
+    let solids: Vec<SolidShape> = kernel.import_step(&bytes).expect("OCCT STEP import");
+    assert_eq!(solids.len(), 1);
+    assert!((kernel.solid_volume(&solids[0]) - 6000.0).abs() < 1e-3);
+}

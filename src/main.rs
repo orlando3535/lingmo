@@ -10,7 +10,7 @@ use clap::{Parser, Subcommand};
 use lingmo::builtins;
 use lingmo::compiler::Compiler;
 use lingmo::examples;
-use lingmo::export::export_mesh;
+use lingmo::export::{export_mesh, Exported};
 use lingmo::loader::{find_package_root, Loader};
 use lingmo::model::{build_model, BuildOptions, ModelFailure, ModelSuccess};
 use lingmo::parser::parse;
@@ -25,6 +25,9 @@ use lingmo::value::Value;
     long_about = "LingMo 是一个面向 AI 的产品建模引擎。AI 用 Ling 语言描述模型，通过 CLI / HTTP / MCP 直接指挥引擎，并得到结构化指标、错误提示与渲染图。"
 )]
 struct Cli {
+    /// 几何内核：occt（B-rep/STEP，默认启用 occt feature 时）或 manifold（网格 CSG）
+    #[arg(long, global = true, value_name = "NAME")]
+    kernel: Option<String>,
     #[command(subcommand)]
     command: Commands,
 }
@@ -283,6 +286,21 @@ fn build_from_file(file: &PathBuf, sets: &[String]) -> Result<ModelSuccess, Mode
 
 fn main() {
     let cli = Cli::parse();
+    let kernel = cli
+        .kernel
+        .clone()
+        .or_else(|| std::env::var("LINGMO_KERNEL").ok())
+        .unwrap_or_else(|| {
+            if cfg!(feature = "occt") {
+                "occt".to_string()
+            } else {
+                "manifold".to_string()
+            }
+        });
+    if let Err(err) = lingmo::model::select_kernel(&kernel) {
+        eprintln!("{err}");
+        exit(1);
+    }
     match cli.command {
         Commands::Run {
             file,
@@ -627,7 +645,19 @@ fn main() {
         } => match build_from_file(&file, &set) {
             Ok(success) => {
                 let name = model_name(&success);
-                match export_mesh(&success.mesh, &format, &name) {
+                let exported = if format.eq_ignore_ascii_case("step") {
+                    match lingmo::model::global_engine().export_step(&[&success.solid]) {
+                        Ok(data) => Ok(Exported {
+                            data,
+                            mime: "model/step",
+                            extension: "step",
+                        }),
+                        Err(err) => Err(err.message),
+                    }
+                } else {
+                    export_mesh(&success.mesh, &format, &name)
+                };
+                match exported {
                     Ok(exported) => {
                         let target = out.unwrap_or_else(|| {
                             PathBuf::from("out").join(format!("{}.{}", name, exported.extension))

@@ -36,7 +36,7 @@ PNG（给 AI 看）+ 结构化 JSON（给 AI 读）
 - 已有官方 Rust 绑定（`manifold3d` 0.5.1 封装 Manifold 4.0.0）。
 - 许可 Apache-2.0。
 
-代价是当前只有网格表示，没有 B-rep 精确曲面和 STEP。语言层已经把几何值抽象成 `Solid` / `Section`，后续可以接第二种内核而不改 Ling 语法。
+Manifold 负责快速网格 CSG；OCCT/B-rep 后端（0.4）通过 Kernel ABI 提供精确 B-rep、全边 fillet/chamfer 与 STEP。两个后端共享同一语言、编译器、IR 和缓存层。
 
 ### 为什么渲染器自己写
 
@@ -97,9 +97,14 @@ enum Value {
 - 支持指数代数（`L^2`、`L·A^-1`）、向量元素统一维度，以及几何/角度/无量纲参数约束。
 
 ### `kernel.rs`
-- `Kernel` trait 定义全部高层几何操作、度量与网格化；`SolidShape`/`SectionShape` 是不透明句柄。
+- `Kernel` trait 定义全部高层几何操作、度量、网格化与 STEP I/O；`SolidShape`/`SectionShape` 是不透明句柄。
 - `ManifoldKernel` 实现网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移、布尔、变换、切片、投影。
-- 这是唯一直接调用 `manifold3d` 的引擎模块；未来 B-rep/OCCT 实现同一 trait。
+- 这是唯一直接调用 `manifold3d` 的引擎模块。
+
+### `occt.rs`
+- `OcctKernel` 通过 cadrum 调用 OpenCASCADE 8.0.2；B-rep 实体、布尔、刚体变换、全边倒圆/倒角、抽壳、度量、网格和 STEP 读写。
+- 使用 `Mutex`/全局 OCCT 锁保护非 `Sync` 的 OCCT 句柄；支持多实体 compound 结果（阵列、环阵）。
+- v1 尚未实现 solid `hull`、`slice`、`project`、非均匀实体缩放、twist/scale 挤出；这些操作返回 `KERNEL_UNSUPPORTED`。2D 截面的布尔/偏移/倒圆仍用 Manifold。
 
 ### `builtins.rs`
 - `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
@@ -124,7 +129,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.3"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.4"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -153,7 +158,7 @@ enum Value {
 ### `export.rs`
 - 二进制 STL：80 字节头 + `u32` 三角数 + 每面 50 字节（法线、三顶点、属性）。
 - OBJ：`v`、`vn`（若有）、`f`。
-- 无 3MF/GLB/STEP；路线图里。
+- 无 3MF/GLB；STEP 由 OCCT 内核通过 Kernel trait 直接读写，不走网格导出器。
 
 ### 服务端（可选）
 - `server.rs`：无头 `tiny_http` API，每个请求一个线程；`Store`（Mutex + LRU 32）。路由见 `docs/PROTOCOL.md`。不提供 Web UI/静态页面。
@@ -215,7 +220,7 @@ pub struct LingError {
 - **尺度门禁**：没有用户尺寸或参照物时不伪造精度，交付带“尺度未校准”标记的比例模型。
 - **建模**：LingMo `ling_run`（blockout）→ `ling_render`（透明/自定义角度）→ 对比参考 → `ling_set` 调参 → 加细节。
 - **360°**：`ling_render`/`lingmo turntable` 生成 12–24 帧 360° 拼图，技能脚本再合成 GIF。
-- **交付**：`.ling`（可复现）、STL/OBJ、360° 图/GIF、`report.md`（假设、证据、置信度）。
+- **交付**：`.ling`（可复现）、STL/OBJ（OCCT 内核另可导出 STEP）、360° 图/GIF、`report.md`（假设、证据、置信度）。
 
 这是“视觉推理 + 参数化建模”的闭环，不是摄影测量：可见结构由参考视图约束，背面/内部必须推断并标记。技能会把这一边界写进报告；引擎只提供建模、渲染、比对和 360° 能力。
 
@@ -223,7 +228,7 @@ pub struct LingError {
 
 ## 8. 未来工作
 
-1. **B-rep 后端**：Kernel ABI 已落地；下一步实现 OCCT/Truck 后端（精确 B-rep、STEP 导出、工程图）。Manifold 网格后端用于快速预览。
+1. **B-rep 功能补齐**：OCCT v1 已完成 B-rep 图元/布尔/倒圆/抽壳/STEP；下一步补 `hull`、`slice`、`project`、非均匀缩放、twist/scale 挤出，以及按边/面选择的 fillet/chamfer、孔/螺纹、loft/sweep 等机械特征。
 2. **泛型/ADT 类型系统**：几何种类 + Length/Angle 维度检查已落地；泛型组件、代数数据类型、函数值与闭包仍未完成。
 3. **运行时/字节码与一等函数**：在功能图之上增加调用层，恢复递归组件、闭包值，并支持常量折叠/并行调度。
 4. **组件库**：在 `lib/` 里增加螺钉柱、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数和 `assert`。

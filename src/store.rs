@@ -3,12 +3,14 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value as JsonValue;
 
+use crate::kernel::SolidShape;
 use crate::model::Mesh;
 
 pub struct ModelEntry {
     pub id: String,
     pub result: JsonValue,
     pub mesh: Mesh,
+    pub solid: SolidShape,
 }
 
 struct Inner {

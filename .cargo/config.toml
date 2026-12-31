@@ -1,0 +1,5 @@
+# OCCT is a large statically-linked library. On Windows GNU, GNU ld can exhaust
+# memory when Cargo links several OCCT-linked test binaries in parallel.
+# Serialize build/link jobs; this is reliable and only affects build time.
+[build]
+jobs = 1

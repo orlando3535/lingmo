@@ -1,13 +1,21 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 
-use lingmo::model::{build_model, BuildOptions, Engine, ModelFailure, ModelSuccess};
+use lingmo::model::{build_model, select_kernel, BuildOptions, Engine, ModelFailure, ModelSuccess};
 use lingmo::parser::parse;
 use lingmo::render::{render_png, render_turntable, render_view, RenderOptions};
 use lingmo::value::Value;
 
+fn use_manifold() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        select_kernel("manifold").expect("manifold kernel is always available");
+    });
+}
+
 fn build(source: &str) -> ModelSuccess {
+    use_manifold();
     build_model(BuildOptions {
         source: Some(source.to_string()),
         ..Default::default()
@@ -16,6 +24,7 @@ fn build(source: &str) -> ModelSuccess {
 }
 
 fn build_params(source: &str, params: &[(&str, f64)]) -> Result<ModelSuccess, ModelFailure> {
+    use_manifold();
     let mut map = HashMap::new();
     for (name, value) in params {
         map.insert((*name).to_string(), Value::Number(*value));
@@ -28,6 +37,7 @@ fn build_params(source: &str, params: &[(&str, f64)]) -> Result<ModelSuccess, Mo
 }
 
 fn failure(source: &str) -> ModelFailure {
+    use_manifold();
     build_model(BuildOptions {
         source: Some(source.to_string()),
         ..Default::default()
@@ -533,6 +543,7 @@ fn incremental_engine_reuses_unaffected_subgraphs() {
 
 #[test]
 fn every_example_builds() {
+    use_manifold();
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
     let entries = std::fs::read_dir(&dir).unwrap();
     let mut count = 0;

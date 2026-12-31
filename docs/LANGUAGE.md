@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.3）
+# Ling 语言规范（Ling 2 / LingMo v0.4）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -152,7 +152,12 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(shell solid :t 2 :seg 24)` — 封闭抽壳
 - `(offset section :d 2 :join "round" :seg 32 :miter 2)` — 仅截面
 
-这些操作由 Manifold 的形态学 Minkowski 和/差实现。它们对复杂形状可能较慢；只处理凸边/凸角，凹边保持尖锐。`fillet`/`chamfer` 半径过大会触发 `VALUE_RANGE`。`shell` 没有开口；开口容器用布尔差集或标准库 `enclosure`。
+默认 OCCT 内核下，这些操作是 B-rep 全边精确 fillet/chamfer 与 shell；切到 Manifold（`--kernel manifold`）时变为形态学 Minkowski 和/差，对复杂形状可能较慢且只处理凸边/凸角。半径/壁厚过大会返回 `VALUE_RANGE` 或 `KERNEL_UNSUPPORTED`。`shell` 没有开口；开口容器用布尔差集或标准库 `enclosure`。
+
+### STEP / B-rep 内核
+- `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
+- 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
+- OCCT 内核 v1 不支持的实体操作（`hull`、`slice`、`project`、非均匀缩放、`:twist/:scale/:div` 挤出）会返回 `KERNEL_UNSUPPORTED`。
 
 ### 数学
 - 算术：`+ - * / % ^ pow`
@@ -237,7 +242,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 ## 8. 限制与路线图
 
 当前版本（Rust + Manifold 三角网格内核）：
-- 输出可制造性以 STL/OBJ 为主；STEP/B-rep 未实现。
+- 输出可制造性：STL/OBJ；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
 - 无多色装配；颜色是模型级。
 - 无文字实体、无草图约束求解、无装配配合约束。
 - 精度为网格近似；圆/球用分段近似。

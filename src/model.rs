@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -12,7 +13,7 @@ use crate::compiler::Compiler;
 use crate::error::{snippet_for, LingError};
 use crate::evaluator::{GraphEvaluator, NodeCache};
 use crate::ir::ParamBinding;
-use crate::kernel::{self, Kernel};
+use crate::kernel::{self, Kernel, KernelError, SolidShape};
 use crate::loader::{find_package_root, hash_text, Loader, MAX_SOURCE_BYTES};
 use crate::parser::parse;
 use crate::value::{ParamRecord, Value};
@@ -24,6 +25,8 @@ pub struct ModelSuccess {
     pub id: String,
     pub result: JsonValue,
     pub mesh: Mesh,
+    /// Final B-rep/mesh handle, retained for STEP export and other kernel I/O.
+    pub solid: SolidShape,
 }
 
 #[derive(Debug)]
@@ -64,6 +67,46 @@ impl Default for BuildOptions {
 /// The engine owns a content-addressed node cache. Calling `build` with the
 /// same source and a changed parameter compiles a new feature graph, but nodes
 /// unaffected by the parameter reuse their cached geometry.
+#[cfg(feature = "occt")]
+static KERNEL_CHOICE: AtomicU8 = AtomicU8::new(1);
+#[cfg(not(feature = "occt"))]
+static KERNEL_CHOICE: AtomicU8 = AtomicU8::new(0);
+
+/// Select the geometry kernel used by [`Engine::new`] and the process-global
+/// engine. Call before the first model is built.
+pub fn select_kernel(name: &str) -> Result<(), String> {
+    match name.to_ascii_lowercase().as_str() {
+        "manifold" | "mesh" => {
+            KERNEL_CHOICE.store(0, Ordering::Relaxed);
+            Ok(())
+        }
+        "occt" | "brep" => {
+            #[cfg(feature = "occt")]
+            {
+                KERNEL_CHOICE.store(1, Ordering::Relaxed);
+                Ok(())
+            }
+            #[cfg(not(feature = "occt"))]
+            {
+                Err("此构建未启用 OCCT 内核（重新编译时加 --features occt）。".to_string())
+            }
+        }
+        other => Err(format!(
+            "未知内核 '{other}'。可用：manifold、occt（B-rep/STEP）。"
+        )),
+    }
+}
+
+pub fn selected_kernel() -> Arc<dyn Kernel> {
+    if KERNEL_CHOICE.load(Ordering::Relaxed) == 1 {
+        #[cfg(feature = "occt")]
+        {
+            return Arc::new(crate::occt::OcctKernel);
+        }
+    }
+    Arc::new(kernel::ManifoldKernel)
+}
+
 #[derive(Clone)]
 pub struct Engine {
     cache: Arc<NodeCache>,
@@ -72,12 +115,17 @@ pub struct Engine {
 
 impl Engine {
     pub fn new() -> Self {
-        Self::with_kernel(Arc::new(kernel::ManifoldKernel))
+        Self::with_kernel(selected_kernel())
+    }
+
+    #[cfg(feature = "occt")]
+    pub fn occt() -> Self {
+        Self::with_kernel(Arc::new(crate::occt::OcctKernel))
     }
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-3|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-4|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -90,6 +138,14 @@ impl Engine {
 
     pub fn cache_capacity(&self) -> usize {
         self.cache.capacity()
+    }
+
+    pub fn export_step(&self, solids: &[&SolidShape]) -> Result<Vec<u8>, KernelError> {
+        self.kernel.export_step(solids)
+    }
+
+    pub fn import_step(&self, bytes: &[u8]) -> Result<Vec<SolidShape>, KernelError> {
+        self.kernel.import_step(bytes)
     }
 
     pub fn build(&self, options: BuildOptions) -> Result<ModelSuccess, ModelFailure> {
@@ -432,7 +488,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.3\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.4\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")
@@ -489,7 +545,12 @@ impl Engine {
             "irVersion": 2,
         });
 
-        Ok(ModelSuccess { id, result, mesh })
+        Ok(ModelSuccess {
+            id,
+            result,
+            mesh,
+            solid: solid.clone(),
+        })
     }
 }
 
@@ -640,5 +701,5 @@ fn warning_json(code: &str, message: &str) -> JsonValue {
 }
 
 pub fn kernel_version_string() -> String {
-    kernel::default_kernel().version()
+    selected_kernel().version()
 }

@@ -2,9 +2,9 @@
 //!
 //! The language/runtime never calls `manifold3d` directly. Builtins and the
 //! model pipeline talk to a [`Kernel`] using opaque [`SolidShape`] and
-//! [`SectionShape`] handles. `ManifoldKernel` is the first implementation; a
-//! future B-rep/OCCT backend can return its own handle type inside the same
-//! wrappers and must implement the same high-level operations.
+//! [`SectionShape`] handles. `ManifoldKernel` is the mesh backend; the OCCT
+//! backend lives in `occt.rs` and returns its own handle types inside the same
+//! wrappers. Custom kernels implement the same high-level operations.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -56,7 +56,7 @@ impl SolidShape {
         Self(Arc::new(value))
     }
 
-    fn downcast_ref<T: Any>(&self) -> Option<&T> {
+    pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
         self.0.downcast_ref::<T>()
     }
 }
@@ -76,7 +76,7 @@ impl SectionShape {
         Self(Arc::new(value))
     }
 
-    fn downcast_ref<T: Any>(&self) -> Option<&T> {
+    pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
         self.0.downcast_ref::<T>()
     }
 }
@@ -212,9 +212,25 @@ pub trait Kernel: Send + Sync {
     fn solid_decompose_count(&self, solid: &SolidShape) -> usize;
     fn solid_mesh(&self, solid: &SolidShape) -> Mesh;
 
-    /// STEP export is optional; a kernel can advertise it later.
+    /// STEP export is optional; B-rep kernels override these.
     fn supports_step(&self) -> bool {
         false
+    }
+
+    /// Read all solids from a STEP payload.
+    fn import_step(&self, _bytes: &[u8]) -> Result<Vec<SolidShape>, KernelError> {
+        Err(
+            KernelError::new("STEP_UNSUPPORTED", "当前几何内核不支持 STEP 导入。")
+                .with_hint("请使用 OCCT/B-rep 内核（LINGMO_KERNEL=occt 或 --kernel occt）。"),
+        )
+    }
+
+    /// Write the given solids as a STEP payload.
+    fn export_step(&self, _solids: &[&SolidShape]) -> Result<Vec<u8>, KernelError> {
+        Err(
+            KernelError::new("STEP_UNSUPPORTED", "当前几何内核不支持 STEP 导出。")
+                .with_hint("请使用 OCCT/B-rep 内核（LINGMO_KERNEL=occt 或 --kernel occt）。"),
+        )
     }
 }
 

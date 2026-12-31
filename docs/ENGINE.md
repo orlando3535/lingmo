@@ -2,6 +2,7 @@
 
 从 0.2.0 起，Ling 不再是「边读边执行」的树遍历解释器。源码先被编译成一张**内容寻址的功能图（feature graph IR）**，再由增量求值器执行。  
 0.3.0 又加入 Length/Angle 维度检查与 Kernel ABI：几何内核可替换，静态单位错误在编译期暴露。  
+0.4.0 加入了基于 OpenCASCADE 的 `OcctKernel`、STEP 导入/导出与内核选择。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -13,8 +14,8 @@ Ling source
   → Program IR
   → lazy graph evaluator (Select/Seq/Assert)
   → content-addressed NodeCache
-  → Kernel ABI → ManifoldKernel (or a future B-rep kernel)
-  → metrics + mesh → PNG / STL / OBJ / HTTP / MCP
+  → Kernel ABI → ManifoldKernel (mesh) or OcctKernel (B-rep)
+  → metrics + mesh → PNG / STL / OBJ / STEP / HTTP / MCP
 ```
 
 ## 1. IR
@@ -76,7 +77,7 @@ enum NodeKind {
 - 全局 `NodeCache` 以节点 hash 为 key：
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-3|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-4|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
@@ -129,16 +130,24 @@ pub trait Kernel: Send + Sync {
 ```
 
 - `ManifoldKernel` 是第一个实现，包含网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移、度量与网格化。
-- `Value::Solid(SolidShape)` / `Value::Section(SectionShape)` 与 builtins、model、render 都不再知道 `manifold3d` 类型。
-- `Engine::new()` 使用默认 Manifold；`Engine::with_kernel(Arc<dyn Kernel>)` 可注入另一个后端。节点缓存 namespace 包含内核名字和版本。
-- 未来的 OCCT/B-rep 后端只需实现同一组高层操作，返回自己的 `SolidShape`/`SectionShape` 内部对象；语言、编译器、IR、缓存和工具链不需要改。
+- `OcctKernel` 是第二个实现（`src/occt.rs`），通过 cadrum 链接 OpenCASCADE 8.0.2：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、全边倒圆/倒角、抽壳、度量/网格化与 STEP 读写；支持多实体 compound（如 `pattern`/`ring` 产生的离散实体）。
+- 内核选择：
+  - 启用 `occt` feature（默认）时 `Engine::new()` 默认 OCCT；`Engine::with_kernel(...)` 可注入其他内核；
+  - `Engine::occt()`（启用 `occt` feature 时）；
+  - CLI 全局 `--kernel occt|manifold`，或环境变量 `LINGMO_KERNEL`。
+- STEP：
+  - 导出：`Engine::export_step` / Kernel trait；CLI `export --format step`、HTTP `/api/model/<id>/export?format=step`、MCP `ling_export`；
+  - 导入：`Kernel::import_step` 与 Ling 内建 `(import-step "part.step")`（别名 `step`）；相对路径按进程工作目录解析。
+  - 只有支持 STEP 的内核返回成功；Manifold 返回 `STEP_UNSUPPORTED`。
+- 节点缓存 namespace 包含内核名字和版本。
+- OCCT 后端 v1 尚未实现：实体 `hull`、`slice`、`project`、非均匀实体缩放、挤出 `:twist/:scale/:div`；这些返回 `KERNEL_UNSUPPORTED`。2D 截面的布尔/偏移/倒圆仍委托 Manifold；简单截面（square/circle/poly）和刚体变换保留精确 OCCT profile。
 
 ## 3.3 几何内核隔离边界
 
 - `builtins.rs` 中已无 `manifold3d` 直接调用；所有几何操作经 `kernel` 参数进入 trait。
 - `model.rs` 的度量、空实体检查、包围盒、网格提取同样通过 trait。
-- `kernel.rs` 是当前唯一允许引用 Manifold 类型的引擎模块（另有测试中的默认内核构造）。
-- `supports_step()` 已预留给支持 STEP 的 B-rep 后端；当前返回 false。
+- `kernel.rs` 是 Manifold 后端的唯一直接调用点；`occt.rs` 是 cadrum/OCCT 的唯一直接调用点；builtins、model、render 不知道具体内核类型。
+- `supports_step()` 在 `ManifoldKernel` 返回 false，在 `OcctKernel` 返回 true。默认 feature 下 `Engine::new()` 与 CLI 默认 OCCT；`--kernel manifold` / `LINGMO_KERNEL=manifold` / `select_kernel("manifold")` 回退。
 
 ## 4. 检查编译产物
 
@@ -154,7 +163,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：26 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：32 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP 测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
@@ -162,7 +171,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 - **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
 - **字节码/SSA 后端与优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 后端**：Kernel trait 与 Manifold 实现已完成，但第二个 B-rep/STEP 内核尚未实现；
+- **B-rep/OCCT 功能补齐**：v1 已有 B-rep 图元/布尔/倒圆/抽壳/STEP，但 `hull`、`slice`、`project`、非均匀缩放、扭曲/缩放挤出、按边选面 fillet/chamfer、孔/螺纹/loft/sweep 仍需实现；
 - **递归组件/一等函数**：目前只有参数化组件内联；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 
