@@ -42,6 +42,10 @@ std::unique_ptr<TopoDS_Solid> make_half_space(
 
 // `kind`, placement and `p1` / `p2` follow `face_surface`. The face lies left of
 // each closed loop of `wires` seen from the normal.
+std::unique_ptr<TopoDS_Face> face_offset(
+    const TopoDS_Face& face,
+    double offset,
+    uint32_t join);
 std::unique_ptr<TopoDS_Face> make_face(
     uint32_t kind,
     double ox, double oy, double oz,

@@ -123,6 +123,7 @@ mod ffi_bridge {
 		fn face_surface_area(face: &TopoDS_Face) -> f64;
 		fn face_center_of_mass(face: &TopoDS_Face, x: &mut f64, y: &mut f64, z: &mut f64);
 		fn face_project_point(face: &TopoDS_Face, px: f64, py: f64, pz: f64, cpx: &mut f64, cpy: &mut f64, cpz: &mut f64, nx: &mut f64, ny: &mut f64, nz: &mut f64) -> bool;
+		fn face_offset(face: &TopoDS_Face, offset: f64, join: u32) -> Result<UniquePtr<TopoDS_Face>>;
 
 		// ==================== Edge Methods ====================
 

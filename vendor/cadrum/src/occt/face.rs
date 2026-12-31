@@ -27,6 +27,13 @@ impl Face {
 	pub fn shallow(&self) -> Face {
 		Face::new(ffi::clone_face_handle(&self.inner))
 	}
+
+	/// Offset a planar face's outer and inner wires. `join` is 0 = Arc,
+	/// 1 = Tangent, 2 = Intersection.
+	pub fn offset(&self, distance: f64, join: u32) -> Result<Face, Error> {
+		let inner = ffi::face_offset(&self.inner, distance, join).map_err(|e| Error::Offset(e.what().into()))?;
+		Ok(Face::new(inner))
+	}
 }
 
 impl std::fmt::Debug for Face {

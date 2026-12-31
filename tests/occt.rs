@@ -263,6 +263,40 @@ fn occt_native_section_features() {
 }
 
 #[test]
+fn occt_native_section_offset() {
+    let round_out = build("(part \"o\" (extrude (offset (square [20 20]) :d 1) :h 1))");
+    assert!(
+        (volume(&round_out) - 483.141593).abs() < 1e-2,
+        "round offset volume {}",
+        volume(&round_out)
+    );
+    let round_in = build("(part \"o\" (extrude (offset (square [20 20]) :d -1) :h 1))");
+    assert!(
+        (volume(&round_in) - 324.0).abs() < 1e-2,
+        "inner offset volume {}",
+        volume(&round_in)
+    );
+    let miter = build("(part \"o\" (extrude (offset (square [20 20]) :d 1 :join \"miter\") :h 1))");
+    assert!((volume(&miter) - 484.0).abs() < 1e-2);
+
+    let hole = build(
+        "(part \"o\" (extrude (offset (subtract (square [20 20]) (move [10 10] (circle 5))) :d 1) :h 1))",
+    );
+    assert!(
+        (volume(&hole) - 432.876104).abs() < 2e-2,
+        "offset with hole volume {}",
+        volume(&hole)
+    );
+
+    let native = build("(part \"o\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1) :h 1))");
+    assert!(
+        (volume(&native) - 143.141593).abs() < 2e-2,
+        "native slice offset volume {}",
+        volume(&native)
+    );
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let projected = failure("(part \"p\" (extrude (project (box [10 10 10])) :h 1))");
     assert_eq!(error_code(&projected), "KERNEL_UNSUPPORTED");

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 — Native OCCT 2D round/miter offset
+
+- Added `Face::offset` to the vendored cadrum binding. It offsets each face wire with `BRepOffsetAPI_MakeOffset` (`GeomAbs_Arc` for round, `GeomAbs_Intersection` for miter) and rebuilds the face with its holes.
+- Section `offset` with `join: "round"` (default) or `"miter"` now produces native OCCT sections, including native sections originating from `slice`/booleans. Positive offsets grow, negative offsets shrink; holes offset in the opposite direction.
+- `join: "bevel"`/`"square"` still use the Manifold path for primitive sections and reject native-only sections; OCCT's `MakeOffset` has no equivalent bevel/square join.
+- Tests: 40 (26 default-engine + 14 OCCT), adding native round/miter offsets, inward offset, offset with a circular hole, and offset of a native slice section.
+- Still open: native 2D bevel/square offset, 2D hull, `project`, per-ID/name selection, holes/threads, standalone loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.9.0 — Native OCCT 2D transforms, fillet and chamfer
 
 - Section `translate`/`rotate`/`scale`/`mirror` now use temporary prisms + OCCT transforms + native slice instead of Manifold; they produce native sections.

@@ -486,6 +486,17 @@ fn chamfer_section_prisms(prisms: Vec<Solid>, c: f64) -> Result<Vec<Solid>, Kern
     Ok(solids)
 }
 
+fn native_section_faces(data: &SectionData) -> Result<Vec<Face>, KernelError> {
+    if let Some(native) = data.native.as_ref() {
+        let faces = native
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        return Ok(faces.iter().map(Face::shallow).collect());
+    }
+    let prisms = section_prisms(data, SECTION_PRISM_HEIGHT)?;
+    slice_faces(&prisms, SECTION_PRISM_HEIGHT / 2.0)
+}
+
 fn slice_faces(solids: &[Solid], z: f64) -> Result<Vec<Face>, KernelError> {
     let mut faces = Vec::new();
     for solid in solids {
@@ -1544,19 +1555,47 @@ impl Kernel for OcctKernel {
         miter: f64,
         seg: i32,
     ) -> Result<SectionShape, KernelError> {
-        reject_native_section(&[shape], "offset")?;
+        let _guard = lock_occt();
         let data = section_data(shape)?;
-        let join = match join {
-            JoinKind::Round => ManifoldJoin::Round,
-            JoinKind::Miter => ManifoldJoin::Miter,
-            JoinKind::Bevel => ManifoldJoin::Bevel,
-            JoinKind::Square => ManifoldJoin::Square,
-        };
-        Ok(make_section(SectionData {
-            cross: data.cross.offset(d, join, miter, seg),
-            exact: None,
-            native: None,
-        }))
+        if d == 0.0 {
+            let faces = native_section_faces(&data)?;
+            return Ok(make_section(native_section_data(faces)));
+        }
+        match join {
+            JoinKind::Round | JoinKind::Miter => {
+                let join_code = match join {
+                    JoinKind::Round => 0,
+                    JoinKind::Miter => 2,
+                    _ => unreachable!(),
+                };
+                let faces = native_section_faces(&data)?;
+                let mut result = Vec::with_capacity(faces.len());
+                for face in &faces {
+                    result.push(face.offset(d, join_code).map_err(cadrum_error)?);
+                }
+                Ok(make_section(native_section_data(result)))
+            }
+            JoinKind::Bevel | JoinKind::Square => {
+                if data.native.is_some() {
+                    return Err(KernelError::new(
+                        "KERNEL_UNSUPPORTED",
+                        "OCCT 原生截面暂不支持 bevel/square offset。",
+                    )
+                    .with_hint("使用 join \"round\" 或 \"miter\"，或先切换到 Manifold 内核。"));
+                }
+                let join = match join {
+                    JoinKind::Round => ManifoldJoin::Round,
+                    JoinKind::Miter => ManifoldJoin::Miter,
+                    JoinKind::Bevel => ManifoldJoin::Bevel,
+                    JoinKind::Square => ManifoldJoin::Square,
+                };
+                Ok(make_section(SectionData {
+                    cross: data.cross.offset(d, join, miter, seg),
+                    exact: None,
+                    native: None,
+                }))
+            }
+        }
     }
 
     fn status(&self, solid: &SolidShape) -> Result<(), KernelError> {

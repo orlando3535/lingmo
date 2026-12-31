@@ -322,11 +322,11 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.9.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.10.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）、凸包、按方向/法线/最近点选择边或面的 fillet/chamfer、抽壳、度量/网格、STEP 读写、原生 `slice` 截面。`project` 仍未实现，会返回 `KERNEL_UNSUPPORTED`。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线和最近点，但还不是任意边 ID/名称拾取。
-- **2D 截面**：`slice` 产生 OCCT 原生截面（Face，包含孔），可 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer` 都已走原生 OCCT 路径（截面挤出临时棱柱 → 3D 操作 → 重新切片为原生 Face）。原生截面的 `offset` 和 2D `hull` 仍未实现；普通截面的这些操作仍通过 Manifold cross-section 计算。要彻底切到 OCCT 2D 还需要继续扩展 vendored cadrum 的 face/offset API。
+- **2D 截面**：`slice` 产生 OCCT 原生截面（Face，包含孔），可 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer` 都已走原生 OCCT 路径（截面挤出临时棱柱 → 3D 操作 → 重新切片为原生 Face）。`offset` 的 `round` 和 `miter` join 也已原生实现（OCCT 精确圆弧/交点，`:seg`/`:miter` 不生效）；`bevel`/`square` join 仍走 Manifold（原生截面会拒绝），2D `hull` 仍未原生。要彻底切到 OCCT 2D 还需要继续扩展 vendored cadrum 的 face/offset API。
 - 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要尚缺的 `project` 等操作时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
 - 没有草图约束求解、装配配合、工程图、多色装配、文字实体；没有 Blender 那样的通用建模/雕刻/动画能力。
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
@@ -338,7 +338,7 @@ v0.9.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认
 - 机械精细建模需要任意边/面拾取、孔/螺纹/倒角特征库、装配约束、公差与工程图；这些是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 路线图（按当前优先级）：
-1. **B-rep 功能对齐**：OCCT 的投影、OCCT 原生 2D 偏移与 2D hull、按 ID/名称的任意边/面拾取、孔与螺纹、抽壳开口、loft/sweep 语言操作。
+1. **B-rep 功能对齐**：OCCT 的投影、OCCT 原生 2D bevel/square 偏移与 2D hull、按 ID/名称的任意边/面拾取、孔与螺纹、抽壳开口、loft/sweep 语言操作。
 2. **机械特征库**：轴、键槽、轴承位、螺栓孔、齿轮、卡簧、倒角标注等参数化组件（优先在 OCCT 后端实现精确特征）。
 3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
 4. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。

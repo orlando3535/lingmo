@@ -82,6 +82,7 @@
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
@@ -1766,6 +1767,45 @@ std::unique_ptr<TopoDS_Solid> make_sewn_solid(
 
 // Offset the given faces of `shape` by signed `offset` along their normals; a
 // SHELL/compound result is upgraded so Rust always receives a TopAbs_SOLID.
+static void collect_face_offset_wires(
+    const TopoDS_Wire& wire,
+    double offset,
+    GeomAbs_JoinType join,
+    std::vector<TopoDS_Wire>& out)
+{
+    BRepOffsetAPI_MakeOffset maker(wire, join, false);
+    maker.Perform(offset);
+    if (!maker.IsDone()) throw std::runtime_error("BRepOffsetAPI_MakeOffset did not complete");
+    TopoDS_Shape shape = maker.Shape();
+    if (shape.IsNull()) throw std::runtime_error("BRepOffsetAPI_MakeOffset produced no shape");
+    bool found = false;
+    for (TopExp_Explorer ex(shape, TopAbs_WIRE); ex.More(); ex.Next()) {
+        out.push_back(TopoDS::Wire(ex.Current()));
+        found = true;
+    }
+    if (!found) throw std::runtime_error("BRepOffsetAPI_MakeOffset produced no wires");
+}
+
+std::unique_ptr<TopoDS_Face> face_offset(
+    const TopoDS_Face& face,
+    double offset,
+    uint32_t join)
+{
+    GeomAbs_JoinType join_type = GeomAbs_Arc;
+    if (join == 1) join_type = GeomAbs_Tangent;
+    else if (join == 2) join_type = GeomAbs_Intersection;
+    TopoDS_Wire outer = BRepTools::OuterWire(face);
+    if (outer.IsNull()) throw std::runtime_error("face has no outer wire");
+    std::vector<TopoDS_Wire> wires;
+    collect_face_offset_wires(outer, offset, join_type, wires);
+    for (TopExp_Explorer ex(face, TopAbs_WIRE); ex.More(); ex.Next()) {
+        TopoDS_Wire wire = TopoDS::Wire(ex.Current());
+        if (wire.IsSame(outer)) continue;
+        collect_face_offset_wires(wire, -offset, join_type, wires);
+    }
+    return std::make_unique<TopoDS_Face>(face_from_loops(wires));
+}
+
 std::unique_ptr<TopoDS_Solid> make_offset(
     const TopoDS_Solid& shape,
     const std::vector<TopoDS_Face>& faces,
