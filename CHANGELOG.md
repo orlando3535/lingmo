@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — Native OCCT 2D transforms, fillet and chamfer
+
+- Section `translate`/`rotate`/`scale`/`mirror` now use temporary prisms + OCCT transforms + native slice instead of Manifold; they produce native sections.
+- Section `fillet`/`chamfer` now fillet/chamfer the vertical corner edges of the temporary prism and slice back to native faces. Circular seams are excluded by face-adjacency filtering; a circle is left unchanged.
+- All these operations chain with native 2D booleans and `extrude`/`revolve`.
+- Tests: 39 (26 default-engine + 13 OCCT), adding 2D fillet/chamfer, transforms, slice transform and boolean→fillet chaining.
+- Still open: `project`, native 2D offset and hull, per-ID/name selection, holes/threads, standalone loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.8.0 — Native OCCT 2D booleans
 
 - OCCT section `union`/`subtract`/`intersect` now run natively: each section is extruded into a temporary prism, the exact 3D OCCT boolean is performed, and the result is sliced back into native OCCT faces. The resulting section keeps native faces (including holes).

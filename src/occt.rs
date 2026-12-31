@@ -7,7 +7,7 @@
 //! Unsupported B-rep operations return an explicit kernel error instead of a
 //! silently wrong mesh.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cadrum::{Boolean, DVec3, Edge, Face, Solid, Step, Surface, SurfaceKind, Tessellation};
@@ -412,6 +412,80 @@ fn section_prisms(data: &SectionData, height: f64) -> Result<Vec<Solid>, KernelE
     Ok(solids)
 }
 
+fn transformed_section(
+    data: &SectionData,
+    mut transform: impl FnMut(Solid) -> Result<Solid, KernelError>,
+) -> Result<SectionData, KernelError> {
+    let prisms = section_prisms(data, SECTION_PRISM_HEIGHT)?;
+    if prisms.is_empty() {
+        return Ok(native_section_data(Vec::new()));
+    }
+    let mut solids = Vec::with_capacity(prisms.len());
+    for prism in prisms {
+        solids.push(transform(prism)?);
+    }
+    let faces = slice_faces(&solids, SECTION_PRISM_HEIGHT / 2.0)?;
+    Ok(native_section_data(faces))
+}
+
+fn vertical_corner_edge_ids(solid: &Solid) -> HashSet<u64> {
+    let mut edge_faces: HashMap<u64, HashSet<u64>> = HashMap::new();
+    for face in solid.iter_face() {
+        let face_id = face.id();
+        for edge in face.iter_edge() {
+            edge_faces.entry(edge.id()).or_default().insert(face_id);
+        }
+    }
+    solid
+        .iter_edge()
+        .filter(|edge| {
+            let delta = edge.end_point() - edge.start_point();
+            let length = delta.length();
+            length > 1e-12
+                && delta.x.abs() <= 1e-9 * length
+                && delta.y.abs() <= 1e-9 * length
+                && edge_faces
+                    .get(&edge.id())
+                    .is_some_and(|faces| faces.len() >= 2)
+        })
+        .map(|edge| edge.id())
+        .collect()
+}
+
+fn fillet_section_prisms(prisms: Vec<Solid>, r: f64) -> Result<Vec<Solid>, KernelError> {
+    let mut solids = Vec::with_capacity(prisms.len());
+    for solid in prisms {
+        let ids = vertical_corner_edge_ids(&solid);
+        if ids.is_empty() {
+            solids.push(solid);
+            continue;
+        }
+        let edges: Vec<&Edge> = solid
+            .iter_edge()
+            .filter(|edge| ids.contains(&edge.id()))
+            .collect();
+        solids.push(solid.fillet_edges(r, edges).map_err(cadrum_error)?);
+    }
+    Ok(solids)
+}
+
+fn chamfer_section_prisms(prisms: Vec<Solid>, c: f64) -> Result<Vec<Solid>, KernelError> {
+    let mut solids = Vec::with_capacity(prisms.len());
+    for solid in prisms {
+        let ids = vertical_corner_edge_ids(&solid);
+        if ids.is_empty() {
+            solids.push(solid);
+            continue;
+        }
+        let edges: Vec<&Edge> = solid
+            .iter_edge()
+            .filter(|edge| ids.contains(&edge.id()))
+            .collect();
+        solids.push(solid.chamfer_edges(c, edges).map_err(cadrum_error)?);
+    }
+    Ok(solids)
+}
+
 fn slice_faces(solids: &[Solid], z: f64) -> Result<Vec<Face>, KernelError> {
     let mut faces = Vec::new();
     for solid in solids {
@@ -499,83 +573,6 @@ fn union_solids_vec(solids: Vec<Solid>) -> Result<Vec<Solid>, KernelError> {
         )),
         Ok(pieces) => Ok(pieces),
         Err(error) => Err(cadrum_error(error)),
-    }
-}
-
-fn exact_translate(profile: &ExactProfile, dx: f64, dy: f64) -> ExactProfile {
-    match profile {
-        ExactProfile::Circle { center, radius } => ExactProfile::Circle {
-            center: [center[0] + dx, center[1] + dy],
-            radius: *radius,
-        },
-        ExactProfile::Contours(contours) => ExactProfile::Contours(
-            contours
-                .iter()
-                .map(|c| c.iter().map(|[x, y]| [x + dx, y + dy]).collect())
-                .collect(),
-        ),
-    }
-}
-
-fn exact_rotate(profile: &ExactProfile, degrees: f64) -> ExactProfile {
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let rotate = |p: [f64; 2]| -> [f64; 2] { [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos] };
-    match profile {
-        ExactProfile::Circle { center, radius } => ExactProfile::Circle {
-            center: rotate(*center),
-            radius: *radius,
-        },
-        ExactProfile::Contours(contours) => ExactProfile::Contours(
-            contours
-                .iter()
-                .map(|c| c.iter().map(|p| rotate(*p)).collect())
-                .collect(),
-        ),
-    }
-}
-
-fn exact_scale(profile: &ExactProfile, sx: f64, sy: f64) -> Option<ExactProfile> {
-    match profile {
-        ExactProfile::Circle { center, radius } => {
-            if (sx - sy).abs() > 1e-12 {
-                None
-            } else {
-                Some(ExactProfile::Circle {
-                    center: [center[0] * sx, center[1] * sy],
-                    radius: radius * sx,
-                })
-            }
-        }
-        ExactProfile::Contours(contours) => Some(ExactProfile::Contours(
-            contours
-                .iter()
-                .map(|c| c.iter().map(|[x, y]| [x * sx, y * sy]).collect())
-                .collect(),
-        )),
-    }
-}
-
-fn exact_mirror(profile: &ExactProfile, normal: [f64; 2]) -> ExactProfile {
-    let len2 = normal[0] * normal[0] + normal[1] * normal[1];
-    let mirror = |p: [f64; 2]| -> [f64; 2] {
-        if len2 <= 1e-18 {
-            return p;
-        }
-        let dot = p[0] * normal[0] + p[1] * normal[1];
-        let k = 2.0 * dot / len2;
-        [p[0] - k * normal[0], p[1] - k * normal[1]]
-    };
-    match profile {
-        ExactProfile::Circle { center, radius } => ExactProfile::Circle {
-            center: mirror(*center),
-            radius: *radius,
-        },
-        ExactProfile::Contours(contours) => ExactProfile::Contours(
-            contours
-                .iter()
-                .map(|c| c.iter().map(|p| mirror(*p)).collect())
-                .collect(),
-        ),
     }
 }
 
@@ -1307,85 +1304,66 @@ impl Kernel for OcctKernel {
     }
 
     fn translate_section(&self, shape: &SectionShape, v: [f64; 2]) -> SectionShape {
-        if let Err(error) = reject_native_section(&[shape], "translate") {
-            return error_section(error);
-        }
-        match section_data(shape) {
-            Ok(data) => {
-                let cross = data.cross.translate(v[0], v[1]);
-                let exact = data
-                    .exact
-                    .as_ref()
-                    .map(|profile| exact_translate(profile, v[0], v[1]));
-                make_section(SectionData {
-                    cross,
-                    exact,
-                    native: None,
-                })
-            }
+        let _guard = lock_occt();
+        let data = match section_data(shape) {
+            Ok(data) => data,
+            Err(error) => return error_section(error),
+        };
+        match transformed_section(&data, |solid| {
+            Ok(solid.translate(DVec3::new(v[0], v[1], 0.0)))
+        }) {
+            Ok(data) => make_section(data),
             Err(error) => error_section(error),
         }
     }
 
     fn rotate_section(&self, shape: &SectionShape, angle: f64) -> SectionShape {
-        if let Err(error) = reject_native_section(&[shape], "rotate") {
-            return error_section(error);
-        }
-        match section_data(shape) {
-            Ok(data) => {
-                let cross = data.cross.rotate(angle);
-                let exact = data
-                    .exact
-                    .as_ref()
-                    .map(|profile| exact_rotate(profile, angle));
-                make_section(SectionData {
-                    cross,
-                    exact,
-                    native: None,
-                })
-            }
+        let _guard = lock_occt();
+        let data = match section_data(shape) {
+            Ok(data) => data,
+            Err(error) => return error_section(error),
+        };
+        match transformed_section(&data, |solid| {
+            Ok(solid.rotate(DVec3::ZERO, DVec3::Z, angle.to_radians()))
+        }) {
+            Ok(data) => make_section(data),
             Err(error) => error_section(error),
         }
     }
 
     fn scale_section(&self, shape: &SectionShape, v: [f64; 2]) -> SectionShape {
-        if let Err(error) = reject_native_section(&[shape], "scale") {
-            return error_section(error);
-        }
-        match section_data(shape) {
-            Ok(data) => {
-                let cross = data.cross.scale(v[0], v[1]);
-                let exact = data
-                    .exact
-                    .as_ref()
-                    .and_then(|profile| exact_scale(profile, v[0], v[1]));
-                make_section(SectionData {
-                    cross,
-                    exact,
-                    native: None,
-                })
-            }
+        let _guard = lock_occt();
+        let data = match section_data(shape) {
+            Ok(data) => data,
+            Err(error) => return error_section(error),
+        };
+        let factors = DVec3::new(v[0], v[1], 1.0);
+        match transformed_section(&data, |solid| {
+            solid
+                .scale_nonuniform(DVec3::ZERO, factors)
+                .map_err(cadrum_error)
+        }) {
+            Ok(data) => make_section(data),
             Err(error) => error_section(error),
         }
     }
 
     fn mirror_section(&self, shape: &SectionShape, normal: [f64; 2]) -> SectionShape {
-        if let Err(error) = reject_native_section(&[shape], "mirror") {
-            return error_section(error);
+        let _guard = lock_occt();
+        if normal[0] * normal[0] + normal[1] * normal[1] <= 1e-24 {
+            return error_section(
+                KernelError::new("VALUE_RANGE", "mirror 的法线不能是零向量。")
+                    .with_hint("传入一个非零的二维方向向量。"),
+            );
         }
-        match section_data(shape) {
-            Ok(data) => {
-                let cross = data.cross.mirror(normal[0], normal[1]);
-                let exact = data
-                    .exact
-                    .as_ref()
-                    .map(|profile| exact_mirror(profile, normal));
-                make_section(SectionData {
-                    cross,
-                    exact,
-                    native: None,
-                })
-            }
+        let data = match section_data(shape) {
+            Ok(data) => data,
+            Err(error) => return error_section(error),
+        };
+        match transformed_section(&data, |solid| {
+            Ok(solid.mirror(DVec3::ZERO, DVec3::new(normal[0], normal[1], 0.0)))
+        }) {
+            Ok(data) => make_section(data),
             Err(error) => error_section(error),
         }
     }
@@ -1466,21 +1444,14 @@ impl Kernel for OcctKernel {
         &self,
         shape: &SectionShape,
         r: f64,
-        seg: i32,
+        _seg: i32,
     ) -> Result<SectionShape, KernelError> {
-        reject_native_section(&[shape], "fillet")?;
+        let _guard = lock_occt();
         let data = section_data(shape)?;
-        let result = data.cross.offset(-r, ManifoldJoin::Round, 2.0, seg).offset(
-            r,
-            ManifoldJoin::Round,
-            2.0,
-            seg,
-        );
-        Ok(make_section(SectionData {
-            cross: result,
-            exact: None,
-            native: None,
-        }))
+        let prisms = section_prisms(&data, SECTION_PRISM_HEIGHT)?;
+        let solids = fillet_section_prisms(prisms, r)?;
+        let faces = slice_faces(&solids, SECTION_PRISM_HEIGHT / 2.0)?;
+        Ok(make_section(native_section_data(faces)))
     }
 
     fn chamfer_solid(
@@ -1539,21 +1510,14 @@ impl Kernel for OcctKernel {
         &self,
         shape: &SectionShape,
         c: f64,
-        seg: i32,
+        _seg: i32,
     ) -> Result<SectionShape, KernelError> {
-        reject_native_section(&[shape], "chamfer")?;
+        let _guard = lock_occt();
         let data = section_data(shape)?;
-        let result = data.cross.offset(-c, ManifoldJoin::Bevel, 2.0, seg).offset(
-            c,
-            ManifoldJoin::Bevel,
-            2.0,
-            seg,
-        );
-        Ok(make_section(SectionData {
-            cross: result,
-            exact: None,
-            native: None,
-        }))
+        let prisms = section_prisms(&data, SECTION_PRISM_HEIGHT)?;
+        let solids = chamfer_section_prisms(prisms, c)?;
+        let faces = slice_faces(&solids, SECTION_PRISM_HEIGHT / 2.0)?;
+        Ok(make_section(native_section_data(faces)))
     }
 
     fn shell_solid(

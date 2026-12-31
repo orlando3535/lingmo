@@ -221,6 +221,48 @@ fn occt_native_section_booleans() {
 }
 
 #[test]
+fn occt_native_section_features() {
+    let filleted = build("(part \"f\" (extrude (fillet (square [20 20]) :r 2) :h 1))");
+    assert!(
+        (volume(&filleted) - 396.566371).abs() < 1e-2,
+        "filleted section volume {}",
+        volume(&filleted)
+    );
+
+    let chamfered = build("(part \"f\" (extrude (chamfer (square [20 20]) :c 1) :h 1))");
+    assert!(
+        (volume(&chamfered) - 398.0).abs() < 1e-2,
+        "chamfered section volume {}",
+        volume(&chamfered)
+    );
+
+    let circle = build("(part \"c\" (extrude (fillet (circle 5) :r 2) :h 1))");
+    assert!((volume(&circle) - 78.539816).abs() < 1e-2);
+
+    let moved = build("(part \"m\" (extrude (move [5 0] (square [10 10])) :h 1))");
+    assert!((volume(&moved) - 100.0).abs() < 1e-6);
+    let scaled = build("(part \"s\" (extrude (scale [2 1] (square [10 10])) :h 1))");
+    assert!((volume(&scaled) - 200.0).abs() < 1e-6);
+    let rotated = build("(part \"r\" (extrude (rotate 90 (square [10 20])) :h 1))");
+    assert!((volume(&rotated) - 200.0).abs() < 1e-6);
+    let mirrored = build("(part \"m\" (extrude (mirror [1 0] (move [5 0] (square [5 10]))) :h 1))");
+    assert!((volume(&mirrored) - 50.0).abs() < 1e-6);
+
+    let transformed_slice =
+        build("(part \"t\" (extrude (move [1 0] (slice (box [10 10 10]) :z 5)) :h 1))");
+    assert!((volume(&transformed_slice) - 100.0).abs() < 1e-3);
+
+    let boolean_then_fillet = build(
+        "(part \"bf\" (extrude (fillet (subtract (square [20 20]) (move [10 10] (circle 3))) :r 1) :h 1))",
+    );
+    assert!(
+        (volume(&boolean_then_fillet) - 370.867260).abs() < 1e-2,
+        "boolean then fillet volume {}",
+        volume(&boolean_then_fillet)
+    );
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let projected = failure("(part \"p\" (extrude (project (box [10 10 10])) :h 1))");
     assert_eq!(error_code(&projected), "KERNEL_UNSUPPORTED");
