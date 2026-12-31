@@ -3,7 +3,7 @@
 LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 Ling 语言：
 
 - **CLI**：人/脚本使用（`lingmo run/render/export/serve/mcp`）
-- **HTTP**：Web 查看器和任意 HTTP 客户端使用
+- **HTTP**：无头 API，供程序化 HTTP 客户端使用（不提供 Web UI）
 - **MCP**：AI 客户端通过 stdio 使用（推荐给 AI）
 
 所有模型构建共享同一组语义与结果结构，详见 `docs/LANGUAGE.md`。
@@ -103,10 +103,8 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ### `GET /api/model/<id>/export?format=stl|obj`
 返回二进制 STL 或文本 OBJ；`Content-Disposition` 为附件。
 
-### 静态文件
-- `/` → 查看器
-- `/app.js`、`/style.css`
-- `/vendor/three.module.js`、`/vendor/three.core.js`
+### 无 Web UI
+引擎不提供静态页面。`GET /` 返回 404，并说明请使用 `/api/*`、CLI 或 MCP。
 
 模型缓存为最近 32 个，过期后返回 404（重新运行即可）。
 

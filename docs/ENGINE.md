@@ -59,8 +59,9 @@ enum NodeKind {
 
 当前静态检查范围：
 - ✅ 名字/操作/组件参数/重复关键字/路径/组件递归/参数名覆盖
-- ⏳ 类型检查、长度/角度单位检查、向量维度检查仍以运行期结构化错误为主（`TYPE_ERROR`/`VALUE_RANGE`）
-- ⏳ 代数数据类型、泛型、用户自定义函数值、闭包作为值：未实现；目前只有参数化组件（编译期内联）
+- ✅ **几何种类推断与检查**：Number/Bool/Str/Vector/Solid/Section/Null/Any；`extrude`/`revolve` 要求截面，`shell`/`slice`/`project` 要求实体，`offset` 要求截面，布尔运算不允许混用实体与截面，`part`/最终结果在编译期拒绝确定的非实体
+- ⏳ **长度/角度维度系统**：数值目前仍是 Number；“Length/Angle 的代数与单位检查”是下一步
+- ⏳ 向量维度检查、代数数据类型、泛型、用户自定义函数值、闭包作为值：未实现；目前只有参数化组件（编译期内联）
 
 ## 3. 求值器
 
@@ -103,13 +104,13 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：22+ 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：23 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
 ## 6. 仍是路线图的部分（不要误称已完成）
 
-- **静态类型/单位系统**：Length/Angle/Vec3/Solid/Section 的形式化推导；
+- **完整静态类型/单位系统**：目前已做几何种类检查；Length/Angle 的维度代数、向量维度与泛型仍未完成；
 - **字节码/SSA 后端与优化**：常量折叠、公共子表达式消除、并行调度；
 - **几何内核 ABI**：当前 builtins 仍直接调用 `manifold3d`；B-rep/STEP 后端需要把几何操作抽象成 Kernel trait；
 - **递归组件/一等函数**：目前只有参数化组件内联；

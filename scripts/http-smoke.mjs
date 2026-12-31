@@ -118,13 +118,10 @@ console.log('error:', badRun.errors[0].code);
 const missing = await fetch(`${base}/api/model/nope/render`);
 assert(missing.status === 404, 'missing model 404');
 
-const html = await fetch(base + '/');
-const htmlText = await html.text();
-assert(html.ok && htmlText.includes('LingMo'), 'viewer html');
-const app = await fetch(base + '/app.js');
-assert(app.ok, 'viewer js');
-const three = await fetch(base + '/vendor/three.module.js');
-assert(three.ok, 'three.js vendor');
-console.log('viewer: html, app.js, three.js ok');
+const root = await fetch(base + '/');
+const rootText = await root.text();
+assert(root.status === 404 && rootText.includes('无头'), 'engine should expose no Web UI');
+
+console.log('headless: no Web UI at /');
 
 console.log('HTTP smoke: OK');

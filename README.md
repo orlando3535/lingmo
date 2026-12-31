@@ -7,7 +7,7 @@ LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模
 - **Ling**：面向 LLM 设计的建模语言（S 表达式、参数化、可复用组件、自检、单位安全）
 - **引擎**：Rust + Manifold 几何内核（WASM 内核的 Rust 绑定），做布尔、变换、阵列、倒圆/倒角、抽壳
 - **反馈**：每次构建都返回体积/表面积/包围盒/质心/连通体/亏格/三角面数 + 渲染图 + 结构化错误
-- **接口**：MCP（AI 直接调用）、HTTP + Web 查看器、CLI
+- **接口**：MCP（AI 直接调用）、CLI、可选无头 HTTP API——**引擎本身没有界面**
 - **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ
 
 ![LingMo 示例：手机支架](docs/assets/phone-stand.png)
@@ -31,7 +31,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 ## 特性
 
 - **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
-- **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载。
+- **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载；几何种类（Solid/Section/Number/Vector/…）在编译期推断并检查。
 - **增量引擎**：未受参数变化影响的几何节点复用缓存（结果 `timing.cacheHits` 可见），HTTP/MCP 共享同一个缓存；`Value`/`Engine` 是 `Send + Sync`。
 - **Ling 语言**
   - `param` / `define` / `component` / `use` / `if` / `assert` / `color`
@@ -48,26 +48,26 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
   - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`、`/examples`、`/manual`、`/capabilities`
   - CLI：`run`、`check`、`ir`、`render`、`turntable`、`export`、`serve`、`mcp`、`manual`、`capabilities`、`examples`
-- **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样），输出 PNG；Web 查看器用 Three.js。
+- **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样），输出 PNG；不需要浏览器或 GPU。
 - **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、透明背景 `--transparent`，以及 `sheet` 四视图。
 - **照片 / 视频重建技能**：`product-360-reconstruct` 把「看图/看视频 → 精准建模 → 预测整圈 360°」固化成可复用的 agent 技能；带抽帧、网格、参考对比、转台 GIF 工具脚本。
-- **Web 工作台**：左侧编辑 Ling、实时参数控件、指标/错误面板；右侧 Three.js 交互视图；AI 接入弹窗。
+- **无头引擎**：核心是库 + CLI + MCP；`lingmo serve` 仅提供**无 Web UI** 的程序化 HTTP API。界面不是引擎的一部分。
 - **导出**：二进制 STL、OBJ（含法线）；后续路线图包含 STEP/B-rep。
 - **可复现**：结果 `id` 由源码、参数、依赖和颜色决定；`geometryHash` 标识网格。
 - **安全加载**：`use` 只能读取允许目录；MCP 导出只写入 `out/`。
 
 ---
 
-## Web 工作台
+## 引擎是 headless 的
 
-`lingmo serve` 会启动一个本地工作台：左侧是 Ling 编辑器和参数控件，右侧是 Three.js 实时视图，下方是指标/错误/导出。它和 MCP 使用同一个 Rust 引擎。
+LingMo 不附带 Web UI。引擎由四部分组成：
 
-![LingMo Web 工作台](docs/assets/viewer.png)
+1. **Rust 库**：`Engine::build()`、编译器、IR、求值器、几何/渲染/导出；
+2. **CLI**：`lingmo run/check/ir/render/turntable/export/...`；
+3. **MCP**：`lingmo mcp`，给 AI agent 直接调用；
+4. **可选无头 HTTP API**：`lingmo serve`，只暴露 `/api/*`，`/` 返回“无 Web UI”。
 
-- 参数控件只发送 `params`，不重发源码——对应 AI 的 `ling_set` 循环
-- 错误卡片显示 `code`、`hint`、行列号和带 `>` 的代码片段
-- “AI 接入”弹窗提供 MCP 配置、可直接复制给 AI 的提示词和语言手册
-- 支持 PNG / 四视图 / STL / OBJ 直接下载
+之前的 Web 工作台只是开发期的 demo 客户端，已从引擎仓库移除，避免把“客户端”误当成“引擎”。模型结果用 PNG / STL / OBJ 直接交付，交互由调用方自己决定。
 
 ---
 
@@ -146,9 +146,9 @@ cargo build --release
 ### 启动
 
 ```powershell
-# 1) 本地 Web 工作台 + HTTP API
+# 1) 无头 HTTP API（没有 Web UI，只有 /api/*）
 .\target\release\lingmo.exe serve
-# 打开 http://127.0.0.1:4317/
+# API: http://127.0.0.1:4317/api/health
 
 # 2) 直接跑一个模型
 .\target\release\lingmo.exe run examples\phone-stand.ling
@@ -293,10 +293,10 @@ Ling 源码 / params
 - `src/model.rs`：`Engine`、构建管线、指标、哈希、错误格式化
 - `src/render.rs`：软件渲染 + PNG
 - `src/export.rs`：STL / OBJ
-- `src/server.rs`：tiny_http 服务端
+- `src/server.rs`：无头 HTTP API 服务端（tiny_http，无 Web UI）
 - `src/mcp.rs`：MCP stdio 服务器与会话状态
 - `src/store.rs`：HTTP 模型 LRU 缓存
-- `web/`：单页查看器（Three.js）；`lib/std.ling`：标准组件库
+- `lib/std.ling`：标准组件库
 - `docs/`：语言规范、AI 手册、协议、架构
 
 详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/ENGINE.md](docs/ENGINE.md)；语言规范见 [docs/LANGUAGE.md](docs/LANGUAGE.md)；变更见 [CHANGELOG.md](CHANGELOG.md)。
@@ -313,12 +313,12 @@ v0.2 是**面向概念设计/结构验证的网格建模引擎**，不是替代 
 - 圆形/球面用分段近似（`:seg` 控制平滑度）。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
-- Ling 2 当前是动态类型：编译期做符号/组件/路径解析；长度/角度单位与几何种类的静态类型系统仍在路线图上。
+- Ling 2 当前只做到了**几何种类**的编译期推断与检查；Length/Angle 的维度代数、向量维度、泛型与完整静态类型系统仍在路线图上。
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
 - 几何内核 ABI 尚未抽象：builtins 目前直接调用 `manifold3d`；B-rep/STEP 后端需要先做 Kernel trait。
 
 路线图（按当前优先级）：
-1. **静态类型与单位系统**：Length/Angle/Vec3/Solid/Section 的编译期推导与检查。
+1. **完整静态类型与单位系统**：在已完成的几何种类检查之上，补齐 Length/Angle 维度代数、向量维度、泛型。
 2. **几何内核 ABI**：把 builtins 从 `manifold3d` 直接调用提升为 Kernel trait；第二后端 B-rep/STEP（OCCT 或纯 Rust B-rep）。
 3. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。
 4. 装配体、实例、多色材质。
@@ -346,5 +346,4 @@ MIT。详见 [LICENSE](LICENSE)。
 第三方组件：
 - [Manifold](https://github.com/elalish/manifold) 几何内核 — Apache-2.0
 - [`manifold3d`](https://crates.io/crates/manifold3d) Rust 绑定 — Apache-2.0
-- [Three.js](https://threejs.org/) Web 查看器 — MIT（`web/vendor/three.LICENSE`）
 - Rust crates：`serde_json`、`sha2`、`png`、`clap`、`tiny_http`、`base64`

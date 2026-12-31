@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use crate::builtins;
 use crate::error::{suggest, LingError, Loc};
-use crate::ir::{node_hash, ComponentCallBinding, Node, NodeId, NodeKind, ParamBinding, Program};
+use crate::ir::{
+    node_hash, ComponentCallBinding, Node, NodeId, NodeKind, ParamBinding, Program, Type,
+};
 use crate::loader::Loader;
 use crate::parser::{head_symbol, Node as AstNode, NodeKind as AstKind};
 use crate::value::Value;
@@ -122,6 +124,7 @@ pub struct Compiler<'a> {
     loader: &'a mut Loader,
     nodes: Vec<Node>,
     hashes: Vec<String>,
+    types: Vec<Type>,
     state: CompileState,
     overrides: HashMap<String, Value>,
     file_stack: Vec<PathBuf>,
@@ -139,6 +142,7 @@ impl<'a> Compiler<'a> {
             loader,
             nodes: Vec::new(),
             hashes: Vec::new(),
+            types: Vec::new(),
             state: CompileState::new(),
             overrides,
             file_stack: Vec::new(),
@@ -152,6 +156,21 @@ impl<'a> Compiler<'a> {
         let root = block
             .value
             .map(|value| compiler.wrap_asserts(value, &block.asserts));
+        if let Some(root) = root {
+            let ty = compiler.type_of(root);
+            if !matches!(ty, Type::Solid | Type::Any) {
+                let loc = compiler.nodes[root.index()].loc.clone();
+                return Err(LingError::new(
+                    "NOT_A_SOLID",
+                    format!(
+                        "最终结果必须是三维实体，但编译期推断为{}。",
+                        ty.describe()
+                    ),
+                )
+                .with_hint("二维截面请先用 extrude 或 revolve 变成实体；最后一行应是 box、union、subtract 等返回实体的表达式。")
+                .with_loc(loc));
+            }
+        }
         let dependencies = compiler.loader.used_files();
         Ok(Program {
             nodes: compiler.nodes,
@@ -170,15 +189,165 @@ impl<'a> Compiler<'a> {
     }
 
     fn add_node(&mut self, kind: NodeKind, loc: &Loc) -> NodeId {
+        let ty = self.infer_type(&kind);
         let hash = node_hash(&kind, &self.hashes);
         let id = NodeId(self.nodes.len() as u32);
         self.nodes.push(Node {
             kind,
             loc: loc.clone(),
             hash: hash.clone(),
+            ty,
         });
         self.hashes.push(hash);
+        self.types.push(ty);
         id
+    }
+
+    fn type_of(&self, id: NodeId) -> Type {
+        self.types.get(id.index()).copied().unwrap_or(Type::Any)
+    }
+
+    fn require_geometry(
+        &self,
+        id: NodeId,
+        expected: Option<Type>,
+        op: &str,
+        _loc: &Loc,
+    ) -> Result<(), LingError> {
+        let ty = self.type_of(id);
+        if ty == Type::Any {
+            return Ok(());
+        }
+        let ok = match expected {
+            Some(expected) => ty == expected,
+            None => matches!(ty, Type::Solid | Type::Section),
+        };
+        if ok {
+            return Ok(());
+        }
+        let expected_text = expected.map(Type::describe).unwrap_or("二维截面或三维实体");
+        Err(LingError::new(
+            "TYPE_ERROR",
+            format!(
+                "{op} 的几何参数类型不对：需要{expected_text}，但编译期推断为{}。",
+                ty.describe()
+            ),
+        )
+        .with_hint("请检查参数；二维截面需要先 extrude/revolve 才能当实体使用。")
+        .with_loc(self.nodes[id.index()].loc.clone()))
+    }
+
+    fn require_same_geometry(&self, ids: &[NodeId], op: &str, loc: &Loc) -> Result<(), LingError> {
+        let mut seen: Option<Type> = None;
+        for id in ids {
+            let ty = self.type_of(*id);
+            match ty {
+                Type::Any => {}
+                Type::Solid | Type::Section => {
+                    if let Some(previous) = seen {
+                        if previous != ty {
+                            return Err(LingError::new(
+                                "TYPE_ERROR",
+                                format!("{op} 不能混用三维实体和二维截面。"),
+                            )
+                            .with_hint("对二维截面使用二维布尔运算，对三维实体使用三维布尔运算，类型必须一致。")
+                            .with_loc(loc.clone()));
+                        }
+                    } else {
+                        seen = Some(ty);
+                    }
+                }
+                _ => {
+                    return Err(LingError::new(
+                        "TYPE_ERROR",
+                        format!("{op} 不接受{}作为几何参数。", ty.describe()),
+                    )
+                    .with_hint("几何参数必须是 box/cylinder/extrude 等返回的实体或截面。")
+                    .with_loc(self.nodes[id.index()].loc.clone()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_builtin_args(
+        &self,
+        name: &str,
+        args: &CompiledArgs,
+        loc: &Loc,
+    ) -> Result<(), LingError> {
+        match name {
+            "extrude" | "revolve" => {
+                if let Some(id) = args.pos.first() {
+                    self.require_geometry(*id, Some(Type::Section), name, loc)?;
+                }
+            }
+            "shell" | "slice" | "project" => {
+                if let Some(id) = args.pos.first() {
+                    self.require_geometry(*id, Some(Type::Solid), name, loc)?;
+                }
+            }
+            "offset" => {
+                if let Some(id) = args.pos.first() {
+                    self.require_geometry(*id, Some(Type::Section), name, loc)?;
+                }
+            }
+            "fillet" | "chamfer" | "pattern" | "ring" => {
+                if let Some(id) = args.pos.first() {
+                    self.require_geometry(*id, None, name, loc)?;
+                }
+            }
+            "union" | "subtract" | "difference" | "cut" | "intersect" | "intersection" | "hull" => {
+                self.require_same_geometry(&args.pos, name, loc)?;
+            }
+            "move" | "rotate" | "scale" | "mirror" => {
+                if !args.pos.is_empty()
+                    && !args.pos.iter().any(|id| {
+                        matches!(self.type_of(*id), Type::Solid | Type::Section | Type::Any)
+                    })
+                {
+                    return Err(LingError::new(
+                        "TYPE_ERROR",
+                        format!("{name} 缺少三维实体或二维截面参数。"),
+                    )
+                    .with_hint("例如 (move [10 0 0] (box [20 20 20]))。")
+                    .with_loc(loc.clone()));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn infer_type(&self, kind: &NodeKind) -> Type {
+        match kind {
+            NodeKind::Const(value) => match value {
+                Value::Number(_) => Type::Number,
+                Value::Bool(_) => Type::Bool,
+                Value::Str(_) => Type::Str,
+                Value::Vector(_) => Type::Vector,
+                Value::Solid(_) => Type::Solid,
+                Value::Section(_) => Type::Section,
+                Value::Null => Type::Null,
+            },
+            NodeKind::Vector(_) => Type::Vector,
+            NodeKind::Select { then, else_, .. } => {
+                let a = self.type_of(*then);
+                let b = else_.map(|id| self.type_of(id)).unwrap_or(Type::Null);
+                if a == b {
+                    a
+                } else {
+                    Type::Any
+                }
+            }
+            NodeKind::Assert { .. } => Type::Bool,
+            NodeKind::Seq { second, .. } => self.type_of(*second),
+            NodeKind::Op { name, pos, kw } => {
+                let pos_types: Vec<Type> = pos.iter().map(|id| self.type_of(*id)).collect();
+                let kw_types: Vec<Type> = kw.iter().map(|(_, id)| self.type_of(*id)).collect();
+                infer_op_type(name, &pos_types, &kw_types)
+            }
+        }
     }
 
     fn add_const(&mut self, value: Value, loc: &Loc) -> NodeId {
@@ -422,6 +591,7 @@ impl<'a> Compiler<'a> {
         }
         if let Some(def) = builtins::resolve(head) {
             let args = self.split_args(node, scope)?;
+            self.check_builtin_args(def.name, &args, &node.loc)?;
             return Ok(self.add_op(def.name, args, &node.loc));
         }
         let mut candidates = scope_names(scope);
@@ -487,7 +657,21 @@ impl<'a> Compiler<'a> {
                 .with_hint("part 最后需要一个几何表达式（box、union、subtract 等）。")
                 .with_loc(node.loc.clone()));
         };
-        Ok(self.wrap_asserts(value, &block.asserts))
+        let value = self.wrap_asserts(value, &block.asserts);
+        let ty = self.type_of(value);
+        if !matches!(ty, Type::Solid | Type::Any) {
+            let loc = self.nodes[value.index()].loc.clone();
+            return Err(LingError::new(
+                "NOT_A_SOLID",
+                format!(
+                    "part 的结果必须是三维实体，但编译期推断为{}。",
+                    ty.describe()
+                ),
+            )
+            .with_hint("part 最后一条几何表达式必须返回实体；二维截面需要先 extrude/revolve。")
+            .with_loc(loc));
+        }
+        Ok(value)
     }
 
     fn compile_param(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
@@ -817,6 +1001,68 @@ impl<'a> Compiler<'a> {
             None
         };
         Ok(self.add_node(NodeKind::Assert { cond, message }, &node.loc))
+    }
+}
+
+fn first_geometry_type(types: &[Type]) -> Type {
+    types
+        .iter()
+        .copied()
+        .find(|ty| matches!(ty, Type::Solid | Type::Section))
+        .unwrap_or(Type::Any)
+}
+
+fn homogeneous_geometry_type(types: &[Type]) -> Type {
+    let mut found: Option<Type> = None;
+    for ty in types {
+        match ty {
+            Type::Solid | Type::Section => {
+                if let Some(existing) = found {
+                    if existing != *ty {
+                        return Type::Any;
+                    }
+                } else {
+                    found = Some(*ty);
+                }
+            }
+            Type::Any => {}
+            _ => return Type::Any,
+        }
+    }
+    found.unwrap_or(Type::Any)
+}
+
+fn infer_op_type(name: &str, pos: &[Type], _kw: &[Type]) -> Type {
+    match name {
+        "box" | "cube" | "cylinder" | "cone" | "sphere" | "torus" | "extrude" | "revolve" => {
+            Type::Solid
+        }
+        "square" | "circle" | "poly" | "polygon" => Type::Section,
+        "union" | "subtract" | "difference" | "cut" | "intersect" | "intersection" | "hull" => {
+            homogeneous_geometry_type(pos)
+        }
+        "move" | "rotate" | "scale" | "mirror" | "fillet" | "chamfer" => first_geometry_type(pos),
+        "pattern" | "ring" => pos
+            .first()
+            .copied()
+            .filter(|ty| ty.is_geometry())
+            .unwrap_or(Type::Any),
+        "shell" => Type::Solid,
+        "offset" | "slice" | "project" => Type::Section,
+        "cross" => Type::Vector,
+        "dot" => Type::Number,
+        "+" | "-" | "*" | "/" => {
+            if pos.iter().any(|ty| *ty == Type::Vector) {
+                Type::Vector
+            } else {
+                Type::Number
+            }
+        }
+        "==" | "!=" | ">" | ">=" | "<" | "<=" => Type::Bool,
+        "min" | "max" | "abs" | "sqrt" | "floor" | "ceil" | "round" | "sign" | "sin" | "cos"
+        | "tan" | "asin" | "acos" | "atan" | "atan2" | "clamp" | "lerp" | "hypot" | "pow" | "^"
+        | "%" => Type::Number,
+        _ => Type::Any,
     }
 }
 

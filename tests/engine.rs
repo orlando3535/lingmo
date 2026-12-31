@@ -334,6 +334,36 @@ fn compiler_static_errors_and_ir_semantics() {
 }
 
 #[test]
+fn geometry_kind_is_checked_at_compile_time() {
+    let cases = [
+        ("(part \"p\" (circle 5))", "NOT_A_SOLID"),
+        ("(part \"p\" (extrude (box [1 1 1]) :h 5))", "TYPE_ERROR"),
+        (
+            "(part \"p\" (union (box [1 1 1]) (circle 5)))",
+            "TYPE_ERROR",
+        ),
+        ("(part \"p\" (shell (circle 5)))", "TYPE_ERROR"),
+        ("(part \"p\" (offset (box [1 1 1]) :d 1))", "TYPE_ERROR"),
+    ];
+    for (source, expected) in cases {
+        let failure = failure(source);
+        assert_eq!(error_code(&failure), expected, "source: {source}");
+        assert_eq!(
+            failure.json["errors"][0]["phase"].as_str(),
+            Some("compile"),
+            "source: {source}"
+        );
+    }
+
+    // Branches with different kinds stay `Any` and are checked at run time.
+    let dynamic = build("(part \"p\" (if true (box [1 1 1]) (circle 5)))");
+    assert!((volume(&dynamic) - 1.0).abs() < 1e-9);
+    let runtime = failure("(part \"p\" (if false (box [1 1 1]) (circle 5)))");
+    assert_eq!(error_code(&runtime), "NOT_A_SOLID");
+    assert_eq!(runtime.json["errors"][0]["phase"].as_str(), Some("eval"));
+}
+
+#[test]
 fn value_and_engine_are_send_sync() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Value>();

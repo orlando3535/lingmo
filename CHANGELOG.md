@@ -21,6 +21,8 @@
 - CI workflow (format + tests).
 - `.github/workflows/ci.yml`, `rustfmt.toml`, `docs/ENGINE.md`.
 - `lingmo ir`, new timing fields in HTTP/MCP results.
+- Removed the Web viewer/demo UI from the engine: the engine is headless (library + CLI + MCP + optional API-only HTTP).
+- Compile-time geometry kind inference/checking (Solid/Section/Number/Vector/...); definite type errors are now phase `compile`.
 
 ## 0.1.0 — initial Rust engine + photo/video 360 skill
 

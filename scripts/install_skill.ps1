@@ -24,6 +24,9 @@ if (-not (Test-Path -LiteralPath $exe)) {
     throw "Engine binary not found: $exe. Run without -SkipBuild first."
 }
 
+if (Test-Path -LiteralPath $dist) {
+    Remove-Item -LiteralPath $dist -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 Copy-Item -LiteralPath $exe -Destination $dist -Force
 
@@ -35,7 +38,7 @@ foreach ($dll in @('libstdc++-6.dll', 'libgcc_s_seh-1.dll', 'libwinpthread-1.dll
     }
     Copy-Item -LiteralPath $source -Destination $dist -Force
 }
-foreach ($item in @('lib', 'web', 'docs', 'examples')) {
+foreach ($item in @('lib', 'docs', 'examples')) {
     Copy-Item -Recurse -Force (Join-Path $root $item) (Join-Path $dist $item)
 }
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $dist -Force

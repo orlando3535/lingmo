@@ -32,7 +32,7 @@ pub fn find_package_root() -> PathBuf {
     }
     candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
     for candidate in candidates {
-        if candidate.join("lib").is_dir() || candidate.join("web").is_dir() {
+        if candidate.join("lib").is_dir() {
             return candidate;
         }
     }

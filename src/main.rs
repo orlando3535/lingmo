@@ -129,7 +129,7 @@ enum Commands {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
-    /// 启动本地 HTTP + Web 查看器
+    /// 启动无头 HTTP API（无 Web UI；供程序化客户端使用）
     Serve {
         #[arg(long, default_value = "127.0.0.1")]
         host: String,

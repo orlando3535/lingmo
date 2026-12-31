@@ -8,6 +8,37 @@ use sha2::{Digest, Sha256};
 use crate::error::Loc;
 use crate::value::Value;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Type {
+    Number,
+    Bool,
+    Str,
+    Vector,
+    Solid,
+    Section,
+    Null,
+    Any,
+}
+
+impl Type {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Type::Number => "数字",
+            Type::Bool => "布尔值",
+            Type::Str => "字符串",
+            Type::Vector => "向量",
+            Type::Solid => "三维实体",
+            Type::Section => "二维截面",
+            Type::Null => "空值",
+            Type::Any => "任意/未知类型",
+        }
+    }
+
+    pub fn is_geometry(self) -> bool {
+        matches!(self, Type::Solid | Type::Section | Type::Any)
+    }
+}
+
 /// A node in the compiled feature graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId(pub u32);
@@ -52,6 +83,7 @@ pub struct Node {
     pub kind: NodeKind,
     pub loc: Loc,
     pub hash: String,
+    pub ty: Type,
 }
 
 #[derive(Clone)]
@@ -238,6 +270,7 @@ impl Program {
                 json!({
                     "id": id,
                     "hash": node.hash,
+                    "type": node.ty.describe(),
                     "loc": { "file": node.loc.file, "line": node.loc.line, "col": node.loc.col },
                     "summary": format_node(&node.kind),
                     "node": kind

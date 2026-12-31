@@ -44,7 +44,7 @@ PNG（给 AI 看）+ 结构化 JSON（给 AI 读）
 - 输出要确定、可重复；软件光栅化只需标准库 + `png`。
 - 支持特征边、超采样、四视图拼图；实现约 600 行 Rust。
 
-Web 查看器单独用 Three.js 做交互展示，它不参与模型构建。
+引擎是 headless 的：渲染只产出 PNG，不依赖浏览器；任何交互界面都是独立的可选客户端，不属于引擎核心。
 
 ---
 
@@ -151,20 +151,14 @@ enum Value {
 - OBJ：`v`、`vn`（若有）、`f`。
 - 无 3MF/GLB/STEP；路线图里。
 
-### 服务端
-- `server.rs`：`tiny_http`，每个请求一个线程；`Store`（Mutex + LRU 32）。路由见 `docs/PROTOCOL.md`。
+### 服务端（可选）
+- `server.rs`：无头 `tiny_http` API，每个请求一个线程；`Store`（Mutex + LRU 32）。路由见 `docs/PROTOCOL.md`。不提供 Web UI/静态页面。
 - `mcp.rs`：stdio 行分隔 JSON-RPC；有会话状态（源码、参数、上次成功模型）。
   - **提交策略**：`ling_run` 提供 source 时更新源码；构建成功才提交参数并更新上次模型。失败时回滚参数、清空上次模型，但保留源码以便重试。
   - `ling_set` 合并参数；`replace: true` 替换；同样只在成功时提交。
   - 成功结果返回文本 JSON + base64 PNG；失败返回 `isError: true`。
 - `store.rs`：只有模型结果和网格，渲染不缓存。
-
-### Web
-- `web/index.html`、`style.css`、`app.js`：无构建步骤，直接由 Rust 服务端提供。
-- Three.js 以 vendor 形式随仓库携带（`web/vendor/`）。
-- 编辑器、参数控件、指标面板、错误卡片、导出链接；右侧 3D 画布（阴影、网格、边线、Z-up、轨道控制）。
-- 参数改变时只发 `params`，不重发 source，模拟 AI 的 `ling_set` 循环。
-- AI 弹窗提供 MCP 配置、给 AI 的提示词、速查手册和复制按钮。
+- Web UI 已移除；引擎不自带界面。
 
 ---
 
@@ -240,6 +234,6 @@ pub struct LingError {
 
 - **为什么用 S 表达式而不是 JSON**：括号少、没有键名重复、向量写法短；错误定位简单。代价是 LLM 需要熟悉括号结构，但 `snippet` 和 `suggestion` 弥补了这一点。
 - **为什么把 `fillet` 做成形态学**：Manifold 没有拓扑边选择；形态学开运算不需要选择边/面，AI 只需给半径，符合“少给 AI 选边任务”的原则。代价是只对凸边有效、复杂形状慢。
-- **为什么不内置 LLM**：引擎保持离线、可审计。MCP 把任意 AI 客户端接进来；Web 查看器不需要 API key。
-- **为什么 Web 查看器不做服务端渲染**：构建循环的渲染要快、纯软件、确定；交互预览交给浏览器 GPU，各司其职。
+- **为什么不内置 LLM**：引擎保持离线、可审计。MCP 把任意 AI 客户端接进来。
+- **为什么引擎没有 UI**：引擎的消费者是 AI/程序/脚本；渲染只产出 PNG。交互界面是可替换的客户端，不应混进核心构建。
 - **为什么颜色是模型级**：Manifold 的面材质/ID 分组在 MVP 里增加复杂度；先保证几何和语言闭环，多色在路线图。

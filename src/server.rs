@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
@@ -72,52 +71,9 @@ fn parse_query(query: &str) -> HashMap<String, String> {
     map
 }
 
-fn content_type_for(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "html" => "text/html; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" => "application/json; charset=utf-8",
-        "png" => "image/png",
-        "svg" => "image/svg+xml",
-        "md" => "text/markdown; charset=utf-8",
-        "ling" => "text/plain; charset=utf-8",
-        "wasm" => "application/wasm",
-        _ => "application/octet-stream",
-    }
-}
-
 fn read_manual() -> Option<String> {
     let root = find_package_root();
     fs::read_to_string(root.join("docs").join("ai-manual.md")).ok()
-}
-
-fn static_file(request: Request, root: &Path, path: &str) {
-    let rel = path.trim_start_matches('/');
-    let rel = if rel.is_empty() { "index.html" } else { rel };
-    let candidate = root.join("web").join(rel);
-    let Ok(canonical) = fs::canonicalize(&candidate) else {
-        send_error(request, 404, "NOT_FOUND", "页面不存在。");
-        return;
-    };
-    let web_root = fs::canonicalize(root.join("web")).unwrap_or_else(|_| root.join("web"));
-    if !canonical.starts_with(&web_root) || !canonical.is_file() {
-        send_error(request, 404, "NOT_FOUND", "页面不存在。");
-        return;
-    }
-    match fs::read(&canonical) {
-        Ok(data) => {
-            let content_type = content_type_for(&canonical);
-            send(request, 200, content_type, data, vec![]);
-        }
-        Err(_) => send_error(request, 500, "READ_ERROR", "无法读取静态文件。"),
-    }
 }
 
 fn mesh_json(mesh: &Mesh) -> JsonValue {
@@ -130,7 +86,7 @@ fn mesh_json(mesh: &Mesh) -> JsonValue {
     })
 }
 
-fn handle_request(mut request: Request, store: Arc<Store>, root: PathBuf) {
+fn handle_request(mut request: Request, store: Arc<Store>) {
     let method = request.method().as_str().to_ascii_uppercase();
     let raw_url = request.url().to_string();
     let (path, query) = raw_url
@@ -412,12 +368,12 @@ fn handle_request(mut request: Request, store: Arc<Store>, root: PathBuf) {
         return;
     }
 
-    if method == "GET" && (path == "/" || !path.starts_with("/api/")) {
-        static_file(request, &root, path);
-        return;
-    }
-
-    send_error(request, 404, "NOT_FOUND", "接口或页面不存在。");
+    send_error(
+        request,
+        404,
+        "NOT_FOUND",
+        "接口不存在。LingMo 是无头引擎：请使用 /api/*、CLI 或 MCP；不提供 Web UI。",
+    );
 }
 
 fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
@@ -442,19 +398,16 @@ fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
 pub fn serve(host: &str, port: u16) -> Result<(), String> {
     let addr = format!("{host}:{port}");
     let server = Server::http(&addr).map_err(|e| format!("无法监听 {addr}：{e}"))?;
-    let root = find_package_root();
     let store = Arc::new(Store::new(32));
-    println!("LingMo 灵模 v{} — 引擎已启动", crate::VERSION);
+    println!("LingMo 灵模 v{} — 无头 HTTP API 已启动", crate::VERSION);
     println!("  内核: {}", crate::model::kernel_version_string());
-    println!("  Web:  http://{addr}/");
     println!("  API:  http://{addr}/api/health");
-    println!("  目录: {}", root.display());
+    println!("  说明: 无 Web UI；AI 请优先使用 MCP/CLI，程序化客户端使用 /api/*。");
     for request in server.incoming_requests() {
         let store = Arc::clone(&store);
-        let root = root.clone();
         let _ = thread::Builder::new()
             .name("lingmo-http".to_string())
-            .spawn(move || handle_request(request, store, root));
+            .spawn(move || handle_request(request, store));
     }
     Ok(())
 }
