@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use manifold3d::{CrossSection, JoinType, Manifold, OpType};
 use serde_json::{json, Value as JsonValue};
@@ -680,14 +680,14 @@ fn geo_kind(value: &Value) -> Option<&'static str> {
     }
 }
 
-fn as_solid(value: &Value, what: &str) -> Result<Rc<Manifold>, LingError> {
+fn as_solid(value: &Value, what: &str) -> Result<Arc<Manifold>, LingError> {
     match value {
         Value::Solid(m) => Ok(m.clone()),
         _ => Err(type_error(what, value, "三维实体")),
     }
 }
 
-fn as_section(value: &Value, what: &str) -> Result<Rc<CrossSection>, LingError> {
+fn as_section(value: &Value, what: &str) -> Result<Arc<CrossSection>, LingError> {
     match value {
         Value::Section(s) => Ok(s.clone()),
         _ => Err(type_error(what, value, "二维截面")),
@@ -1134,7 +1134,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                 }
             }
             let center = as_bool_kw(&args, &["center"], false, "box 的 center")?;
-            Ok(Value::Solid(Rc::new(Manifold::cube(
+            Ok(Value::Solid(Arc::new(Manifold::cube(
                 size[0], size[1], size[2], center,
             ))))
         }
@@ -1151,7 +1151,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                 }
             }
             let center = as_bool_kw(&args, &["center"], false, "square 的 center")?;
-            Ok(Value::Section(Rc::new(CrossSection::square(
+            Ok(Value::Section(Arc::new(CrossSection::square(
                 size[0], size[1], center,
             ))))
         }
@@ -1237,7 +1237,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             }
             let center = as_bool_kw(&args, &["center"], false, &format!("{op} 的 center"))?;
             let seg = seg_arg(&args, 64, 3, 512)?;
-            Ok(Value::Solid(Rc::new(Manifold::cylinder(
+            Ok(Value::Solid(Arc::new(Manifold::cylinder(
                 h, r1, r2, seg, center,
             ))))
         }
@@ -1266,7 +1266,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             };
             let r = positive(&r_value, "sphere 的 r")?;
             let seg = seg_arg(&args, 64, 3, 512)?;
-            Ok(Value::Solid(Rc::new(Manifold::sphere(r, seg))))
+            Ok(Value::Solid(Arc::new(Manifold::sphere(r, seg))))
         }
         "torus" => {
             unknown_kw(&args, &["r", "r2", "seg"], "torus")?;
@@ -1312,7 +1312,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             }
             let seg = seg_arg(&args, 64, 3, 512)?;
             let profile = CrossSection::circle(r2, seg).translate(r, 0.0);
-            Ok(Value::Solid(Rc::new(Manifold::revolve(
+            Ok(Value::Solid(Arc::new(Manifold::revolve(
                 &profile, seg, 360.0,
             ))))
         }
@@ -1341,7 +1341,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             };
             let r = positive(&r_value, "circle 的 r")?;
             let seg = seg_arg(&args, 64, 3, 512)?;
-            Ok(Value::Section(Rc::new(CrossSection::circle(r, seg))))
+            Ok(Value::Section(Arc::new(CrossSection::circle(r, seg))))
         }
         "poly" => {
             no_kw(&args, "poly")?;
@@ -1390,7 +1390,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                     "也可以把每个 [x y] 作为单独的位置参数。",
                 ));
             }
-            Ok(Value::Section(Rc::new(CrossSection::from_polygons(
+            Ok(Value::Section(Arc::new(CrossSection::from_polygons(
                 &contours,
             ))))
         }
@@ -1476,7 +1476,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             if center {
                 solid = solid.translate(0.0, 0.0, -h / 2.0);
             }
-            Ok(Value::Solid(Rc::new(solid)))
+            Ok(Value::Solid(Arc::new(solid)))
         }
         "revolve" => {
             unknown_kw(&args, &["angle", "a", "seg"], "revolve")?;
@@ -1518,7 +1518,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                 ));
             }
             let seg = seg_arg(&args, 64, 3, 512)?;
-            Ok(Value::Solid(Rc::new(Manifold::revolve(
+            Ok(Value::Solid(Arc::new(Manifold::revolve(
                 &section, seg, angle,
             ))))
         }
@@ -1541,7 +1541,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                     "subtract" => Manifold::batch_difference(&shapes),
                     _ => Manifold::batch_boolean(&shapes, OpType::Intersect),
                 };
-                Ok(Value::Solid(Rc::new(result)))
+                Ok(Value::Solid(Arc::new(result)))
             } else {
                 let sections: Vec<CrossSection> = geos
                     .iter()
@@ -1555,7 +1555,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                     "subtract" => CrossSection::batch_boolean(&sections, OpType::Subtract),
                     _ => CrossSection::batch_boolean(&sections, OpType::Intersect),
                 };
-                Ok(Value::Section(Rc::new(result)))
+                Ok(Value::Section(Arc::new(result)))
             }
         }
         "move" => {
@@ -1563,11 +1563,11 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             match geo {
                 Value::Solid(m) => {
                     let v = num_vector_arg(other, 3, "move 的位移")?;
-                    Ok(Value::Solid(Rc::new(m.translate(v[0], v[1], v[2]))))
+                    Ok(Value::Solid(Arc::new(m.translate(v[0], v[1], v[2]))))
                 }
                 Value::Section(s) => {
                     let v = num_vector_arg(other, 2, "move 的二维位移")?;
-                    Ok(Value::Section(Rc::new(s.translate(v[0], v[1]))))
+                    Ok(Value::Section(Arc::new(s.translate(v[0], v[1]))))
                 }
                 _ => unreachable!(),
             }
@@ -1580,7 +1580,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                         Value::Number(n) => vec![0.0, 0.0, *n],
                         _ => num_vector_arg(other, 3, "rotate 的角度")?,
                     };
-                    Ok(Value::Solid(Rc::new(
+                    Ok(Value::Solid(Arc::new(
                         m.rotate(angles[0], angles[1], angles[2]),
                     )))
                 }
@@ -1598,7 +1598,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                             ))
                         }
                     };
-                    Ok(Value::Section(Rc::new(s.rotate(angle))))
+                    Ok(Value::Section(Arc::new(s.rotate(angle))))
                 }
                 _ => unreachable!(),
             }
@@ -1608,11 +1608,11 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             match geo {
                 Value::Solid(m) => {
                     let v = num_vec_or_number(other, 3, "scale 的比例")?;
-                    Ok(Value::Solid(Rc::new(m.scale(v[0], v[1], v[2]))))
+                    Ok(Value::Solid(Arc::new(m.scale(v[0], v[1], v[2]))))
                 }
                 Value::Section(s) => {
                     let v = num_vec_or_number(other, 2, "scale 的比例")?;
-                    Ok(Value::Section(Rc::new(s.scale(v[0], v[1]))))
+                    Ok(Value::Section(Arc::new(s.scale(v[0], v[1]))))
                 }
                 _ => unreachable!(),
             }
@@ -1622,11 +1622,11 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             match geo {
                 Value::Solid(m) => {
                     let v = num_vector_arg(other, 3, "mirror 的法线")?;
-                    Ok(Value::Solid(Rc::new(m.mirror([v[0], v[1], v[2]]))))
+                    Ok(Value::Solid(Arc::new(m.mirror([v[0], v[1], v[2]]))))
                 }
                 Value::Section(s) => {
                     let v = num_vector_arg(other, 2, "mirror 的法线")?;
-                    Ok(Value::Section(Rc::new(s.mirror(v[0], v[1]))))
+                    Ok(Value::Section(Arc::new(s.mirror(v[0], v[1]))))
                 }
                 _ => unreachable!(),
             }
@@ -1688,7 +1688,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                             shape.translate(s[0] * f, s[1] * f, s[2] * f)
                         })
                         .collect();
-                    Ok(Value::Solid(Rc::new(Manifold::batch_union(&copies))))
+                    Ok(Value::Solid(Arc::new(Manifold::batch_union(&copies))))
                 }
                 Value::Section(shape) => {
                     let s = match step {
@@ -1704,7 +1704,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                             shape.translate(s[0] * f, s[1] * f)
                         })
                         .collect();
-                    Ok(Value::Section(Rc::new(CrossSection::batch_union(&copies))))
+                    Ok(Value::Section(Arc::new(CrossSection::batch_union(&copies))))
                 }
                 _ => unreachable!(),
             }
@@ -1740,23 +1740,23 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             match geo {
                 Value::Solid(shape) => {
                     if count == 1 {
-                        return Ok(Value::Solid(Rc::new(shape.translate(radius, 0.0, 0.0))));
+                        return Ok(Value::Solid(Arc::new(shape.translate(radius, 0.0, 0.0))));
                     }
                     let copies: Vec<Manifold> = degs
                         .iter()
                         .map(|deg| shape.translate(radius, 0.0, 0.0).rotate(0.0, 0.0, *deg))
                         .collect();
-                    Ok(Value::Solid(Rc::new(Manifold::batch_union(&copies))))
+                    Ok(Value::Solid(Arc::new(Manifold::batch_union(&copies))))
                 }
                 Value::Section(shape) => {
                     if count == 1 {
-                        return Ok(Value::Section(Rc::new(shape.translate(radius, 0.0))));
+                        return Ok(Value::Section(Arc::new(shape.translate(radius, 0.0))));
                     }
                     let copies: Vec<CrossSection> = degs
                         .iter()
                         .map(|deg| shape.translate(radius, 0.0).rotate(*deg))
                         .collect();
-                    Ok(Value::Section(Rc::new(CrossSection::batch_union(&copies))))
+                    Ok(Value::Section(Arc::new(CrossSection::batch_union(&copies))))
                 }
                 _ => unreachable!(),
             }
@@ -1771,7 +1771,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                         _ => unreachable!(),
                     })
                     .collect();
-                Ok(Value::Solid(Rc::new(Manifold::batch_hull(&shapes))))
+                Ok(Value::Solid(Arc::new(Manifold::batch_hull(&shapes))))
             } else {
                 let sections: Vec<CrossSection> = geos
                     .iter()
@@ -1780,7 +1780,9 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                         _ => unreachable!(),
                     })
                     .collect();
-                Ok(Value::Section(Rc::new(CrossSection::batch_hull(&sections))))
+                Ok(Value::Section(Arc::new(CrossSection::batch_hull(
+                    &sections,
+                ))))
             }
         }
         "slice" => {
@@ -1811,7 +1813,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                 Some(v) => as_number(&v, "slice 的 z")?,
                 None => 0.0,
             };
-            Ok(Value::Section(Rc::new(solid.slice_to_cross_section(z))))
+            Ok(Value::Section(Arc::new(solid.slice_to_cross_section(z))))
         }
         "project" => {
             no_kw(&args, "project")?;
@@ -1820,7 +1822,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
             }
             let solid = as_solid(&args.pos[0], "project 的 solid")?;
             let polygons = solid.project();
-            Ok(Value::Section(Rc::new(CrossSection::from_polygons(
+            Ok(Value::Section(Arc::new(CrossSection::from_polygons(
                 &polygons,
             ))))
         }
@@ -1864,7 +1866,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                             "减小 :r，或先对更简单的毛坯倒圆后再做布尔运算。",
                         ));
                     }
-                    Ok(Value::Solid(Rc::new(eroded.minkowski_sum(&sphere))))
+                    Ok(Value::Solid(Arc::new(eroded.minkowski_sum(&sphere))))
                 }
                 Value::Section(shape) => {
                     let result = shape.offset(-r, JoinType::Round, 2.0, seg).offset(
@@ -1873,7 +1875,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                         2.0,
                         seg,
                     );
-                    Ok(Value::Section(Rc::new(result)))
+                    Ok(Value::Section(Arc::new(result)))
                 }
                 _ => Err(type_error("fillet 的 geometry", geo, "几何体")),
             }
@@ -1925,7 +1927,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                             "减小 :c。",
                         ));
                     }
-                    Ok(Value::Solid(Rc::new(eroded.minkowski_sum(&octa))))
+                    Ok(Value::Solid(Arc::new(eroded.minkowski_sum(&octa))))
                 }
                 Value::Section(shape) => {
                     let result = shape.offset(-c, JoinType::Bevel, 2.0, seg).offset(
@@ -1934,7 +1936,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                         2.0,
                         seg,
                     );
-                    Ok(Value::Section(Rc::new(result)))
+                    Ok(Value::Section(Arc::new(result)))
                 }
                 _ => Err(type_error("chamfer 的 geometry", geo, "几何体")),
             }
@@ -1972,7 +1974,7 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                     "减小 :t。",
                 ));
             }
-            Ok(Value::Solid(Rc::new(solid.difference(&inner))))
+            Ok(Value::Solid(Arc::new(solid.difference(&inner))))
         }
         "offset" => {
             unknown_kw(&args, &["d", "delta", "join", "seg", "miter"], "offset")?;
@@ -2017,7 +2019,9 @@ pub fn call_builtin(def: &BuiltinDef, args: Args) -> Result<Value, LingError> {
                 }
                 None => 2.0,
             };
-            Ok(Value::Section(Rc::new(section.offset(d, join, miter, seg))))
+            Ok(Value::Section(Arc::new(
+                section.offset(d, join, miter, seg),
+            )))
         }
         "+" => arithmetic_add(&args),
         "-" => arithmetic_sub(&args),

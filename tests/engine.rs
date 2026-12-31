@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use lingmo::model::{build_model, BuildOptions, ModelFailure, ModelSuccess};
+use lingmo::model::{build_model, BuildOptions, Engine, ModelFailure, ModelSuccess};
 use lingmo::parser::parse;
 use lingmo::render::{render_png, render_turntable, render_view, RenderOptions};
 use lingmo::value::Value;
@@ -308,6 +308,71 @@ fn turntable_and_transparent_rendering() {
         },
     );
     assert!(missing.is_err());
+}
+
+#[test]
+fn compiler_static_errors_and_ir_semantics() {
+    let unknown = failure("(part \"p\" (boxx [1 2 3]))");
+    assert_eq!(error_code(&unknown), "UNKNOWN_OPERATION");
+    assert_eq!(
+        unknown.json["errors"][0]["phase"].as_str(),
+        Some("compile"),
+        "symbol resolution happens at compile time"
+    );
+
+    let recursive = failure(
+        "\
+(component loop
+  (param n 3)
+  (if (> n 0) (loop :n (- n 1)) (box [1 1 1])))
+(part \"p\" (loop :n 2))",
+    );
+    assert_eq!(error_code(&recursive), "RECURSION_UNSUPPORTED");
+
+    let non_literal_use = failure("(use (if true \"std\" \"std\"))\n(part \"p\" (box [1 1 1]))");
+    assert_eq!(error_code(&non_literal_use), "TYPE_ERROR");
+}
+
+#[test]
+fn value_and_engine_are_send_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<Value>();
+    assert_send_sync::<Engine>();
+    assert_send_sync::<lingmo::model::ModelSuccess>();
+}
+
+#[test]
+fn incremental_engine_reuses_unaffected_subgraphs() {
+    let engine = Engine::new();
+    let source = "\
+(part \"incremental\"
+  (param w 10)
+  (union
+    (box [w 20 30])
+    (move [100 0 0] (cylinder :h 20 :r 5 :seg 32))))";
+    let first = engine
+        .build(BuildOptions {
+            source: Some(source.to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    let second = engine
+        .build(BuildOptions {
+            source: Some(source.to_string()),
+            params: HashMap::from([("w".to_string(), Value::Number(20.0))]),
+            ..Default::default()
+        })
+        .unwrap();
+    let first_volume = volume(&first);
+    let second_volume = volume(&second);
+    assert!(second_volume > first_volume);
+    let first_hits = first.result["timing"]["cacheHits"].as_u64().unwrap_or(0);
+    let second_hits = second.result["timing"]["cacheHits"].as_u64().unwrap_or(0);
+    assert!(
+        second_hits > first_hits,
+        "a changed parameter should reuse unchanged geometry nodes (first={first_hits}, second={second_hits})"
+    );
+    assert_eq!(second.result["irVersion"], 2);
 }
 
 #[test]

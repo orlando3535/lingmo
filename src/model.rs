@@ -1,15 +1,17 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
-use crate::color::DEFAULT_COLOR;
-use crate::env::{new_env, EnvKind};
+use crate::color::{normalize_color, DEFAULT_COLOR};
+use crate::compiler::Compiler;
 use crate::error::{snippet_for, LingError};
-use crate::evaluator::{Evaluator, RunState};
+use crate::evaluator::{GraphEvaluator, NodeCache};
+use crate::ir::ParamBinding;
 use crate::loader::{find_package_root, hash_text, Loader, MAX_SOURCE_BYTES};
 use crate::parser::parse;
 use crate::value::{ParamRecord, Value};
@@ -68,6 +70,447 @@ impl Default for BuildOptions {
             params: HashMap::new(),
         }
     }
+}
+
+/// A reusable Ling engine instance.
+///
+/// The engine owns a content-addressed node cache. Calling `build` with the
+/// same source and a changed parameter compiles a new feature graph, but nodes
+/// unaffected by the parameter reuse their cached geometry.
+#[derive(Clone)]
+pub struct Engine {
+    cache: Arc<NodeCache>,
+}
+
+impl Engine {
+    pub fn new() -> Self {
+        let namespace = format!("lingmo-2|ir2|{}", kernel_version_string());
+        Self {
+            cache: Arc::new(NodeCache::new(8192, namespace)),
+        }
+    }
+
+    pub fn cache_capacity(&self) -> usize {
+        self.cache.capacity()
+    }
+
+    pub fn build(&self, options: BuildOptions) -> Result<ModelSuccess, ModelFailure> {
+        let package_root = find_package_root();
+        let root_file = match &options.file {
+            Some(file) => {
+                if file.is_absolute() {
+                    file.clone()
+                } else {
+                    std::env::current_dir()
+                        .unwrap_or_else(|_| PathBuf::from("."))
+                        .join(file)
+                }
+            }
+            None => PathBuf::from("<inline>"),
+        };
+        let base_dir = options
+            .base_dir
+            .clone()
+            .or_else(|| {
+                if root_file != Path::new("<inline>") {
+                    root_file.parent().map(|p| p.to_path_buf())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| package_root.clone());
+
+        let source = match (options.source.clone(), root_file == Path::new("<inline>")) {
+            (Some(source), _) => source,
+            (None, true) => {
+                return Err(failure_with_error(
+                    LingError::new("NO_SOURCE", "没有提供 Ling 源代码。")
+                        .with_hint("在 source 字段里提供模型源码，或通过 CLI 传入 .ling 文件。"),
+                    None,
+                    &root_file,
+                    None,
+                ))
+            }
+            (None, false) => match fs::read_to_string(&root_file) {
+                Ok(source) => source,
+                Err(_) => {
+                    return Err(failure_with_error(
+                        LingError::new(
+                            "LOAD_ERROR",
+                            format!("无法读取文件：{}", root_file.display()),
+                        )
+                        .with_hint("检查路径是否存在，或确认文件可读。"),
+                        None,
+                        &root_file,
+                        None,
+                    ))
+                }
+            },
+        };
+
+        if source.len() > MAX_SOURCE_BYTES {
+            return Err(failure_with_error(
+                LingError::new(
+                    "SOURCE_TOO_LARGE",
+                    format!("源码超过 {MAX_SOURCE_BYTES} 字节。"),
+                )
+                .with_hint("建议把可复用组件放进库文件，主模型保持精简。"),
+                Some(&source),
+                &root_file,
+                None,
+            ));
+        }
+
+        let mut loader = Loader::new(package_root, base_dir, root_file.clone());
+        let file_string = root_file.to_string_lossy().to_string();
+        let forms = match parse(&source, &file_string) {
+            Ok(forms) => forms,
+            Err(err) => {
+                return Err(failure_with_error(
+                    err,
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ))
+            }
+        };
+
+        let params = options.params.clone();
+        let compile_start = Instant::now();
+        let program = match Compiler::compile(&forms, &root_file, &mut loader, params.clone()) {
+            Ok(program) => program,
+            Err(err) => {
+                return Err(failure_with_error(
+                    err.with_phase("compile"),
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ))
+            }
+        };
+        let compile_ms = compile_start.elapsed().as_secs_f64() * 1000.0;
+
+        let display_bindings: Vec<ParamBinding> = if !program.params.is_empty() {
+            program.params.clone()
+        } else if let Some(last) = program.component_calls.last() {
+            last.params.clone()
+        } else {
+            Vec::new()
+        };
+        let known_names: Vec<String> = {
+            let mut names: Vec<String> = display_bindings.iter().map(|p| p.name.clone()).collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        let unknown: Vec<String> = params
+            .keys()
+            .filter(|key| !program.applied_overrides.contains(*key))
+            .cloned()
+            .collect();
+        if !unknown.is_empty() {
+            let hint = if known_names.is_empty() {
+                "该模型没有声明可调参数；请在源码中用 (param 名称 默认值) 声明。".to_string()
+            } else {
+                format!("可用参数：{}。", known_names.join("、"))
+            };
+            return Err(failure_with_error(
+                LingError::new(
+                    "UNKNOWN_PARAM",
+                    format!(
+                        "参数 {} 没有被模型使用。",
+                        unknown
+                            .iter()
+                            .map(|n| format!("'{n}'"))
+                            .collect::<Vec<_>>()
+                            .join("、")
+                    ),
+                )
+                .with_hint(hint),
+                Some(&source),
+                &root_file,
+                Some(&loader),
+            ));
+        }
+
+        let Some(root_id) = program.root else {
+            return Err(failure_with_error(
+                LingError::new("NO_MODEL", "程序没有产生任何几何结果。").with_hint(
+                    "在源代码末尾放一个求值为三维实体的表达式，或使用 (part \"名称\" ...)。",
+                ),
+                Some(&source),
+                &root_file,
+                Some(&loader),
+            ));
+        };
+
+        let eval_start = Instant::now();
+        let mut evaluator = GraphEvaluator::new(&program, &self.cache);
+        let color = match program.color {
+            Some(color_id) => match evaluator.eval(color_id) {
+                Ok(Value::Str(raw)) => match normalize_color(&raw) {
+                    Some(color) => color,
+                    None => {
+                        let loc = program.node(color_id).loc.clone();
+                        return Err(failure_with_error(
+                            LingError::new("INVALID_COLOR", format!("无法识别颜色 '{raw}'。"))
+                                .with_hint(format!(
+                                    "请使用 #RGB/#RRGGBB，或以下名称：{}。",
+                                    crate::color::color_names().join("、")
+                                ))
+                                .with_loc(loc),
+                            Some(&source),
+                            &root_file,
+                            Some(&loader),
+                        ));
+                    }
+                },
+                Ok(other) => {
+                    let loc = program.node(color_id).loc.clone();
+                    return Err(failure_with_error(
+                        LingError::new(
+                            "TYPE_ERROR",
+                            format!("color 需要颜色字符串，但得到{}。", other.describe()),
+                        )
+                        .with_hint("例如：(color \"#ff7f50\") 或 (color #ff7f50)。")
+                        .with_loc(loc),
+                        Some(&source),
+                        &root_file,
+                        Some(&loader),
+                    ));
+                }
+                Err(err) => {
+                    return Err(failure_with_error(
+                        err,
+                        Some(&source),
+                        &root_file,
+                        Some(&loader),
+                    ))
+                }
+            },
+            None => DEFAULT_COLOR.to_string(),
+        };
+
+        let root_value = match evaluator.eval(root_id) {
+            Ok(value) => value,
+            Err(err) => {
+                return Err(failure_with_error(
+                    err,
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ))
+            }
+        };
+
+        let mut display_params: Vec<ParamRecord> = Vec::with_capacity(display_bindings.len());
+        for binding in &display_bindings {
+            let value = match evaluator.eval(binding.node) {
+                Ok(value) => value,
+                Err(err) => {
+                    return Err(failure_with_error(
+                        err,
+                        Some(&source),
+                        &root_file,
+                        Some(&loader),
+                    ))
+                }
+            };
+            display_params.push(ParamRecord {
+                name: binding.name.clone(),
+                value,
+                description: binding.description.clone(),
+                scope: binding.scope,
+                component: binding.component.clone(),
+            });
+        }
+        let cache_hits = evaluator.cache_hits;
+        let cache_misses = evaluator.cache_misses;
+        let evaluated_nodes = evaluator.evaluated_nodes;
+        let evaluate_ms = eval_start.elapsed().as_secs_f64() * 1000.0;
+
+        let solid = match root_value {
+            Value::Solid(solid) => solid,
+            other => {
+                return Err(failure_with_error(
+                    LingError::new(
+                        "NOT_A_SOLID",
+                        format!("最终结果必须是三维实体，但得到{}。", other.describe()),
+                    )
+                    .with_hint("二维截面请先用 extrude 或 revolve 变成实体；最后一行应是 box、union、subtract 等返回实体的表达式。"),
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ))
+            }
+        };
+
+        if let Err(err) = solid.status() {
+            return Err(failure_with_error(
+                LingError::new("GEOMETRY_ERROR", format!("几何内核报告错误：{err}"))
+                    .with_hint("请检查最近的构造、布尔运算或尺寸参数。"),
+                Some(&source),
+                &root_file,
+                Some(&loader),
+            ));
+        }
+        if solid.is_empty() {
+            return Err(failure_with_error(
+                LingError::new("EMPTY_MODEL", "最终几何体是空的。").with_hint(
+                    "常见原因：差集把实体全部切掉了、尺寸为负/为零、旋转后没有重叠、半径过大。",
+                ),
+                Some(&source),
+                &root_file,
+                Some(&loader),
+            ));
+        }
+
+        let extract_start = Instant::now();
+        let mesh = extract_mesh(&solid);
+        if mesh.indices.is_empty() {
+            return Err(failure_with_error(
+                LingError::new("EMPTY_MODEL", "最终几何体没有网格数据。")
+                    .with_hint("检查布尔运算和尺寸。"),
+                Some(&source),
+                &root_file,
+                Some(&loader),
+            ));
+        }
+        let bbox = match solid.bounding_box() {
+            Some(bb) => bb,
+            None => {
+                return Err(failure_with_error(
+                    LingError::new("EMPTY_MODEL", "无法读取几何体的包围盒。")
+                        .with_hint("检查几何体是否为空。"),
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ))
+            }
+        };
+        let min = bbox.min();
+        let max = bbox.max();
+        let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+        let center = [
+            (max[0] + min[0]) / 2.0,
+            (max[1] + min[1]) / 2.0,
+            (max[2] + min[2]) / 2.0,
+        ];
+        let volume = solid.volume();
+        let surface_area = solid.surface_area();
+        let centroid = compute_centroid(&mesh.positions, &mesh.indices);
+        let bodies = solid.decompose().len();
+        let extract_ms = extract_start.elapsed().as_secs_f64() * 1000.0;
+
+        let name = program
+            .name
+            .clone()
+            .or_else(|| program.component_calls.last().map(|c| c.name.clone()))
+            .unwrap_or_else(|| "model".to_string());
+        let used = program.dependencies.clone();
+
+        let mut warnings: Vec<JsonValue> = Vec::new();
+        let max_dim = size[0].max(size[1]).max(size[2]);
+        if max_dim.is_finite() && max_dim > 2000.0 {
+            warnings.push(warning_json(
+                "UNIT_CHECK",
+                &format!("最大尺寸 {max_dim} mm 较大，请确认没有把 m/cm 误写成 mm。"),
+            ));
+        }
+        if volume > 0.0 && volume < 1.0 {
+            warnings.push(warning_json(
+                "TINY_MODEL",
+                &format!("体积仅 {volume} mm³，请确认单位与尺寸。"),
+            ));
+        }
+        if bodies > 1 {
+            warnings.push(warning_json(
+                "MULTI_BODY",
+                &format!("模型包含 {bodies} 个互不相连的实体；如果是有意装配可忽略。"),
+            ));
+        }
+
+        let mut used_hashes = used
+            .iter()
+            .map(|(file, hash)| format!("{}:{hash}", file.display()))
+            .collect::<Vec<_>>();
+        used_hashes.sort();
+        let id = sha256_short(&format!(
+            "lingmo-v0.2\0{source}\0{}\0{}\0{}\0{color}",
+            serialize_params(&params),
+            root_file.to_string_lossy(),
+            used_hashes.join("|")
+        ));
+        let geometry_hash = hash_mesh(&mesh).chars().take(16).collect::<String>();
+
+        let metrics = json!({
+            "volume": round_to(volume, 6),
+            "surfaceArea": round_to(surface_area, 6),
+            "boundingBox": {
+                "min": [round_to(min[0], 6), round_to(min[1], 6), round_to(min[2], 6)],
+                "max": [round_to(max[0], 6), round_to(max[1], 6), round_to(max[2], 6)],
+            },
+            "size": {
+                "x": round_to(size[0], 6),
+                "y": round_to(size[1], 6),
+                "z": round_to(size[2], 6),
+            },
+            "center": [round_to(center[0], 6), round_to(center[1], 6), round_to(center[2], 6)],
+            "centroid": centroid.map(|c| json!([round_to(c[0], 6), round_to(c[1], 6), round_to(c[2], 6)])).unwrap_or(JsonValue::Null),
+            "triangles": mesh.triangle_count(),
+            "vertices": mesh.vertex_count(),
+            "bodies": bodies,
+            "genus": round_to(solid.genus() as f64, 6),
+            "units": { "length": "mm", "area": "mm^2", "volume": "mm^3" },
+        });
+        let model = json!({
+            "name": name,
+            "color": color,
+            "params": display_params.iter().map(|p| p.to_json()).collect::<Vec<_>>(),
+            "metrics": metrics,
+            "dependencies": used.iter().map(|(file, hash)| json!({
+                "file": file.to_string_lossy(),
+                "hash": hash.chars().take(16).collect::<String>(),
+            })).collect::<Vec<_>>(),
+            "warnings": warnings,
+        });
+        let result = json!({
+            "ok": true,
+            "id": id,
+            "geometryHash": geometry_hash,
+            "model": model,
+            "source": source,
+            "file": if root_file == Path::new("<inline>") { JsonValue::Null } else { json!(root_file.to_string_lossy()) },
+            "kernel": kernel_version_string(),
+            "timing": {
+                "compileMs": round_to(compile_ms, 2),
+                "evaluateMs": round_to(evaluate_ms, 2),
+                "extractMs": round_to(extract_ms, 2),
+                "cacheHits": cache_hits,
+                "cacheMisses": cache_misses,
+                "evaluatedNodes": evaluated_nodes,
+            },
+            "irVersion": 2,
+        });
+
+        Ok(ModelSuccess { id, result, mesh })
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static GLOBAL_ENGINE: OnceLock<Engine> = OnceLock::new();
+
+pub fn global_engine() -> &'static Engine {
+    GLOBAL_ENGINE.get_or_init(Engine::new)
+}
+
+pub fn build_model(options: BuildOptions) -> Result<ModelSuccess, ModelFailure> {
+    global_engine().build(options)
 }
 
 fn round_to(value: f64, digits: i32) -> f64 {
@@ -239,331 +682,4 @@ fn warning_json(code: &str, message: &str) -> JsonValue {
 pub fn kernel_version_string() -> String {
     let version = manifold3d::manifold_version();
     format!("manifold3d {}.{}.{}", version[0], version[1], version[2])
-}
-
-pub fn build_model(options: BuildOptions) -> Result<ModelSuccess, ModelFailure> {
-    let package_root = find_package_root();
-    let root_file = match &options.file {
-        Some(file) => {
-            let absolute = if file.is_absolute() {
-                file.clone()
-            } else {
-                std::env::current_dir()
-                    .unwrap_or_else(|_| PathBuf::from("."))
-                    .join(file)
-            };
-            absolute
-        }
-        None => PathBuf::from("<inline>"),
-    };
-    let base_dir = options
-        .base_dir
-        .clone()
-        .or_else(|| {
-            if root_file != Path::new("<inline>") {
-                root_file.parent().map(|p| p.to_path_buf())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_else(|| package_root.clone());
-
-    let source = match (options.source.clone(), root_file == Path::new("<inline>")) {
-        (Some(source), _) => source,
-        (None, true) => {
-            return Err(failure_with_error(
-                LingError::new("NO_SOURCE", "没有提供 Ling 源代码。")
-                    .with_hint("在 source 字段里提供模型源码，或通过 CLI 传入 .ling 文件。"),
-                None,
-                &root_file,
-                None,
-            ))
-        }
-        (None, false) => match fs::read_to_string(&root_file) {
-            Ok(source) => source,
-            Err(_) => {
-                return Err(failure_with_error(
-                    LingError::new(
-                        "LOAD_ERROR",
-                        format!("无法读取文件：{}", root_file.display()),
-                    )
-                    .with_hint("检查路径是否存在，或确认文件可读。"),
-                    None,
-                    &root_file,
-                    None,
-                ))
-            }
-        },
-    };
-
-    if source.len() > MAX_SOURCE_BYTES {
-        return Err(failure_with_error(
-            LingError::new(
-                "SOURCE_TOO_LARGE",
-                format!("源码超过 {MAX_SOURCE_BYTES} 字节。"),
-            )
-            .with_hint("建议把可复用组件放进库文件，主模型保持精简。"),
-            Some(&source),
-            &root_file,
-            None,
-        ));
-    }
-
-    let mut loader = Loader::new(package_root, base_dir, root_file.clone());
-    let file_string = root_file.to_string_lossy().to_string();
-    let forms = match parse(&source, &file_string) {
-        Ok(forms) => forms,
-        Err(err) => {
-            return Err(failure_with_error(
-                err,
-                Some(&source),
-                &root_file,
-                Some(&loader),
-            ))
-        }
-    };
-
-    let params = options.params.clone();
-    let state = RunState::new(params.clone());
-    let root_env = new_env(None, EnvKind::Root, Some(root_file.clone()));
-    let eval_start = Instant::now();
-    let (eval_result, state) = {
-        let mut evaluator = Evaluator::new(&mut loader, state);
-        let result = evaluator.run(&forms, &root_env, &root_file);
-        (result, evaluator.state)
-    };
-    let outcome = match eval_result {
-        Ok(outcome) => outcome,
-        Err(err) => {
-            return Err(failure_with_error(
-                err,
-                Some(&source),
-                &root_file,
-                Some(&loader),
-            ))
-        }
-    };
-    let evaluate_ms = eval_start.elapsed().as_secs_f64() * 1000.0;
-
-    let Some(value) = outcome.value else {
-        return Err(failure_with_error(
-            LingError::new("NO_MODEL", "程序没有产生任何几何结果。").with_hint(
-                "在源代码末尾放一个求值为三维实体的表达式，或使用 (part \"名称\" ...)。",
-            ),
-            Some(&source),
-            &root_file,
-            Some(&loader),
-        ));
-    };
-    let solid = match value {
-        Value::Solid(solid) => solid,
-        other => {
-            return Err(failure_with_error(
-                LingError::new(
-                    "NOT_A_SOLID",
-                    format!("最终结果必须是三维实体，但得到{}。", other.describe()),
-                )
-                .with_hint("二维截面请先用 extrude 或 revolve 变成实体；最后一行应是 box、union、subtract 等返回实体的表达式。"),
-                Some(&source),
-                &root_file,
-                Some(&loader),
-            ))
-        }
-    };
-
-    let display_params: Vec<ParamRecord> = if !state.params.is_empty() {
-        state.params.clone()
-    } else if let Some(last) = state.component_calls.last() {
-        last.params.clone()
-    } else {
-        Vec::new()
-    };
-    let known_names: Vec<String> = {
-        let mut names: Vec<String> = display_params.iter().map(|p| p.name.clone()).collect();
-        names.sort();
-        names.dedup();
-        names
-    };
-    let unknown: Vec<String> = params
-        .keys()
-        .filter(|key| !state.applied_overrides.contains(*key))
-        .cloned()
-        .collect();
-    if !unknown.is_empty() {
-        let hint = if known_names.is_empty() {
-            "该模型没有声明可调参数；请在源码中用 (param 名称 默认值) 声明。".to_string()
-        } else {
-            format!("可用参数：{}。", known_names.join("、"))
-        };
-        return Err(failure_with_error(
-            LingError::new(
-                "UNKNOWN_PARAM",
-                format!(
-                    "参数 {} 没有被模型使用。",
-                    unknown
-                        .iter()
-                        .map(|n| format!("'{n}'"))
-                        .collect::<Vec<_>>()
-                        .join("、")
-                ),
-            )
-            .with_hint(hint),
-            Some(&source),
-            &root_file,
-            Some(&loader),
-        ));
-    }
-
-    if let Err(err) = solid.status() {
-        return Err(failure_with_error(
-            LingError::new("GEOMETRY_ERROR", format!("几何内核报告错误：{err}"))
-                .with_hint("请检查最近的构造、布尔运算或尺寸参数。"),
-            Some(&source),
-            &root_file,
-            Some(&loader),
-        ));
-    }
-    if solid.is_empty() {
-        return Err(failure_with_error(
-            LingError::new("EMPTY_MODEL", "最终几何体是空的。").with_hint(
-                "常见原因：差集把实体全部切掉了、尺寸为负/为零、旋转后没有重叠、半径过大。",
-            ),
-            Some(&source),
-            &root_file,
-            Some(&loader),
-        ));
-    }
-
-    let extract_start = Instant::now();
-    let mesh = extract_mesh(&solid);
-    if mesh.indices.is_empty() {
-        return Err(failure_with_error(
-            LingError::new("EMPTY_MODEL", "最终几何体没有网格数据。")
-                .with_hint("检查布尔运算和尺寸。"),
-            Some(&source),
-            &root_file,
-            Some(&loader),
-        ));
-    }
-    let bbox = match solid.bounding_box() {
-        Some(bb) => bb,
-        None => {
-            return Err(failure_with_error(
-                LingError::new("EMPTY_MODEL", "无法读取几何体的包围盒。")
-                    .with_hint("检查几何体是否为空。"),
-                Some(&source),
-                &root_file,
-                Some(&loader),
-            ))
-        }
-    };
-    let min = bbox.min();
-    let max = bbox.max();
-    let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
-    let center = [
-        (max[0] + min[0]) / 2.0,
-        (max[1] + min[1]) / 2.0,
-        (max[2] + min[2]) / 2.0,
-    ];
-    let volume = solid.volume();
-    let surface_area = solid.surface_area();
-    let centroid = compute_centroid(&mesh.positions, &mesh.indices);
-    let bodies = solid.decompose().len();
-    let extract_ms = extract_start.elapsed().as_secs_f64() * 1000.0;
-
-    let color = state
-        .color
-        .clone()
-        .unwrap_or_else(|| DEFAULT_COLOR.to_string());
-    let name = state
-        .name
-        .clone()
-        .or_else(|| state.component_calls.last().map(|c| c.name.clone()))
-        .unwrap_or_else(|| "model".to_string());
-    let used = loader.used_files();
-
-    let mut warnings: Vec<JsonValue> = state
-        .warnings
-        .iter()
-        .map(|w| warning_json(w.code, &w.message))
-        .collect();
-    let max_dim = size[0].max(size[1]).max(size[2]);
-    if max_dim.is_finite() && max_dim > 2000.0 {
-        warnings.push(warning_json(
-            "UNIT_CHECK",
-            &format!("最大尺寸 {max_dim} mm 较大，请确认没有把 m/cm 误写成 mm。"),
-        ));
-    }
-    if volume > 0.0 && volume < 1.0 {
-        warnings.push(warning_json(
-            "TINY_MODEL",
-            &format!("体积仅 {volume} mm³，请确认单位与尺寸。"),
-        ));
-    }
-    if bodies > 1 {
-        warnings.push(warning_json(
-            "MULTI_BODY",
-            &format!("模型包含 {bodies} 个互不相连的实体；如果是有意装配可忽略。"),
-        ));
-    }
-
-    let mut used_hashes = used
-        .iter()
-        .map(|(file, hash)| format!("{}:{hash}", file.display()))
-        .collect::<Vec<_>>();
-    used_hashes.sort();
-    let id = sha256_short(&format!(
-        "lingmo-v0.1\0{source}\0{}\0{}\0{}\0{color}",
-        serialize_params(&params),
-        root_file.to_string_lossy(),
-        used_hashes.join("|")
-    ));
-    let geometry_hash = hash_mesh(&mesh).chars().take(16).collect::<String>();
-
-    let metrics = json!({
-        "volume": round_to(volume, 6),
-        "surfaceArea": round_to(surface_area, 6),
-        "boundingBox": {
-            "min": [round_to(min[0], 6), round_to(min[1], 6), round_to(min[2], 6)],
-            "max": [round_to(max[0], 6), round_to(max[1], 6), round_to(max[2], 6)],
-        },
-        "size": {
-            "x": round_to(size[0], 6),
-            "y": round_to(size[1], 6),
-            "z": round_to(size[2], 6),
-        },
-        "center": [round_to(center[0], 6), round_to(center[1], 6), round_to(center[2], 6)],
-        "centroid": centroid.map(|c| json!([round_to(c[0], 6), round_to(c[1], 6), round_to(c[2], 6)])).unwrap_or(JsonValue::Null),
-        "triangles": mesh.triangle_count(),
-        "vertices": mesh.vertex_count(),
-        "bodies": bodies,
-        "genus": round_to(solid.genus() as f64, 6),
-        "units": { "length": "mm", "area": "mm^2", "volume": "mm^3" },
-    });
-    let model = json!({
-        "name": name,
-        "color": color,
-        "params": display_params.iter().map(|p| p.to_json()).collect::<Vec<_>>(),
-        "metrics": metrics,
-        "dependencies": used.iter().map(|(file, hash)| json!({
-            "file": file.to_string_lossy(),
-            "hash": hash.chars().take(16).collect::<String>(),
-        })).collect::<Vec<_>>(),
-        "warnings": warnings,
-    });
-    let result = json!({
-        "ok": true,
-        "id": id,
-        "geometryHash": geometry_hash,
-        "model": model,
-        "source": source,
-        "file": if root_file == Path::new("<inline>") { JsonValue::Null } else { json!(root_file.to_string_lossy()) },
-        "kernel": kernel_version_string(),
-        "timing": {
-            "evaluateMs": round_to(evaluate_ms, 1),
-            "extractMs": round_to(extract_ms, 1),
-        },
-    });
-
-    Ok(ModelSuccess { id, result, mesh })
 }

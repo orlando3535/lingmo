@@ -1,6 +1,6 @@
 # LingMo · Ling 语言 AI 速查手册
 
-LingMo（灵模）是面向 AI 的产品建模引擎。你用 **Ling** 语言描述模型，引擎返回：
+LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译成惰性的功能图，再进行增量求值；你用 **Ling** 语言描述模型，引擎返回：
 - 结构化结果（体积、表面积、包围盒、质心、三角面数、连通体数量、亏格等）
 - 可视图（ISO 或四视图拼图）
 - 带 `code` / `hint` / `snippet` 的错误，方便你自我修正
@@ -35,7 +35,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。你用 **Ling** 语言描
 (param name default "描述")     ; 可调参数；描述可省略
 (define name expr)              ; 局部常量/几何
 (component name ...)            ; 定义可复用组件；name 不带引号
-(use "std")                     ; 加载库；"std" 是内置标准库
+(use "std")                     ; 编译期加载库；路径必须是字符串字面量
 (part "model-name" ... )        ; 命名模型；最后一条几何表达式为结果
 (color "#ffaa00")               ; 设置模型颜色；也支持 orange、silver 等常用名
 (assert cond "失败说明")         ; 自检；失败时返回 ASSERTION_FAILED
@@ -60,7 +60,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。你用 **Ling** 语言描
   (enclosure :w 120 :h 45))
 ```
 - 组件参数用**关键字**传：`:w 120`；也支持按顺序的位置参数。
-- 组件可以调用其他组件，也可以递归（最多 64 层）。
+- 组件可以调用其他组件；组件调用在编译期**内联进功能图**，因此递归组件会被拒绝（`RECURSION_UNSUPPORTED`）。需要递归时请改用参数化的有限展开。
 - 组件体内最后一条几何表达式是返回值。
 
 注释：`;` 或 `//` 到行尾。`,` 等价于空白。向量写 `[x y z]`。
@@ -205,6 +205,8 @@ LingMo（灵模）是面向 AI 的产品建模引擎。你用 **Ling** 语言描
   lingmo render model.ling --azimuth 30 --elevation 15 --transparent --out out\ref.png
   ```
 - 如果任务是“照片/视频 → 产品模型 → 360° 预测”，加载技能 `product-360-reconstruct`，按其中流程执行（抽帧、网格、尺度门禁、渲染对比、置信度报告）。
+
+成功响应会在 `timing` 中给出 `cacheHits` / `cacheMisses` / `compileMs` / `evaluateMs`；重复构建或只改参数时，未受影响的子树会命中内容寻址缓存。
 
 成功响应大致结构：
 ```json

@@ -91,7 +91,20 @@ const withParams = await fetch(base + '/api/run', {
 const paramRun = await withParams.json();
 assert(paramRun.ok && paramRun.id !== run.id, 'params change model');
 assert(paramRun.model.params.find((p) => p.name === 'teeth').value === 12, 'param value');
-console.log('params:', paramRun.id, 'volume', paramRun.model.metrics.volume);
+assert(
+  paramRun.timing && paramRun.timing.cacheHits > 0,
+  'incremental engine should reuse cached feature nodes across requests',
+);
+console.log(
+  'params:',
+  paramRun.id,
+  'volume',
+  paramRun.model.metrics.volume,
+  'cacheHits',
+  paramRun.timing.cacheHits,
+  'cacheMisses',
+  paramRun.timing.cacheMisses,
+);
 
 const bad = await fetch(base + '/api/run', {
   method: 'POST',

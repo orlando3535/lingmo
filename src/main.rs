@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -6,10 +8,12 @@ use std::process::exit;
 use clap::{Parser, Subcommand};
 
 use lingmo::builtins;
+use lingmo::compiler::Compiler;
 use lingmo::examples;
 use lingmo::export::export_mesh;
-use lingmo::loader::find_package_root;
+use lingmo::loader::{find_package_root, Loader};
 use lingmo::model::{build_model, BuildOptions, ModelFailure, ModelSuccess};
+use lingmo::parser::parse;
 use lingmo::render::{encode_png, render_png, render_turntable, RenderOptions};
 use lingmo::value::Value;
 
@@ -106,6 +110,14 @@ enum Commands {
         /// 同时把每一帧保存到该目录（供 GIF/逐帧检查使用）
         #[arg(long, value_name = "DIR")]
         frames_dir: Option<PathBuf>,
+    },
+    /// 打印编译后的 Ling 2 功能图 IR（JSON）
+    Ir {
+        file: PathBuf,
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
     },
     /// 导出 STL / OBJ
     Export {
@@ -543,6 +555,70 @@ fn main() {
                 exit(1);
             }
         },
+        Commands::Ir { file, set, out } => {
+            let params = match parse_sets(&set) {
+                Ok(params) => params,
+                Err(message) => {
+                    eprintln!("{}", message);
+                    exit(1);
+                }
+            };
+            let root_file = if file.is_absolute() {
+                file.clone()
+            } else {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(&file)
+            };
+            let source = match fs::read_to_string(&root_file) {
+                Ok(source) => source,
+                Err(err) => {
+                    eprintln!("无法读取 {}：{err}", root_file.display());
+                    exit(1);
+                }
+            };
+            let package_root = find_package_root();
+            let base_dir = root_file
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| package_root.clone());
+            let mut loader = Loader::new(package_root, base_dir, root_file.clone());
+            let forms = match parse(&source, &root_file.to_string_lossy()) {
+                Ok(forms) => forms,
+                Err(err) => {
+                    eprintln!("{}", err);
+                    exit(1);
+                }
+            };
+            let program = match Compiler::compile(&forms, &root_file, &mut loader, params) {
+                Ok(program) => program,
+                Err(err) => {
+                    eprintln!("{}", err.with_phase("compile"));
+                    exit(1);
+                }
+            };
+            let text = serde_json::to_string_pretty(&program.to_json()).unwrap_or_default();
+            if let Some(out) = out {
+                if let Some(parent) = out.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                }
+                match fs::write(&out, &text) {
+                    Ok(_) => println!(
+                        "已写入 IR：{}（{} 个节点）",
+                        out.display(),
+                        program.nodes.len()
+                    ),
+                    Err(err) => {
+                        eprintln!("写入 IR 失败：{err}");
+                        exit(1);
+                    }
+                }
+            } else {
+                println!("{text}");
+            }
+        }
         Commands::Export {
             file,
             set,

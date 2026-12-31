@@ -30,7 +30,9 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 
 ## 特性
 
-- **Rust 引擎**：解析器、求值器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
+- **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
+- **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载。
+- **增量引擎**：未受参数变化影响的几何节点复用缓存（结果 `timing.cacheHits` 可见），HTTP/MCP 共享同一个缓存；`Value`/`Engine` 是 `Send + Sync`。
 - **Ling 语言**
   - `param` / `define` / `component` / `use` / `if` / `assert` / `color`
   - 实体：box/cube、cylinder、cone、sphere、torus
@@ -45,7 +47,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 - **AI 工具**
   - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
   - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`、`/examples`、`/manual`、`/capabilities`
-  - CLI：`run`、`check`、`render`、`turntable`、`export`、`serve`、`mcp`、`manual`、`capabilities`、`examples`
+  - CLI：`run`、`check`、`ir`、`render`、`turntable`、`export`、`serve`、`mcp`、`manual`、`capabilities`、`examples`
 - **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样），输出 PNG；Web 查看器用 Three.js。
 - **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、透明背景 `--transparent`，以及 `sheet` 四视图。
 - **照片 / 视频重建技能**：`product-360-reconstruct` 把「看图/看视频 → 精准建模 → 预测整圈 360°」固化成可复用的 agent 技能；带抽帧、网格、参考对比、转台 GIF 工具脚本。
@@ -152,6 +154,7 @@ cargo build --release
 .\target\release\lingmo.exe run examples\phone-stand.ling
 .\target\release\lingmo.exe run examples\gear.ling --set teeth=16 --set r=36
 .\target\release\lingmo.exe run examples\phone-stand.ling --json
+.\target\release\lingmo.exe ir examples\phone-stand.ling --out out\phone-stand-ir.json
 
 # 3) 渲染
 .\target\release\lingmo.exe render examples\gear.ling --view sheet --out out\gear-sheet.png
@@ -260,23 +263,34 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 Ling 源码 / params
         │
         ▼
-  parser  →  evaluator  →  builtins
-  (S-expr)   (作用域、组件、       │
-              覆盖、assert)        ▼
-                              Manifold (Rust 绑定 → C++ 内核)
-                                     │
-                                     ▼
-                            Mesh / 指标 / geometryHash
-                              │             │
-                              ▼             ▼
-                        软件光栅化       HTTP / MCP / CLI
-                        PNG 渲染        存储与导出 STL/OBJ
+  parser (AST + locations)
+        │
+        ▼
+  compiler (符号解析、组件内联、参数覆盖、assert/Seq)
+        │
+        ▼
+  Program IR (lazy, content-addressed feature DAG)
+        │
+        ▼
+  GraphEvaluator ── NodeCache (LRU, cross-build content hash)
+        │
+        ▼
+  builtins ── Manifold (Rust 绑定 → C++ 内核)
+        │
+        ▼
+  Mesh / 指标 / geometryHash
+        │             │
+        ▼             ▼
+  软件光栅化       HTTP / MCP / CLI
+  PNG 渲染        模型缓存与导出 STL/OBJ
 ```
 
 - `src/parser.rs`：Ling 读取器，行列定位、单位换算、颜色字面量
-- `src/evaluator.rs`：词法作用域、组件、参数覆盖、`part`、`use`、`assert`
+- `src/compiler.rs`：Ling 2 编译器：作用域、组件内联、参数覆盖、`part`/`use`/`assert` → 节点图
+- `src/ir.rs`：功能图 IR、节点结构哈希、IR JSON
+- `src/evaluator.rs`：惰性图求值 + 跨构建内容寻址节点缓存
 - `src/builtins.rs`：全部几何/数学原语及其元数据
-- `src/model.rs`：构建管线、指标、哈希、错误格式化
+- `src/model.rs`：`Engine`、构建管线、指标、哈希、错误格式化
 - `src/render.rs`：软件渲染 + PNG
 - `src/export.rs`：STL / OBJ
 - `src/server.rs`：tiny_http 服务端
@@ -285,13 +299,13 @@ Ling 源码 / params
 - `web/`：单页查看器（Three.js）；`lib/std.ling`：标准组件库
 - `docs/`：语言规范、AI 手册、协议、架构
 
-详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；语言规范见 [docs/LANGUAGE.md](docs/LANGUAGE.md)。
+详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/ENGINE.md](docs/ENGINE.md)；语言规范见 [docs/LANGUAGE.md](docs/LANGUAGE.md)；变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
 ## 当前限制（说在前面）
 
-v0.1 是**面向概念设计/结构验证的网格建模引擎**，不是替代 SolidWorks 的完整 B-rep CAD：
+v0.2 是**面向概念设计/结构验证的网格建模引擎**，不是替代 SolidWorks 的完整 B-rep CAD：
 
 - 几何内核是三角网格 CSG；导出 STL/OBJ；**STEP/B-rep 尚未实现**。
 - 没有草图约束求解、装配配合、工程图、多色装配、文字实体。
@@ -299,14 +313,18 @@ v0.1 是**面向概念设计/结构验证的网格建模引擎**，不是替代 
 - 圆形/球面用分段近似（`:seg` 控制平滑度）。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
+- Ling 2 当前是动态类型：编译期做符号/组件/路径解析；长度/角度单位与几何种类的静态类型系统仍在路线图上。
+- 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
+- 几何内核 ABI 尚未抽象：builtins 目前直接调用 `manifold3d`；B-rep/STEP 后端需要先做 Kernel trait。
 
-路线图：
-1. 第二几何后端：B-rep / STEP（OCCT 或纯 Rust B-rep），保持 Ling 语法不变。
-2. 装配体、实例、多色材质。
-3. 草图约束、尺寸链、拔模/抽壳/筋等产品特征。
-4. 特征树与增量重算（修改一个 `define` 只重算受影响的子树）。
-5. 标准组件库扩展（外壳螺钉柱、铰链、卡扣、接口开孔）。
-6. 更强的视觉反馈（截面图、标注、爆炸图）。
+路线图（按当前优先级）：
+1. **静态类型与单位系统**：Length/Angle/Vec3/Solid/Section 的编译期推导与检查。
+2. **几何内核 ABI**：把 builtins 从 `manifold3d` 直接调用提升为 Kernel trait；第二后端 B-rep/STEP（OCCT 或纯 Rust B-rep）。
+3. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。
+4. 装配体、实例、多色材质。
+5. 草图约束、尺寸链、拔模/抽壳/筋等产品特征。
+6. 标准组件库扩展（外壳螺钉柱、铰链、卡扣、接口开孔）。
+7. 更强的视觉反馈（截面图、标注、爆炸图）。
 
 ---
 

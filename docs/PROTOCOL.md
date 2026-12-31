@@ -221,6 +221,7 @@ lingmo mcp
 ```text
 lingmo run <file> [--set k=v] [--json] [--render out.png]
 lingmo check <file> [--json]
+lingmo ir <file> [--set k=v] [--out ir.json]
 lingmo render <file> [--view iso|sheet] [--sheet] [--width N] [--height N] [--color #RRGGBB] [--azimuth DEG] [--elevation DEG] [--transparent] [--out png]
 lingmo turntable <file> [--frames 12] [--elevation 20] [--width 1400] [--height 1050] [--frames-dir DIR] [--out png]
 lingmo export <file> [--format stl|obj] [--out path]
@@ -238,6 +239,7 @@ lingmo examples
 
 - `id`：由源码、参数、根文件、依赖哈希和颜色派生的 16 位哈希；相同输入得到相同 `id`。
 - `geometryHash`：网格顶点/索引的哈希。
-- `timing`：评估与网格提取毫秒数（不参与哈希）。
+- `timing`：`compileMs`、`evaluateMs`、`extractMs`、`cacheHits`、`cacheMisses`、`evaluatedNodes`（不参与哈希）。`cacheHits` 来自跨构建内容寻址节点缓存。
+- `irVersion`：当前为 `2`。
 - HTTP 模型缓存上限 32，LRU 淘汰。
 - 渲染结果不缓存；每次按请求参数重新计算。

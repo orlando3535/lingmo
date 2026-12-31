@@ -60,30 +60,35 @@ Web 查看器单独用 Three.js 做交互展示，它不参与模型构建。
 ```rust
 enum Value {
   Number(f64), Bool(bool), Str(String), Vector(Vec<Value>),
-  Solid(Rc<Manifold>), Section(Rc<CrossSection>),
-  Component(Rc<Component>), Null
+  Solid(Arc<Manifold>), Section(Arc<CrossSection>), Null
 }
 ```
-- 几何用 `Rc` 共享，布尔/变换产生新值，不复制顶点。
-- `Component` 保存 `ParamSpec`、函数体 AST、定义时的环境弱引用。
+- 几何用 `Arc` 共享，布尔/变换产生新值，不复制顶点。
+- `Value` 不包含解释器专用类型（组件、环境），因此是 `Send + Sync`。
 - `Value::to_json()` 用于参数和结果展示；`Geometry` 序列化为占位字符串。
 
-### `env.rs`
-- `EnvRef = Rc<RefCell<Env>>`，`Env { vars, parent, kind, file }`。
-- `kind`: Root / Part / Component / Block。用于决定 `param` 覆盖、组件参数覆盖、`part` 返回值检查。
-- 组件保存 `Weak<RefCell<Env>>` 定义环境，避免 `env → component → env` 循环引用。
+### `compiler.rs`
+- 把 AST 编译为 `Program`；作用域快照/闭包、组件内联、参数覆盖都在这里完成。
+- 编译期完成符号解析、组件参数校验、重复关键字、`use` 路径、组件递归检查。
+- 组件默认值按顺序在子作用域中编译；组件调用处生成 Function body 的节点图。
+- `if` → `Select`；`assert` → `Assert` + `Seq` 效果链。
+- `param`/`define`/`component`/`use`/`color` 是编译期结构或元数据，不产生运行时指令。
+
+### `ir.rs`
+- `NodeKind`：Const / Vector / Op / Select / Assert / Seq。
+- 每个节点有源码 `Loc` 和结构 hash（SHA-256 前 128 位）。
+- `Program` 保存节点、根节点、参数绑定、组件调用绑定、颜色节点、依赖与已应用覆盖。
+- `Program::to_json()` 供 `lingmo ir` 检查编译产物。
 
 ### `evaluator.rs`
-- `RunState`：参数覆盖、已应用覆盖、参数记录、模型名、颜色、警告、组件调用记录。
-- 逐条执行语句；记录最后一条表达式的值；`part` 要求它为实体。
-- 组件调用：
-  1. 求值参数（先位置后关键字）；
-  2. 校验名称与重复；
-  3. 解析/绑定参数（显式参数 > API 覆盖 > 默认值）；
-  4. 子环境 `kind = Component`；
-  5. 执行函数体（跳过其中 `param` 语句，因为已绑定）；
-  6. 深度上限 64。
-- `use`：通过 `Loader` 加载，维护文件栈；循环引用返回 `USE_CYCLE`；相对/绝对路径都有根目录限制。
+- `NodeCache`：内容寻址 LRU（8192 节点）；namespace 含语言/IR/kernel 版本。
+- `GraphEvaluator`：局部 memo + 全局节点缓存；只对可达节点求值。
+- `Const`/`Vector`/`Op`/`Select`/`Assert`/`Seq` 的语义见 `docs/ENGINE.md`。
+- 几何值 `Arc` 共享，缓存可在 HTTP 线程与 MCP 会话间复用。
+
+### `model.rs`
+- `Engine { cache: Arc<NodeCache> }`；`Engine::build()` 是完整构建入口。
+- `build_model()` 是进程级全局引擎的兼容入口。
 - 错误都收敛为 `LingError { code, message, hint, loc, phase, details }`；`snippet` 在模型层补上。
 
 ### `builtins.rs`
@@ -102,21 +107,22 @@ enum Value {
 构建管线：
 
 1. 解析根文件，得到 AST。
-2. 求值，取得最终 `Solid` 与 `RunState`。
-3. 检查：
+2. 编译为 `Program` 功能图（编译期符号解析、组件内联、参数绑定）。
+3. 用 `GraphEvaluator` + `NodeCache` 求值颜色与根节点，取得最终 `Solid`。
+4. 检查：
    - 最终值必须是 Solid；
    - 所有 API 参数覆盖都被使用，否则 `UNKNOWN_PARAM`；
    - `solid.status()` 必须是 `NoError`；
    - `solid.is_empty()` 必须为 false；
    - 网格必须非空。
-4. 指标：
+5. 指标：
    - `volume`、`surface_area`、`bounding_box`、`genus`、`decompose().len()`
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
-5. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.1"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+6. 哈希：
+   - `id` = SHA-256(`"lingmo-v0.2"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
-6. 错误补全：
+7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
    - 保留 `phase`、`code`、`hint`、`line/col`。
 
@@ -219,13 +225,14 @@ pub struct LingError {
 
 ## 8. 未来工作
 
-1. **B-rep 后端**：`Value::Solid` 持有一个 trait object；Manifold 网格后端用于快速预览，OCCT/Truck 后端用于精确特征、STEP 导出、工程图。Ling 语法不变。
-2. **增量重算**：把 `define` 依赖建成图，修改 `param` 时只重算受影响的子树；用于大模型和实时参数拖动。
-3. **组件库**：在 `lib/` 里增加螺钉柱、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数和 `assert`。
-4. **装配体/多色**：`part` 返回多个独立实体和材质；渲染器/导出器支持材质组。
-5. **更强的检查**：壁厚分析、悬空/最小特征检测、应力/打印方向估算、干涉检查。
-6. **会话记忆**：MCP 会话持久化，允许 AI 在多个进程/客户端间恢复模型与历史。
-7. **WASM 引擎**：把 Rust 核心 + Manifold 编到 `wasm32`，让模型在浏览器本地运行；服务端只做可选同步与导出。
+1. **Kernel ABI / B-rep 后端**：把 builtins 对 `manifold3d` 的直接调用收敛到 Kernel trait；Manifold 网格后端用于快速预览，OCCT/Truck 后端用于精确特征、STEP 导出、工程图。Ling 语法不变。
+2. **静态类型与单位系统**：Length/Angle/Vec3/Solid/Section 的编译期推导与检查；当前是动态类型 + 运行期结构化错误。
+3. **运行时/字节码与一等函数**：在功能图之上增加调用层，恢复递归组件、闭包值，并支持常量折叠/并行调度。
+4. **组件库**：在 `lib/` 里增加螺钉柱、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数和 `assert`。
+5. **装配体/多色**：`part` 返回多个独立实体和材质；渲染器/导出器支持材质组。
+6. **更强的检查**：壁厚分析、悬空/最小特征检测、应力/打印方向估算、干涉检查。
+7. **会话记忆**：MCP 会话持久化，允许 AI 在多个进程/客户端间恢复模型与历史。
+8. **WASM 引擎**：把 Rust 核心 + Manifold 编到 `wasm32`，让模型在浏览器本地运行；服务端只做可选同步与导出。
 
 ---
 

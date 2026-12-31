@@ -1,0 +1,874 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use crate::builtins;
+use crate::error::{suggest, LingError, Loc};
+use crate::ir::{node_hash, ComponentCallBinding, Node, NodeId, NodeKind, ParamBinding, Program};
+use crate::loader::Loader;
+use crate::parser::{head_symbol, Node as AstNode, NodeKind as AstKind};
+use crate::value::Value;
+
+type ScopeRef = Rc<RefCell<Scope>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScopeKind {
+    Root,
+    Part,
+    Component,
+}
+
+#[derive(Clone)]
+enum Binding {
+    Value(NodeId),
+    Component(Rc<ComponentDef>),
+}
+
+struct Scope {
+    vars: HashMap<String, Binding>,
+    parent: Option<ScopeRef>,
+    kind: ScopeKind,
+}
+
+fn new_scope(parent: Option<ScopeRef>, kind: ScopeKind) -> ScopeRef {
+    Rc::new(RefCell::new(Scope {
+        vars: HashMap::new(),
+        parent,
+        kind,
+    }))
+}
+
+fn scope_define(scope: &ScopeRef, name: impl Into<String>, binding: Binding) {
+    scope.borrow_mut().vars.insert(name.into(), binding);
+}
+
+fn scope_lookup(scope: &ScopeRef, name: &str) -> Option<Binding> {
+    let mut cursor = Some(scope.clone());
+    while let Some(current) = cursor {
+        let borrowed = current.borrow();
+        if let Some(binding) = borrowed.vars.get(name) {
+            return Some(binding.clone());
+        }
+        cursor = borrowed.parent.clone();
+    }
+    None
+}
+
+fn scope_names(scope: &ScopeRef) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut cursor = Some(scope.clone());
+    while let Some(current) = cursor {
+        let borrowed = current.borrow();
+        for name in borrowed.vars.keys() {
+            if seen.insert(name.clone()) {
+                out.push(name.clone());
+            }
+        }
+        cursor = borrowed.parent.clone();
+    }
+    out
+}
+
+struct ComponentDef {
+    name: String,
+    params: Vec<CompParam>,
+    body: Vec<AstNode>,
+    closure: ScopeRef,
+    file: Option<PathBuf>,
+    loc: Loc,
+}
+
+#[derive(Clone)]
+struct CompParam {
+    name: String,
+    default: AstNode,
+    description: String,
+    loc: Loc,
+}
+
+struct CompiledArgs {
+    pos: Vec<NodeId>,
+    kw: Vec<(String, NodeId)>,
+}
+
+struct CompileState {
+    params: Vec<ParamBinding>,
+    component_calls: Vec<ComponentCallBinding>,
+    name: Option<String>,
+    color: Option<NodeId>,
+    applied_overrides: HashSet<String>,
+}
+
+impl CompileState {
+    fn new() -> Self {
+        Self {
+            params: Vec::new(),
+            component_calls: Vec::new(),
+            name: None,
+            color: None,
+            applied_overrides: HashSet::new(),
+        }
+    }
+}
+
+struct BlockResult {
+    value: Option<NodeId>,
+    asserts: Vec<NodeId>,
+}
+
+pub struct Compiler<'a> {
+    loader: &'a mut Loader,
+    nodes: Vec<Node>,
+    hashes: Vec<String>,
+    state: CompileState,
+    overrides: HashMap<String, Value>,
+    file_stack: Vec<PathBuf>,
+    component_stack: Vec<Rc<ComponentDef>>,
+}
+
+impl<'a> Compiler<'a> {
+    pub fn compile(
+        forms: &[AstNode],
+        root_file: &Path,
+        loader: &'a mut Loader,
+        overrides: HashMap<String, Value>,
+    ) -> Result<Program, LingError> {
+        let mut compiler = Self {
+            loader,
+            nodes: Vec::new(),
+            hashes: Vec::new(),
+            state: CompileState::new(),
+            overrides,
+            file_stack: Vec::new(),
+            component_stack: Vec::new(),
+        };
+        compiler.file_stack.push(root_file.to_path_buf());
+        let root_scope = new_scope(None, ScopeKind::Root);
+        let result = compiler.compile_block(forms, &root_scope, false);
+        let block = result?;
+        compiler.file_stack.pop();
+        let root = block
+            .value
+            .map(|value| compiler.wrap_asserts(value, &block.asserts));
+        let dependencies = compiler.loader.used_files();
+        Ok(Program {
+            nodes: compiler.nodes,
+            root,
+            params: compiler.state.params,
+            component_calls: compiler.state.component_calls,
+            name: compiler.state.name,
+            color: compiler.state.color,
+            dependencies,
+            applied_overrides: compiler.state.applied_overrides,
+        })
+    }
+
+    fn current_file(&self) -> Option<PathBuf> {
+        self.file_stack.last().cloned()
+    }
+
+    fn add_node(&mut self, kind: NodeKind, loc: &Loc) -> NodeId {
+        let hash = node_hash(&kind, &self.hashes);
+        let id = NodeId(self.nodes.len() as u32);
+        self.nodes.push(Node {
+            kind,
+            loc: loc.clone(),
+            hash: hash.clone(),
+        });
+        self.hashes.push(hash);
+        id
+    }
+
+    fn add_const(&mut self, value: Value, loc: &Loc) -> NodeId {
+        self.add_node(NodeKind::Const(value), loc)
+    }
+
+    fn add_op(&mut self, name: &str, args: CompiledArgs, loc: &Loc) -> NodeId {
+        self.add_node(
+            NodeKind::Op {
+                name: name.to_string(),
+                pos: args.pos,
+                kw: args.kw,
+            },
+            loc,
+        )
+    }
+
+    fn wrap_asserts(&mut self, mut value: NodeId, asserts: &[NodeId]) -> NodeId {
+        for assert in asserts.iter().rev() {
+            let loc = self.nodes[assert.index()].loc.clone();
+            value = self.add_node(
+                NodeKind::Seq {
+                    first: *assert,
+                    second: value,
+                },
+                &loc,
+            );
+        }
+        value
+    }
+
+    fn compile_block(
+        &mut self,
+        forms: &[AstNode],
+        scope: &ScopeRef,
+        skip_params: bool,
+    ) -> Result<BlockResult, LingError> {
+        let mut last = None;
+        let mut asserts = Vec::new();
+        for form in forms {
+            match head_symbol(form) {
+                Some("param") => {
+                    if skip_params {
+                        continue;
+                    }
+                    self.compile_param(form, scope)?;
+                }
+                Some("define") => {
+                    self.compile_define(form, scope)?;
+                }
+                Some("component") => {
+                    self.compile_component(form, scope)?;
+                }
+                Some("use") => {
+                    asserts.extend(self.compile_use(form, scope)?);
+                }
+                Some("color") => {
+                    self.compile_color(form, scope)?;
+                }
+                Some("assert") => {
+                    let node = self.compile_assert(form, scope)?;
+                    asserts.push(node);
+                }
+                _ => {
+                    let value = self.compile_expr(form, scope)?;
+                    last = Some(value);
+                }
+            }
+        }
+        Ok(BlockResult {
+            value: last,
+            asserts,
+        })
+    }
+
+    fn compile_expr(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        match &node.kind {
+            AstKind::Number(n) => Ok(self.add_const(Value::Number(*n), &node.loc)),
+            AstKind::Str(s) => Ok(self.add_const(Value::Str(s.clone()), &node.loc)),
+            AstKind::Bool(b) => Ok(self.add_const(Value::Bool(*b), &node.loc)),
+            AstKind::Vector(items) => {
+                let mut ids = Vec::with_capacity(items.len());
+                for item in items {
+                    ids.push(self.compile_expr(item, scope)?);
+                }
+                Ok(self.add_node(NodeKind::Vector(ids), &node.loc))
+            }
+            AstKind::Keyword(name) => Err(LingError::new(
+                "UNEXPECTED_KEYWORD",
+                format!("关键字 :{name} 只能作为操作的命名参数使用。"),
+            )
+            .with_hint("例如：(box [10 20 30] :center true)。")
+            .with_loc(node.loc.clone())),
+            AstKind::Symbol(name) => self.compile_symbol(name, &node.loc, scope),
+            AstKind::List(_) => self.compile_call(node, scope),
+        }
+    }
+
+    fn compile_symbol(
+        &mut self,
+        name: &str,
+        loc: &Loc,
+        scope: &ScopeRef,
+    ) -> Result<NodeId, LingError> {
+        if let Some(binding) = scope_lookup(scope, name) {
+            return match binding {
+                Binding::Value(id) => Ok(id),
+                Binding::Component(component) => Err(LingError::new(
+                    "COMPONENT_AS_VALUE",
+                    format!("组件 '{}' 不能当作值使用。", component.name),
+                )
+                .with_hint("组件只能作为调用表达式的开头使用，例如 (enclosure :w 100)。")
+                .with_loc(loc.clone())),
+            };
+        }
+        match name {
+            "pi" => return Ok(self.add_const(Value::Number(std::f64::consts::PI), loc)),
+            "tau" => return Ok(self.add_const(Value::Number(std::f64::consts::TAU), loc)),
+            "e" => return Ok(self.add_const(Value::Number(std::f64::consts::E), loc)),
+            _ => {}
+        }
+        if let Some(def) = builtins::resolve(name) {
+            return Err(LingError::new(
+                "BUILTIN_AS_VALUE",
+                format!("内置操作 '{name}' 不能当作值使用。"),
+            )
+            .with_hint(format!("请在调用中使用它，例如 ({} ...)。", def.name))
+            .with_loc(loc.clone()));
+        }
+        let mut candidates = scope_names(scope);
+        candidates.extend(builtins::names());
+        candidates.extend(["pi".to_string(), "tau".to_string(), "e".to_string()]);
+        let suggestion = suggest(name, candidates.iter().map(|s| s.as_str()));
+        let hint = match suggestion {
+            Some(s) => format!(
+                "你是不是想用 '{s}'？如果这是参数，请先用 (param {name} ...) 或 (define {name} ...) 定义。"
+            ),
+            None => "检查拼写；可用参数/定义需先声明。".to_string(),
+        };
+        Err(
+            LingError::new("UNKNOWN_SYMBOL", format!("未知名称 '{name}'。"))
+                .with_hint(hint)
+                .with_loc(loc.clone()),
+        )
+    }
+
+    fn split_args(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<CompiledArgs, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        let mut pos_nodes: Vec<&AstNode> = Vec::new();
+        let mut kw_nodes: Vec<(String, &AstNode)> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut i = 1;
+        while i < items.len() {
+            let item = &items[i];
+            match &item.kind {
+                AstKind::Keyword(name) => {
+                    if !seen.insert(name.clone()) {
+                        return Err(LingError::new(
+                            "DUPLICATE_KEYWORD",
+                            format!("关键字 :{name} 重复出现。"),
+                        )
+                        .with_hint("每个关键字只写一次。")
+                        .with_loc(item.loc.clone()));
+                    }
+                    let Some(value_node) = items.get(i + 1) else {
+                        return Err(LingError::new(
+                            "MISSING_KEYWORD_VALUE",
+                            format!("关键字 :{name} 缺少值。"),
+                        )
+                        .with_hint(format!("写法：:{name} 值。"))
+                        .with_loc(item.loc.clone()));
+                    };
+                    if matches!(value_node.kind, AstKind::Keyword(_)) {
+                        return Err(LingError::new(
+                            "MISSING_KEYWORD_VALUE",
+                            format!("关键字 :{name} 缺少值。"),
+                        )
+                        .with_hint(format!("写法：:{name} 值。"))
+                        .with_loc(item.loc.clone()));
+                    }
+                    kw_nodes.push((name.clone(), value_node));
+                    i += 2;
+                }
+                _ => {
+                    pos_nodes.push(item);
+                    i += 1;
+                }
+            }
+        }
+        let mut pos = Vec::with_capacity(pos_nodes.len());
+        for n in pos_nodes {
+            pos.push(self.compile_expr(n, scope)?);
+        }
+        let mut kw = Vec::with_capacity(kw_nodes.len());
+        for (name, n) in kw_nodes {
+            kw.push((name, self.compile_expr(n, scope)?));
+        }
+        Ok(CompiledArgs { pos, kw })
+    }
+
+    fn compile_call(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.is_empty() {
+            return Err(LingError::new("EMPTY_FORM", "空列表 () 不是有效表达式。")
+                .with_hint("删掉它，或写成 (操作 ...)。")
+                .with_loc(node.loc.clone()));
+        }
+        let Some(head) = items[0].symbol() else {
+            return Err(LingError::new(
+                "INVALID_HEAD",
+                "调用表达式的第一个元素必须是操作名（符号）。",
+            )
+            .with_hint("例如：(box [10 20 30])；不支持把表达式作为函数名。")
+            .with_loc(items[0].loc.clone()));
+        };
+        match head {
+            "if" => return self.compile_if(node, scope),
+            "part" => return self.compile_part(node, scope),
+            "param" | "define" | "component" | "use" | "color" | "assert" => {
+                return Err(LingError::new(
+                    "MISPLACED_STATEMENT",
+                    format!("'{head}' 只能作为顶层/组件体中的语句使用，不能嵌在表达式里。"),
+                )
+                .with_hint("请把这条语句移到所在块（part/component）的顶层。")
+                .with_loc(node.loc.clone()))
+            }
+            _ => {}
+        }
+        if let Some(binding) = scope_lookup(scope, head) {
+            return match binding {
+                Binding::Component(component) => {
+                    self.compile_component_call(&component, node, scope)
+                }
+                Binding::Value(_) => Err(LingError::new(
+                    "NOT_CALLABLE",
+                    format!("'{head}' 不是可调用的操作。"),
+                )
+                .with_hint("变量/常量不能像函数一样调用；请直接使用它，或检查是否重名。")
+                .with_loc(items[0].loc.clone())),
+            };
+        }
+        if let Some(def) = builtins::resolve(head) {
+            let args = self.split_args(node, scope)?;
+            return Ok(self.add_op(def.name, args, &node.loc));
+        }
+        let mut candidates = scope_names(scope);
+        candidates.extend(builtins::names());
+        candidates.extend(["pi".to_string(), "tau".to_string(), "e".to_string()]);
+        let suggestion = suggest(head, candidates.iter().map(|s| s.as_str()));
+        let hint = match suggestion {
+            Some(s) => format!("你是不是想用 '{s}'？"),
+            None => "检查操作名；可通过 ling_capabilities / GET /api/capabilities 获取完整操作表。"
+                .to_string(),
+        };
+        Err(
+            LingError::new("UNKNOWN_OPERATION", format!("未知操作 '{head}'。"))
+                .with_hint(hint)
+                .with_loc(items[0].loc.clone()),
+        )
+    }
+
+    fn compile_if(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 3 || items.len() > 4 {
+            return Err(LingError::new(
+                "IF_SYNTAX",
+                "if 的写法是 (if 条件 真分支) 或 (if 条件 真分支 假分支)。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        let cond = self.compile_expr(&items[1], scope)?;
+        let then = self.compile_expr(&items[2], scope)?;
+        let else_ = if let Some(branch) = items.get(3) {
+            Some(self.compile_expr(branch, scope)?)
+        } else {
+            None
+        };
+        Ok(self.add_node(NodeKind::Select { cond, then, else_ }, &node.loc))
+    }
+
+    fn compile_part(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        let mut body = &items[1..];
+        let mut name: Option<String> = None;
+        if let Some(first) = body.first() {
+            if let AstKind::Str(s) = &first.kind {
+                name = Some(s.clone());
+                body = &body[1..];
+            }
+        }
+        if body.is_empty() {
+            return Err(LingError::new("PART_EMPTY", "part 里没有几何表达式。")
+                .with_hint("part 的最后一部分必须是一个求值为实体的表达式，例如 (part \"box\" (box [10 20 30]))。")
+                .with_loc(node.loc.clone()));
+        }
+        if let Some(name) = name {
+            self.state.name = Some(name);
+        } else if self.state.name.is_none() {
+            self.state.name = Some("model".to_string());
+        }
+        self.state.params.retain(|p| p.scope != "part");
+        let part_scope = new_scope(Some(scope.clone()), ScopeKind::Part);
+        let block = self.compile_block(body, &part_scope, false)?;
+        let Some(value) = block.value else {
+            return Err(LingError::new("NO_GEOMETRY", "part 中没有可用的几何结果。")
+                .with_hint("part 最后需要一个几何表达式（box、union、subtract 等）。")
+                .with_loc(node.loc.clone()));
+        };
+        Ok(self.wrap_asserts(value, &block.asserts))
+    }
+
+    fn compile_param(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let spec = parse_param_form(node)?;
+        let kind = scope.borrow().kind;
+        let is_top = matches!(kind, ScopeKind::Root | ScopeKind::Part);
+        let value = if is_top && self.overrides.contains_key(&spec.name) {
+            let override_value = self.overrides.get(&spec.name).unwrap().clone();
+            if !override_value.is_primitive() {
+                return Err(LingError::new(
+                    "PARAM_INVALID",
+                    format!(
+                        "参数 '{}' 的覆盖值必须是数字、布尔值、字符串或向量。",
+                        spec.name
+                    ),
+                )
+                .with_loc(node.loc.clone()));
+            }
+            self.state.applied_overrides.insert(spec.name.clone());
+            self.add_const(override_value, &node.loc)
+        } else {
+            self.compile_expr(&spec.default, scope)?
+        };
+        scope_define(scope, spec.name.clone(), Binding::Value(value));
+        if is_top {
+            let scope_name = if kind == ScopeKind::Root {
+                "root"
+            } else {
+                "part"
+            };
+            self.state
+                .params
+                .retain(|p| !(p.name == spec.name && p.scope == scope_name));
+            self.state.params.push(ParamBinding {
+                name: spec.name.clone(),
+                node: value,
+                description: if spec.description.is_empty() {
+                    None
+                } else {
+                    Some(spec.description.clone())
+                },
+                scope: scope_name,
+                component: None,
+            });
+        }
+        Ok(value)
+    }
+
+    fn compile_define(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() != 3 {
+            return Err(
+                LingError::new("DEFINE_SYNTAX", "define 的写法是 (define 名称 表达式)。")
+                    .with_hint("例如：(define base (box [100 80 6]))。")
+                    .with_loc(node.loc.clone()),
+            );
+        }
+        let Some(name) = items[1].symbol() else {
+            return Err(LingError::new("DEFINE_SYNTAX", "define 的名称必须是符号。")
+                .with_loc(items[1].loc.clone()));
+        };
+        let value = self.compile_expr(&items[2], scope)?;
+        scope_define(scope, name.to_string(), Binding::Value(value));
+        Ok(())
+    }
+
+    fn compile_component(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 2 {
+            return Err(LingError::new(
+                "COMPONENT_SYNTAX",
+                "component 需要组件名，例如 (component enclosure ...)。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        let Some(name) = items[1].symbol() else {
+            return Err(
+                LingError::new("COMPONENT_SYNTAX", "component 的组件名必须是符号。")
+                    .with_hint("组件名使用不带引号的符号，例如 enclosure 或 phone-stand。")
+                    .with_loc(items[1].loc.clone()),
+            );
+        };
+        let body: Vec<AstNode> = items[2..].to_vec();
+        let mut params: Vec<CompParam> = Vec::new();
+        let mut seen = HashSet::new();
+        for form in &body {
+            if head_symbol(form) == Some("param") {
+                let spec = parse_param_form(form)?;
+                if !seen.insert(spec.name.clone()) {
+                    return Err(LingError::new(
+                        "DUPLICATE_PARAM",
+                        format!("组件 {name} 重复定义了参数 '{}'。", spec.name),
+                    )
+                    .with_hint("删除重复的 param。")
+                    .with_loc(spec.loc.clone()));
+                }
+                params.push(spec);
+            }
+        }
+        let component = Rc::new(ComponentDef {
+            name: name.to_string(),
+            params,
+            body,
+            closure: scope.clone(),
+            file: self.current_file(),
+            loc: node.loc.clone(),
+        });
+        scope_define(scope, name.to_string(), Binding::Component(component));
+        Ok(())
+    }
+
+    fn compile_component_call(
+        &mut self,
+        component: &Rc<ComponentDef>,
+        node: &AstNode,
+        caller_scope: &ScopeRef,
+    ) -> Result<NodeId, LingError> {
+        if self
+            .component_stack
+            .iter()
+            .any(|active| Rc::ptr_eq(active, component))
+        {
+            return Err(LingError::new(
+                "RECURSION_UNSUPPORTED",
+                format!(
+                    "组件 {} 出现递归调用；Ling 2 的功能图不支持递归组件。",
+                    component.name
+                ),
+            )
+            .with_hint("把递归改成固定参数或有界的组件调用；递归组件将在后续的运行时层恢复。")
+            .with_loc(node.loc.clone()));
+        }
+        let args = self.split_args(node, caller_scope)?;
+        if args.pos.len() > component.params.len() {
+            return Err(LingError::new(
+                "ARG_COUNT",
+                format!(
+                    "组件 {} 最多接受 {} 个位置参数，但得到 {} 个。",
+                    component.name,
+                    component.params.len(),
+                    args.pos.len()
+                ),
+            )
+            .with_hint(if component.params.is_empty() {
+                "该组件没有参数。".to_string()
+            } else {
+                format!(
+                    "推荐使用关键字参数：{}。",
+                    component
+                        .params
+                        .iter()
+                        .map(|p| format!(":{}", p.name))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )
+            })
+            .with_loc(node.loc.clone()));
+        }
+        let mut explicit: HashMap<String, NodeId> = HashMap::new();
+        for (i, value) in args.pos.iter().enumerate() {
+            explicit.insert(component.params[i].name.clone(), *value);
+        }
+        for (key, value) in &args.kw {
+            if !component.params.iter().any(|p| &p.name == key) {
+                let names: Vec<String> = component.params.iter().map(|p| p.name.clone()).collect();
+                let suggestion = suggest(key, names.iter().map(|s| s.as_str()));
+                return Err(LingError::new(
+                    "UNKNOWN_PARAMETER",
+                    format!("组件 {} 没有参数 '{}'。", component.name, key),
+                )
+                .with_hint(if names.is_empty() {
+                    "该组件没有参数。".to_string()
+                } else {
+                    format!(
+                        "可用参数：{}。{}",
+                        names.join("、"),
+                        suggestion
+                            .map(|s| format!("你是不是想用 '{s}'？"))
+                            .unwrap_or_default()
+                    )
+                })
+                .with_loc(node.loc.clone()));
+            }
+            if explicit.contains_key(key) {
+                return Err(LingError::new(
+                    "DUPLICATE_ARG",
+                    format!(
+                        "组件 {} 的参数 '{}' 被重复赋值（位置参数和关键字参数各一次）。",
+                        component.name, key
+                    ),
+                )
+                .with_hint("每个参数只赋值一次。")
+                .with_loc(node.loc.clone()));
+            }
+            explicit.insert(key.clone(), *value);
+        }
+
+        let caller_kind = caller_scope.borrow().kind;
+        let child = new_scope(Some(component.closure.clone()), ScopeKind::Component);
+        let mut bound: Vec<ParamBinding> = Vec::new();
+        self.component_stack.push(component.clone());
+        if let Some(file) = &component.file {
+            self.file_stack.push(file.clone());
+        }
+        let compile_result = (|| -> Result<NodeId, LingError> {
+            for param in &component.params {
+                let value = if let Some(value) = explicit.get(&param.name) {
+                    *value
+                } else if matches!(caller_kind, ScopeKind::Root | ScopeKind::Part)
+                    && self.overrides.contains_key(&param.name)
+                {
+                    let override_value = self.overrides.get(&param.name).unwrap().clone();
+                    if !override_value.is_primitive() {
+                        return Err(LingError::new(
+                            "PARAM_INVALID",
+                            format!("参数 '{}' 的覆盖值必须是原始值或向量。", param.name),
+                        )
+                        .with_loc(param.loc.clone()));
+                    }
+                    self.state.applied_overrides.insert(param.name.clone());
+                    self.add_const(override_value, &param.loc)
+                } else {
+                    self.compile_expr(&param.default, &child)?
+                };
+                scope_define(&child, param.name.clone(), Binding::Value(value));
+                bound.push(ParamBinding {
+                    name: param.name.clone(),
+                    node: value,
+                    description: if param.description.is_empty() {
+                        None
+                    } else {
+                        Some(param.description.clone())
+                    },
+                    scope: "component",
+                    component: Some(component.name.clone()),
+                });
+            }
+            if caller_kind == ScopeKind::Root {
+                self.state.component_calls.push(ComponentCallBinding {
+                    name: component.name.clone(),
+                    params: bound.clone(),
+                });
+            }
+            let block = self.compile_block(&component.body, &child, true)?;
+            let value = block
+                .value
+                .unwrap_or_else(|| self.add_const(Value::Null, &component.loc));
+            Ok(self.wrap_asserts(value, &block.asserts))
+        })();
+        if component.file.is_some() {
+            self.file_stack.pop();
+        }
+        self.component_stack.pop();
+        compile_result
+    }
+
+    fn compile_use(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<Vec<NodeId>, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() != 2 {
+            return Err(LingError::new(
+                "USE_SYNTAX",
+                "use 的写法是 (use \"路径\")，例如 (use \"std\")。",
+            )
+            .with_hint("Ling 2 的 use 只接受字符串字面量路径。")
+            .with_loc(node.loc.clone()));
+        }
+        let Some(spec) = items[1].string() else {
+            return Err(LingError::new("TYPE_ERROR", "use 需要字符串字面量路径。")
+                .with_hint("例如：(use \"std\")。")
+                .with_loc(items[1].loc.clone()));
+        };
+        let from_file = self.current_file();
+        let loaded = self
+            .loader
+            .load(spec, from_file.as_deref())
+            .map_err(|e| e.attach_loc(&node.loc))?;
+        if self.file_stack.contains(&loaded.file) {
+            return Err(LingError::new(
+                "USE_CYCLE",
+                format!("use 出现循环引用：{}", loaded.file.display()),
+            )
+            .with_hint("检查被 use 的文件是否又直接或间接 use 了调用者。")
+            .with_loc(node.loc.clone()));
+        }
+        self.file_stack.push(loaded.file.clone());
+        let result = self.compile_block(&loaded.forms, scope, false);
+        self.file_stack.pop();
+        let block = result?;
+        Ok(block.asserts)
+    }
+
+    fn compile_color(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() != 2 {
+            return Err(LingError::new(
+                "COLOR_SYNTAX",
+                "color 的写法是 (color \"#RRGGBB\") 或 (color #RRGGBB)。",
+            )
+            .with_hint(format!(
+                "也可以使用常用颜色名：{} 等。",
+                crate::color::color_names()
+                    .into_iter()
+                    .take(12)
+                    .collect::<Vec<_>>()
+                    .join("、")
+            ))
+            .with_loc(node.loc.clone()));
+        }
+        let value = self.compile_expr(&items[1], scope)?;
+        self.state.color = Some(value);
+        Ok(())
+    }
+
+    fn compile_assert(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 2 || items.len() > 3 {
+            return Err(LingError::new(
+                "ASSERT_SYNTAX",
+                "assert 的写法是 (assert 条件) 或 (assert 条件 \"失败说明\")。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        let cond = self.compile_expr(&items[1], scope)?;
+        let message = if let Some(message_node) = items.get(2) {
+            Some(self.compile_expr(message_node, scope)?)
+        } else {
+            None
+        };
+        Ok(self.add_node(NodeKind::Assert { cond, message }, &node.loc))
+    }
+}
+
+fn parse_param_form(node: &AstNode) -> Result<CompParam, LingError> {
+    let items = node.list().unwrap_or(&[]);
+    let Some(name_node) = items.get(1) else {
+        return Err(
+            LingError::new("PARAM_SYNTAX", "param 的第一个参数必须是参数名（符号）。")
+                .with_hint("写法：(param width 100 \"宽度\")。")
+                .with_loc(node.loc.clone()),
+        );
+    };
+    let Some(name) = name_node.symbol() else {
+        return Err(
+            LingError::new("PARAM_SYNTAX", "param 的第一个参数必须是参数名（符号）。")
+                .with_hint("写法：(param width 100 \"宽度\")。")
+                .with_loc(name_node.loc.clone()),
+        );
+    };
+    if items.len() < 3 {
+        return Err(
+            LingError::new("PARAM_SYNTAX", format!("param '{name}' 缺少默认值。"))
+                .with_hint("写法：(param width 100 \"宽度\")。")
+                .with_loc(node.loc.clone()),
+        );
+    }
+    if items.len() > 4 {
+        return Err(
+            LingError::new("PARAM_SYNTAX", format!("param '{name}' 的参数过多。"))
+                .with_hint("param 只接受：名称、默认值、可选描述字符串。")
+                .with_loc(node.loc.clone()),
+        );
+    }
+    let description = if let Some(desc_node) = items.get(3) {
+        match &desc_node.kind {
+            AstKind::Str(s) => s.clone(),
+            _ => {
+                return Err(LingError::new(
+                    "PARAM_SYNTAX",
+                    format!("param '{name}' 的描述必须是字符串。"),
+                )
+                .with_hint("例如：(param width 100 \"宽度，单位 mm\")。")
+                .with_loc(desc_node.loc.clone()))
+            }
+        }
+    } else {
+        String::new()
+    };
+    Ok(CompParam {
+        name: name.to_string(),
+        default: items[2].clone(),
+        description,
+        loc: node.loc.clone(),
+    })
+}

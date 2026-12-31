@@ -119,6 +119,8 @@ fn current_summary(session: &Session) -> JsonValue {
                 "id": success.id,
                 "model": success.result["model"],
                 "kernel": success.result["kernel"],
+                "timing": success.result["timing"],
+                "irVersion": success.result["irVersion"],
             });
             if let Some(model) = success.result.get("model") {
                 out["warnings"] = model.get("warnings").cloned().unwrap_or_else(|| json!([]));

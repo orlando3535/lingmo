@@ -1,10 +1,13 @@
+#![forbid(unsafe_code)]
+
 pub mod builtins;
 pub mod color;
-pub mod env;
+pub mod compiler;
 pub mod error;
 pub mod evaluator;
 pub mod examples;
 pub mod export;
+pub mod ir;
 pub mod loader;
 pub mod mcp;
 pub mod model;

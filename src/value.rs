@@ -1,45 +1,34 @@
-use std::cell::RefCell;
-use std::path::PathBuf;
-use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use manifold3d::{CrossSection, Manifold};
 use serde_json::{json, Value as JsonValue};
 
-use crate::env::Env;
-use crate::error::{LingError, Loc};
-use crate::parser::Node;
+use crate::error::LingError;
 
+/// Runtime values of Ling 2.
+///
+/// `Value` is intentionally free of interpreter-only constructs such as
+/// components and environments. That makes it `Send + Sync`, so a compiled
+/// feature graph's evaluated nodes can be cached and shared by HTTP/MCP
+/// workers. Geometry is reference counted with `Arc`.
 #[derive(Clone)]
 pub enum Value {
     Number(f64),
     Bool(bool),
     Str(String),
     Vector(Vec<Value>),
-    Solid(Rc<Manifold>),
-    Section(Rc<CrossSection>),
-    Component(Rc<Component>),
+    Solid(Arc<Manifold>),
+    Section(Arc<CrossSection>),
     Null,
 }
 
-pub struct Component {
-    pub name: String,
-    pub params: Vec<ParamSpec>,
-    pub body: Vec<Node>,
-    /// A weak handle to the defining environment avoids reference cycles.
-    pub closure: Weak<RefCell<Env>>,
-    pub file: Option<PathBuf>,
-    pub loc: Loc,
+impl std::fmt::Debug for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.describe())
+    }
 }
 
-#[derive(Clone)]
-pub struct ParamSpec {
-    pub name: String,
-    pub default: Node,
-    pub description: String,
-    pub loc: Loc,
-}
-
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ParamRecord {
     pub name: String,
     pub value: Value,
@@ -87,7 +76,6 @@ impl Value {
             Value::Vector(items) => JsonValue::Array(items.iter().map(|v| v.to_json()).collect()),
             Value::Solid(_) => json!("<solid>"),
             Value::Section(_) => json!("<section>"),
-            Value::Component(c) => json!(format!("<component {}>", c.name)),
             Value::Null => JsonValue::Null,
         }
     }
@@ -136,7 +124,6 @@ impl Value {
             }
             Value::Solid(_) => "三维实体".to_string(),
             Value::Section(_) => "二维截面".to_string(),
-            Value::Component(c) => format!("组件 {}", c.name),
             Value::Null => "空值".to_string(),
         }
     }
@@ -149,7 +136,6 @@ impl Value {
             Value::Vector(_) => "向量",
             Value::Solid(_) => "三维实体",
             Value::Section(_) => "二维截面",
-            Value::Component(_) => "组件",
             Value::Null => "空值",
         }
     }
@@ -169,5 +155,9 @@ impl Value {
             Value::Null => false,
             _ => true,
         }
+    }
+
+    pub fn is_primitive(&self) -> bool {
+        !matches!(self, Value::Solid(_) | Value::Section(_))
     }
 }
