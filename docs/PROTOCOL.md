@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.1.0","kernel":"manifold3d 4.0.0"}
+{"ok":true,"name":"lingmo","version":"0.3.0","kernel":"manifold3d 4.0.0"}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]

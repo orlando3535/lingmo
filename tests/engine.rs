@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use lingmo::model::{build_model, BuildOptions, Engine, ModelFailure, ModelSuccess};
 use lingmo::parser::parse;
@@ -361,6 +362,131 @@ fn geometry_kind_is_checked_at_compile_time() {
     let runtime = failure("(part \"p\" (if false (box [1 1 1]) (circle 5)))");
     assert_eq!(error_code(&runtime), "NOT_A_SOLID");
     assert_eq!(runtime.json["errors"][0]["phase"].as_str(), Some("eval"));
+}
+
+#[test]
+fn length_and_angle_dimensions_are_checked() {
+    let valid = [
+        "(part \"p\" (box [1in 2cm 10mm]))",
+        "(part \"p\" (cylinder :h 10cm :r 5mm :seg 64))",
+        "(part \"p\" (scale 2 (box [10 10 10])))",
+        "(part \"p\" (rotate 90 (box [10 10 10])))",
+        "(part \"p\" (rotate [90deg 45 0] (box [10 10 10])))",
+        "(part \"p\" (move [1cm 2 3] (box [1 1 1])))",
+        "(part \"p\" (fillet (box [10 10 10]) :r 2mm :seg 24))",
+        "(part \"p\" (ring (box [1 1 1]) :count 4 :radius 2cm :angle 90deg))",
+        "(part \"p\" (pattern (box [1 1 1]) :count 2 :step [1cm 0 0]))",
+        "(part \"p\" (extrude (circle 5mm) :h 1cm :twist 45deg))",
+        "(part \"p\" (revolve (square [5 10]) :angle 360deg))",
+        "(part \"p\" (box [(* 2 5mm) 10 10]))",
+        "(part \"p\" (box [(* 2mm 5) 10 10]))",
+        "(part \"p\" (box [(/ 10mm 2) 10 10]))",
+        "(part \"p\" (box [(* 10mm (sin 30)) 10 10]))",
+        "(part \"p\" (box [(* 10mm (sin 30deg)) 10 10]))",
+        "(part \"p\" (box [(if true 1mm 2mm) 10 10]))",
+        "(part \"p\" (box [1 2 3]))",
+    ];
+    for source in valid {
+        build(source);
+    }
+
+    let invalid = [
+        ("(part \"p\" (box [10deg 20 30]))", "UNIT_MISMATCH"),
+        ("(part \"p\" (box [(+ 1mm 2deg) 3 4]))", "UNIT_MISMATCH"),
+        (
+            "(part \"p\" (move [10deg 0 0] (box [10 10 10])))",
+            "UNIT_MISMATCH",
+        ),
+        (
+            "(part \"p\" (rotate [10mm 0 0] (box [10 10 10])))",
+            "UNIT_MISMATCH",
+        ),
+        (
+            "(part \"p\" (rotate [90mm 0 0] (box [1 1 1])))",
+            "UNIT_MISMATCH",
+        ),
+        (
+            "(part \"p\" (fillet (box [10 10 10]) :r 2deg))",
+            "UNIT_MISMATCH",
+        ),
+        (
+            "(part \"p\" (ring (box [1 1 1]) :radius 2deg))",
+            "UNIT_MISMATCH",
+        ),
+        (
+            "(part \"p\" (cylinder :h 10mm :r 5mm :seg 64mm))",
+            "UNIT_MISMATCH",
+        ),
+        ("(part \"p\" (scale 2deg (box [2 2 2])))", "UNIT_MISMATCH"),
+        (
+            "(part \"p\" (extrude (circle 5) :h 2mm :twist 30mm))",
+            "UNIT_MISMATCH",
+        ),
+        (
+            "(part \"p\" (assert (> 1mm 1deg)) (box [1 1 1]))",
+            "UNIT_MISMATCH",
+        ),
+        ("(part \"p\" (box [(* 1mm 1mm) 1 1]))", "UNIT_MISMATCH"),
+        ("(part \"p\" (box [(/ 1mm 1deg) 1 1]))", "UNIT_MISMATCH"),
+        ("(part \"p\" (box [(/ 1mm 2mm) 1 1]))", "UNIT_MISMATCH"),
+        (
+            "(part \"p\" (box [(if true 1mm 2deg) 1 1]))",
+            "UNIT_MISMATCH",
+        ),
+        ("(part \"p\" (box [(sin 30mm) 1 1]))", "UNIT_MISMATCH"),
+    ];
+    for (source, expected) in invalid {
+        let failure = failure(source);
+        assert_eq!(error_code(&failure), expected, "source: {source}");
+        assert_eq!(
+            failure.json["errors"][0]["phase"].as_str(),
+            Some("compile"),
+            "source: {source}"
+        );
+        assert!(
+            failure.json["errors"][0]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("长度")
+                    || message.contains("角度")
+                    || message.contains("维度")),
+            "source: {source}"
+        );
+    }
+}
+
+#[test]
+fn kernel_surface_smoke_tests() {
+    for source in [
+        "(part \"t\" (torus :r 20 :r2 4 :seg 32))",
+        "(part \"p\" (extrude (slice (box [10 10 10]) :z 5) :h 2))",
+        "(part \"p\" (extrude (project (box [10 10 10])) :h 2))",
+        "(part \"p\" (extrude (offset (square [10 10]) :d 2) :h 5))",
+        "(part \"p\" (extrude (pattern (circle 2) :count 3 :step [10 0]) :h 1))",
+        "(part \"p\" (extrude (ring (square [2 2]) :count 4 :radius 10) :h 1))",
+        "(part \"p\" (extrude (union (square [5 5]) (move [2 2] (square [5 5]))) :h 3))",
+        "(part \"p\" (extrude (subtract (square [10 10]) (circle 2)) :h 3))",
+        "(part \"p\" (extrude (intersect (square [10 10]) (circle 6)) :h 3))",
+    ] {
+        let success = build(source);
+        assert!(volume(&success) > 0.0, "source: {source}");
+    }
+}
+
+#[test]
+fn engine_accepts_an_injected_kernel() {
+    let kernel = lingmo::kernel::default_kernel();
+    assert_eq!(kernel.name(), "manifold");
+    assert!(kernel.version().starts_with("manifold3d"));
+
+    let engine = Engine::with_kernel(Arc::new(lingmo::kernel::ManifoldKernel));
+    let success = engine
+        .build(BuildOptions {
+            source: Some("(part \"p\" (box [2 3 4]))".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!((volume(&success) - 24.0).abs() < 1e-9);
+    assert_eq!(success.result["kernel"], kernel.version());
 }
 
 #[test]

@@ -60,10 +60,10 @@ PNG（给 AI 看）+ 结构化 JSON（给 AI 读）
 ```rust
 enum Value {
   Number(f64), Bool(bool), Str(String), Vector(Vec<Value>),
-  Solid(Arc<Manifold>), Section(Arc<CrossSection>), Null
+  Solid(SolidShape), Section(SectionShape), Null
 }
 ```
-- 几何用 `Arc` 共享，布尔/变换产生新值，不复制顶点。
+- 几何用内核不透明句柄共享（内部是 `Arc`），布尔/变换产生新值，不复制顶点。
 - `Value` 不包含解释器专用类型（组件、环境），因此是 `Send + Sync`。
 - `Value::to_json()` 用于参数和结果展示；`Geometry` 序列化为占位字符串。
 
@@ -91,24 +91,28 @@ enum Value {
 - `build_model()` 是进程级全局引擎的兼容入口。
 - 错误都收敛为 `LingError { code, message, hint, loc, phase, details }`；`snippet` 在模型层补上。
 
+### `dimension.rs`
+- 在 IR 上运行 Length/Angle 维度推断，结果写回 `Node.dim`。
+- 显式单位后缀保留维度；无单位数字/参数按上下文推断；`UNIT_MISMATCH` 为编译期错误。
+- 支持指数代数（`L^2`、`L·A^-1`）、向量元素统一维度，以及几何/角度/无量纲参数约束。
+
+### `kernel.rs`
+- `Kernel` trait 定义全部高层几何操作、度量与网格化；`SolidShape`/`SectionShape` 是不透明句柄。
+- `ManifoldKernel` 实现网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移、布尔、变换、切片、投影。
+- 这是唯一直接调用 `manifold3d` 的引擎模块；未来 B-rep/OCCT 实现同一 trait。
+
 ### `builtins.rs`
 - `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
 - 参数解析统一用 `Args { pos, kw }`，每个操作显式校验未知关键字和位置参数数量。
-- 几何值构造后立刻包成 `Value::Solid`/`Section`。
-- 关键操作的语义：
-  - `fillet`：实体用 `minkowski_difference(sphere(r))` 再 `minkowski_sum(sphere(r))`（开运算）；截面用两次 `offset`。
-  - `chamfer`：实体用八面体作为结构元做开运算；截面用 `JoinType::Bevel` 两次 offset。
-  - `shell`：`solid - erosion(solid, sphere(t))`。
-  - `ring`：副本先平移 `(radius, 0, z)` 再绕 Z 旋转。
-  - `pattern`：逐副本平移后 batch union。
-  - `revolve`：沿用 Manifold 约定，轮廓 x=半径、y=高度，绕 Y 轴旋转后以 Z 为高度轴。
+- 几何操作全部交给 `kernel: &dyn Kernel`；builtins 只做参数校验、结果包装和数学运算。
+- `pattern`/`ring` 用内核的平移/旋转/并集组合；`fillet`/`chamfer`/`shell`/`offset` 直接调用内核的高层特征方法。
 
 ### `model.rs`
 构建管线：
 
 1. 解析根文件，得到 AST。
 2. 编译为 `Program` 功能图（编译期符号解析、组件内联、参数绑定）。
-3. 用 `GraphEvaluator` + `NodeCache` 求值颜色与根节点，取得最终 `Solid`。
+3. 用 `GraphEvaluator` + `NodeCache` 求值颜色与根节点，取得最终 `SolidShape`；度量、包围盒、网格化全部通过 `Kernel`。
 4. 检查：
    - 最终值必须是 Solid；
    - 所有 API 参数覆盖都被使用，否则 `UNKNOWN_PARAM`；
@@ -120,7 +124,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.2"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.3"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -219,8 +223,8 @@ pub struct LingError {
 
 ## 8. 未来工作
 
-1. **Kernel ABI / B-rep 后端**：把 builtins 对 `manifold3d` 的直接调用收敛到 Kernel trait；Manifold 网格后端用于快速预览，OCCT/Truck 后端用于精确特征、STEP 导出、工程图。Ling 语法不变。
-2. **静态类型与单位系统**：Length/Angle/Vec3/Solid/Section 的编译期推导与检查；当前是动态类型 + 运行期结构化错误。
+1. **B-rep 后端**：Kernel ABI 已落地；下一步实现 OCCT/Truck 后端（精确 B-rep、STEP 导出、工程图）。Manifold 网格后端用于快速预览。
+2. **泛型/ADT 类型系统**：几何种类 + Length/Angle 维度检查已落地；泛型组件、代数数据类型、函数值与闭包仍未完成。
 3. **运行时/字节码与一等函数**：在功能图之上增加调用层，恢复递归组件、闭包值，并支持常量折叠/并行调度。
 4. **组件库**：在 `lib/` 里增加螺钉柱、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数和 `assert`。
 5. **装配体/多色**：`part` 返回多个独立实体和材质；渲染器/导出器支持材质组。

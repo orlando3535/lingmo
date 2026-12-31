@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::builtins;
+use crate::dimension::{self, NumberUnit};
 use crate::error::{suggest, LingError, Loc};
 use crate::ir::{
     node_hash, ComponentCallBinding, Node, NodeId, NodeKind, ParamBinding, Program, Type,
@@ -93,6 +94,10 @@ struct CompParam {
 struct CompiledArgs {
     pos: Vec<NodeId>,
     kw: Vec<(String, NodeId)>,
+    /// Whether each positional argument was written as a numeric literal.
+    pos_literals: Vec<bool>,
+    /// Whether each keyword argument's value was written as a numeric literal.
+    kw_literals: Vec<bool>,
 }
 
 struct CompileState {
@@ -172,7 +177,7 @@ impl<'a> Compiler<'a> {
             }
         }
         let dependencies = compiler.loader.used_files();
-        Ok(Program {
+        let mut program = Program {
             nodes: compiler.nodes,
             root,
             params: compiler.state.params,
@@ -181,7 +186,9 @@ impl<'a> Compiler<'a> {
             color: compiler.state.color,
             dependencies,
             applied_overrides: compiler.state.applied_overrides,
-        })
+        };
+        dimension::infer_program(&mut program)?;
+        Ok(program)
     }
 
     fn current_file(&self) -> Option<PathBuf> {
@@ -197,6 +204,9 @@ impl<'a> Compiler<'a> {
             loc: loc.clone(),
             hash: hash.clone(),
             ty,
+            dim: dimension::Dim::None,
+            unit: None,
+            arg_literals: Vec::new(),
         });
         self.hashes.push(hash);
         self.types.push(ty);
@@ -351,18 +361,33 @@ impl<'a> Compiler<'a> {
     }
 
     fn add_const(&mut self, value: Value, loc: &Loc) -> NodeId {
-        self.add_node(NodeKind::Const(value), loc)
+        let is_number = matches!(value, Value::Number(_));
+        let id = self.add_node(NodeKind::Const(value), loc);
+        if is_number {
+            self.nodes[id.index()].unit = Some(NumberUnit::Unspecified);
+        }
+        id
+    }
+
+    fn add_number(&mut self, value: f64, unit: NumberUnit, loc: &Loc) -> NodeId {
+        let id = self.add_const(Value::Number(value), loc);
+        self.nodes[id.index()].unit = Some(unit);
+        id
     }
 
     fn add_op(&mut self, name: &str, args: CompiledArgs, loc: &Loc) -> NodeId {
-        self.add_node(
+        let mut arg_literals = args.pos_literals;
+        arg_literals.extend(args.kw_literals);
+        let id = self.add_node(
             NodeKind::Op {
                 name: name.to_string(),
                 pos: args.pos,
                 kw: args.kw,
             },
             loc,
-        )
+        );
+        self.nodes[id.index()].arg_literals = arg_literals;
+        id
     }
 
     fn wrap_asserts(&mut self, mut value: NodeId, asserts: &[NodeId]) -> NodeId {
@@ -425,7 +450,7 @@ impl<'a> Compiler<'a> {
 
     fn compile_expr(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
         match &node.kind {
-            AstKind::Number(n) => Ok(self.add_const(Value::Number(*n), &node.loc)),
+            AstKind::Number(n, unit) => Ok(self.add_number(*n, *unit, &node.loc)),
             AstKind::Str(s) => Ok(self.add_const(Value::Str(s.clone()), &node.loc)),
             AstKind::Bool(b) => Ok(self.add_const(Value::Bool(*b), &node.loc)),
             AstKind::Vector(items) => {
@@ -464,9 +489,9 @@ impl<'a> Compiler<'a> {
             };
         }
         match name {
-            "pi" => return Ok(self.add_const(Value::Number(std::f64::consts::PI), loc)),
-            "tau" => return Ok(self.add_const(Value::Number(std::f64::consts::TAU), loc)),
-            "e" => return Ok(self.add_const(Value::Number(std::f64::consts::E), loc)),
+            "pi" => return Ok(self.add_number(std::f64::consts::PI, NumberUnit::Scalar, loc)),
+            "tau" => return Ok(self.add_number(std::f64::consts::TAU, NumberUnit::Scalar, loc)),
+            "e" => return Ok(self.add_number(std::f64::consts::E, NumberUnit::Scalar, loc)),
             _ => {}
         }
         if let Some(def) = builtins::resolve(name) {
@@ -496,8 +521,8 @@ impl<'a> Compiler<'a> {
 
     fn split_args(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<CompiledArgs, LingError> {
         let items = node.list().unwrap_or(&[]);
-        let mut pos_nodes: Vec<&AstNode> = Vec::new();
-        let mut kw_nodes: Vec<(String, &AstNode)> = Vec::new();
+        let mut pos_nodes: Vec<(&AstNode, bool)> = Vec::new();
+        let mut kw_nodes: Vec<(String, &AstNode, bool)> = Vec::new();
         let mut seen = HashSet::new();
         let mut i = 1;
         while i < items.len() {
@@ -528,24 +553,37 @@ impl<'a> Compiler<'a> {
                         .with_hint(format!("写法：:{name} 值。"))
                         .with_loc(item.loc.clone()));
                     }
-                    kw_nodes.push((name.clone(), value_node));
+                    kw_nodes.push((
+                        name.clone(),
+                        value_node,
+                        matches!(value_node.kind, AstKind::Number(_, _)),
+                    ));
                     i += 2;
                 }
                 _ => {
-                    pos_nodes.push(item);
+                    pos_nodes.push((item, matches!(item.kind, AstKind::Number(_, _))));
                     i += 1;
                 }
             }
         }
         let mut pos = Vec::with_capacity(pos_nodes.len());
-        for n in pos_nodes {
+        let mut pos_literals = Vec::with_capacity(pos_nodes.len());
+        for (n, literal) in pos_nodes {
             pos.push(self.compile_expr(n, scope)?);
+            pos_literals.push(literal);
         }
         let mut kw = Vec::with_capacity(kw_nodes.len());
-        for (name, n) in kw_nodes {
+        let mut kw_literals = Vec::with_capacity(kw_nodes.len());
+        for (name, n, literal) in kw_nodes {
             kw.push((name, self.compile_expr(n, scope)?));
+            kw_literals.push(literal);
         }
-        Ok(CompiledArgs { pos, kw })
+        Ok(CompiledArgs {
+            pos,
+            kw,
+            pos_literals,
+            kw_literals,
+        })
     }
 
     fn compile_call(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {

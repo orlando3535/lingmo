@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
+use crate::dimension::{Dim, NumberUnit};
 use crate::error::Loc;
 use crate::value::Value;
 
@@ -84,6 +85,13 @@ pub struct Node {
     pub loc: Loc,
     pub hash: String,
     pub ty: Type,
+    /// Resolved Length/Angle dimension (filled by the dimension pass).
+    pub dim: Dim,
+    /// Unit suffix of a numeric literal, preserved for static unit inference.
+    pub unit: Option<NumberUnit>,
+    /// For Op nodes: whether each positional/keyword argument was written as a
+    /// direct numeric literal. Used to infer unitless scalar factors.
+    pub arg_literals: Vec<bool>,
 }
 
 #[derive(Clone)]
@@ -271,6 +279,8 @@ impl Program {
                     "id": id,
                     "hash": node.hash,
                     "type": node.ty.describe(),
+                    "dimension": node.dim.describe(),
+                    "unit": node.unit.map(|unit| unit.describe()),
                     "loc": { "file": node.loc.file, "line": node.loc.line, "col": node.loc.col },
                     "summary": format_node(&node.kind),
                     "node": kind

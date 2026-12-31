@@ -1,9 +1,7 @@
-use std::sync::Arc;
-
-use manifold3d::{CrossSection, Manifold};
 use serde_json::{json, Value as JsonValue};
 
 use crate::error::LingError;
+use crate::kernel::{SectionShape, SolidShape};
 
 /// Runtime values of Ling 2.
 ///
@@ -17,8 +15,8 @@ pub enum Value {
     Bool(bool),
     Str(String),
     Vector(Vec<Value>),
-    Solid(Arc<Manifold>),
-    Section(Arc<CrossSection>),
+    Solid(SolidShape),
+    Section(SectionShape),
     Null,
 }
 

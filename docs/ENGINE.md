@@ -1,17 +1,20 @@
 # Ling 2 编译器与增量引擎
 
 从 0.2.0 起，Ling 不再是「边读边执行」的树遍历解释器。源码先被编译成一张**内容寻址的功能图（feature graph IR）**，再由增量求值器执行。  
+0.3.0 又加入 Length/Angle 维度检查与 Kernel ABI：几何内核可替换，静态单位错误在编译期暴露。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
 Ling source
-  → parser (AST + locations)
+  → parser (AST + locations + unit suffix)
   → compiler (resolve names, inline components, build DAG, content hash every node)
+  → geometry-kind checker (Solid/Section/Number/Vector/...)
+  → dimension checker (Length/Angle algebra, unit inference)
   → Program IR
   → lazy graph evaluator (Select/Seq/Assert)
   → content-addressed NodeCache
-  → Manifold geometry + metrics + mesh
-  → PNG / STL / OBJ / HTTP / MCP
+  → Kernel ABI → ManifoldKernel (or a future B-rep kernel)
+  → metrics + mesh → PNG / STL / OBJ / HTTP / MCP
 ```
 
 ## 1. IR
@@ -60,8 +63,9 @@ enum NodeKind {
 当前静态检查范围：
 - ✅ 名字/操作/组件参数/重复关键字/路径/组件递归/参数名覆盖
 - ✅ **几何种类推断与检查**：Number/Bool/Str/Vector/Solid/Section/Null/Any；`extrude`/`revolve` 要求截面，`shell`/`slice`/`project` 要求实体，`offset` 要求截面，布尔运算不允许混用实体与截面，`part`/最终结果在编译期拒绝确定的非实体
-- ⏳ **长度/角度维度系统**：数值目前仍是 Number；“Length/Angle 的代数与单位检查”是下一步
-- ⏳ 向量维度检查、代数数据类型、泛型、用户自定义函数值、闭包作为值：未实现；目前只有参数化组件（编译期内联）
+- ✅ **Length/Angle 维度代数**：显式单位后缀保留维度；无单位数字/参数按上下文推断；`+`/`-`/比较要求同维度；`*`/`/` 做维度指数运算；`sin/cos/tan` 要求角度，`rotate/twist/ring :angle` 要求角度，`seg/count/scale/miter` 要求无量纲；向量元素维度随向量一起推断；冲突返回 `UNIT_MISMATCH`
+- ✅ **向量维度**：`[x y z]` 所有数值元素通过同一维度变量统一；`box`/`move`/`pattern :step` 推断长度，`rotate` 推断角度，`scale`/`mirror` 推断无量纲
+- ⏳ 代数数据类型、泛型、用户自定义函数值、闭包作为值：未实现；目前只有参数化组件（编译期内联）
 
 ## 3. 求值器
 
@@ -70,9 +74,9 @@ enum NodeKind {
 - 递归求值节点，但**只求值根节点与断言实际可达的部分**；
 - 局部 memo（`NodeId → Value`）避免同一构建内的重复计算；
 - 全局 `NodeCache` 以节点 hash 为 key：
-  - `get` 命中即复用几何（`Value::Solid(Arc<Manifold>)`）；
+  - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-2|ir2|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-3|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
@@ -90,6 +94,52 @@ let second = engine.build(BuildOptions { source: Some(src), params: h2, ..Defaul
 
 `build_model` 是使用进程级全局 `Engine` 的兼容入口，所以 HTTP 服务器和 MCP 服务器天然共享缓存：修改一个参数时，未受影响的子树直接命中。
 
+## 3.1 Length/Angle 维度系统
+
+`src/dimension.rs` 在 IR 构建后运行，结果写回每个节点的 `dim`：
+
+- **显式单位**：
+  - `mm/cm/m/um/in/ft` → Length，数值归一化到 mm；
+  - `deg/rad` → Angle，数值归一化到度；
+  - 无后缀数字 → 未指定，按上下文推断。
+- **几何约束**：`box/square` 尺寸、`cylinder/cone/sphere/torus/circle` 半径高度、`extrude :h`、`poly` 顶点、`move`、`pattern :step`、`ring :radius`、`slice :z`、`fillet/chamfer/shell/offset` 距离都是 Length。
+- **角度约束**：`rotate`、`extrude :twist`、`revolve :angle`、`ring :angle`、`sin/cos/tan` 的参数都是 Angle。
+- **无量纲约束**：`seg/count/div`、`scale`、`mirror` 方向、`offset :miter`、三角函数的输出、`sqrt` 的标量输入。
+- **代数**：`+`/`-`/比较/`min`/`max`/`clamp`/`lerp`/`hypot` 统一操作数维度；`*` 相加指数、`/` 相减指数。例如 `1mm * 1mm` 是 `L^2`，`1mm / 1deg` 是 `L·A^-1`。
+- **推断策略**：无单位数字和参数先作为维度变量；几何/角度约束绑定它们；`*`/`/` 中直接书写的无单位字面量优先当作标量因子（例如 `(* 2 wall)`），而参数引用的维度由其他用途推断。
+- **错误**：`UNIT_MISMATCH`，编译期阶段，带行列和 `snippet`；例如 `box [10deg 20 30]`、`rotate [10mm 0 0]`、`seg 64mm`。
+- **未约束的维度变量**默认无量纲；显式错误优先于静默接受。
+
+## 3.2 Kernel ABI
+
+`src/kernel.rs` 定义了 `Kernel` trait 和两个不透明句柄：
+
+```rust
+pub struct SolidShape(Arc<dyn Any + Send + Sync>);
+pub struct SectionShape(Arc<dyn Any + Send + Sync>);
+
+pub trait Kernel: Send + Sync {
+    fn cube_solid(...) -> SolidShape;
+    fn union_solids(&self, shapes: &[&SolidShape]) -> SolidShape;
+    fn fillet_solid(...) -> Result<SolidShape, KernelError>;
+    fn solid_volume(&self, solid: &SolidShape) -> f64;
+    fn solid_mesh(&self, solid: &SolidShape) -> Mesh;
+    // ...
+}
+```
+
+- `ManifoldKernel` 是第一个实现，包含网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移、度量与网格化。
+- `Value::Solid(SolidShape)` / `Value::Section(SectionShape)` 与 builtins、model、render 都不再知道 `manifold3d` 类型。
+- `Engine::new()` 使用默认 Manifold；`Engine::with_kernel(Arc<dyn Kernel>)` 可注入另一个后端。节点缓存 namespace 包含内核名字和版本。
+- 未来的 OCCT/B-rep 后端只需实现同一组高层操作，返回自己的 `SolidShape`/`SectionShape` 内部对象；语言、编译器、IR、缓存和工具链不需要改。
+
+## 3.3 几何内核隔离边界
+
+- `builtins.rs` 中已无 `manifold3d` 直接调用；所有几何操作经 `kernel` 参数进入 trait。
+- `model.rs` 的度量、空实体检查、包围盒、网格提取同样通过 trait。
+- `kernel.rs` 是当前唯一允许引用 Manifold 类型的引擎模块（另有测试中的默认内核构造）。
+- `supports_step()` 已预留给支持 STEP 的 B-rep 后端；当前返回 false。
+
 ## 4. 检查编译产物
 
 ```powershell
@@ -104,15 +154,15 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：23 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：26 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
 ## 6. 仍是路线图的部分（不要误称已完成）
 
-- **完整静态类型/单位系统**：目前已做几何种类检查；Length/Angle 的维度代数、向量维度与泛型仍未完成；
+- **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
 - **字节码/SSA 后端与优化**：常量折叠、公共子表达式消除、并行调度；
-- **几何内核 ABI**：当前 builtins 仍直接调用 `manifold3d`；B-rep/STEP 后端需要把几何操作抽象成 Kernel trait；
+- **B-rep/OCCT 后端**：Kernel trait 与 Manifold 实现已完成，但第二个 B-rep/STEP 内核尚未实现；
 - **递归组件/一等函数**：目前只有参数化组件内联；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 

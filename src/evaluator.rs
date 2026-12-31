@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use crate::builtins::{self, Args};
 use crate::error::LingError;
 use crate::ir::{Node, NodeId, NodeKind, Program};
+use crate::kernel::Kernel;
 use crate::value::Value;
 
 struct CacheInner {
@@ -74,6 +75,7 @@ impl NodeCache {
 pub struct GraphEvaluator<'a> {
     program: &'a Program,
     cache: &'a NodeCache,
+    kernel: &'a dyn Kernel,
     local: HashMap<NodeId, Value>,
     pub cache_hits: u64,
     pub cache_misses: u64,
@@ -81,10 +83,11 @@ pub struct GraphEvaluator<'a> {
 }
 
 impl<'a> GraphEvaluator<'a> {
-    pub fn new(program: &'a Program, cache: &'a NodeCache) -> Self {
+    pub fn new(program: &'a Program, cache: &'a NodeCache, kernel: &'a dyn Kernel) -> Self {
         Self {
             program,
             cache,
+            kernel,
             local: HashMap::new(),
             cache_hits: 0,
             cache_misses: 0,
@@ -137,6 +140,7 @@ impl<'a> GraphEvaluator<'a> {
                     args_kw.insert(key.clone(), self.eval(*value)?);
                 }
                 builtins::call_builtin(
+                    self.kernel,
                     def,
                     Args {
                         pos: args_pos,

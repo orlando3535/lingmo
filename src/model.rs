@@ -12,25 +12,12 @@ use crate::compiler::Compiler;
 use crate::error::{snippet_for, LingError};
 use crate::evaluator::{GraphEvaluator, NodeCache};
 use crate::ir::ParamBinding;
+use crate::kernel::{self, Kernel};
 use crate::loader::{find_package_root, hash_text, Loader, MAX_SOURCE_BYTES};
 use crate::parser::parse;
 use crate::value::{ParamRecord, Value};
 
-#[derive(Clone, Debug)]
-pub struct Mesh {
-    pub positions: Vec<f64>,
-    pub normals: Option<Vec<f64>>,
-    pub indices: Vec<u32>,
-}
-
-impl Mesh {
-    pub fn triangle_count(&self) -> usize {
-        self.indices.len() / 3
-    }
-    pub fn vertex_count(&self) -> usize {
-        self.positions.len() / 3
-    }
-}
+pub use crate::kernel::Mesh;
 
 #[derive(Debug)]
 pub struct ModelSuccess {
@@ -80,14 +67,25 @@ impl Default for BuildOptions {
 #[derive(Clone)]
 pub struct Engine {
     cache: Arc<NodeCache>,
+    kernel: Arc<dyn Kernel>,
 }
 
 impl Engine {
     pub fn new() -> Self {
-        let namespace = format!("lingmo-2|ir2|{}", kernel_version_string());
+        Self::with_kernel(Arc::new(kernel::ManifoldKernel))
+    }
+
+    /// Build an engine on a specific geometry backend.
+    pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
+        let namespace = format!("lingmo-3|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
+            kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
         }
+    }
+
+    pub fn kernel(&self) -> &dyn Kernel {
+        self.kernel.as_ref()
     }
 
     pub fn cache_capacity(&self) -> usize {
@@ -245,7 +243,7 @@ impl Engine {
         };
 
         let eval_start = Instant::now();
-        let mut evaluator = GraphEvaluator::new(&program, &self.cache);
+        let mut evaluator = GraphEvaluator::new(&program, &self.cache, self.kernel.as_ref());
         let color = match program.color {
             Some(color_id) => match evaluator.eval(color_id) {
                 Ok(Value::Str(raw)) => match normalize_color(&raw) {
@@ -345,16 +343,15 @@ impl Engine {
             }
         };
 
-        if let Err(err) = solid.status() {
+        if let Err(err) = self.kernel.status(&solid) {
             return Err(failure_with_error(
-                LingError::new("GEOMETRY_ERROR", format!("几何内核报告错误：{err}"))
-                    .with_hint("请检查最近的构造、布尔运算或尺寸参数。"),
+                LingError::from(err),
                 Some(&source),
                 &root_file,
                 Some(&loader),
             ));
         }
-        if solid.is_empty() {
+        if self.kernel.is_empty_solid(&solid) {
             return Err(failure_with_error(
                 LingError::new("EMPTY_MODEL", "最终几何体是空的。").with_hint(
                     "常见原因：差集把实体全部切掉了、尺寸为负/为零、旋转后没有重叠、半径过大。",
@@ -366,7 +363,7 @@ impl Engine {
         }
 
         let extract_start = Instant::now();
-        let mesh = extract_mesh(&solid);
+        let mesh = self.kernel.solid_mesh(&solid);
         if mesh.indices.is_empty() {
             return Err(failure_with_error(
                 LingError::new("EMPTY_MODEL", "最终几何体没有网格数据。")
@@ -376,7 +373,7 @@ impl Engine {
                 Some(&loader),
             ));
         }
-        let bbox = match solid.bounding_box() {
+        let bbox = match self.kernel.solid_bounding_box(&solid) {
             Some(bb) => bb,
             None => {
                 return Err(failure_with_error(
@@ -388,18 +385,17 @@ impl Engine {
                 ))
             }
         };
-        let min = bbox.min();
-        let max = bbox.max();
+        let (min, max) = bbox;
         let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
         let center = [
             (max[0] + min[0]) / 2.0,
             (max[1] + min[1]) / 2.0,
             (max[2] + min[2]) / 2.0,
         ];
-        let volume = solid.volume();
-        let surface_area = solid.surface_area();
+        let volume = self.kernel.solid_volume(&solid);
+        let surface_area = self.kernel.solid_surface_area(&solid);
         let centroid = compute_centroid(&mesh.positions, &mesh.indices);
-        let bodies = solid.decompose().len();
+        let bodies = self.kernel.solid_decompose_count(&solid);
         let extract_ms = extract_start.elapsed().as_secs_f64() * 1000.0;
 
         let name = program
@@ -436,7 +432,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.2\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.3\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")
@@ -460,7 +456,7 @@ impl Engine {
             "triangles": mesh.triangle_count(),
             "vertices": mesh.vertex_count(),
             "bodies": bodies,
-            "genus": round_to(solid.genus() as f64, 6),
+            "genus": round_to(self.kernel.solid_genus(&solid) as f64, 6),
             "units": { "length": "mm", "area": "mm^2", "volume": "mm^3" },
         });
         let model = json!({
@@ -481,7 +477,7 @@ impl Engine {
             "model": model,
             "source": source,
             "file": if root_file == Path::new("<inline>") { JsonValue::Null } else { json!(root_file.to_string_lossy()) },
-            "kernel": kernel_version_string(),
+            "kernel": self.kernel.version(),
             "timing": {
                 "compileMs": round_to(compile_ms, 2),
                 "evaluateMs": round_to(evaluate_ms, 2),
@@ -590,42 +586,6 @@ fn hash_mesh(mesh: &Mesh) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-fn extract_mesh(solid: &manifold3d::Manifold) -> Mesh {
-    let normals_shape = solid.calculate_normals(30.0);
-    let (props, n_props, tri_verts) = normals_shape.to_mesh_f64();
-    if n_props < 3 {
-        return Mesh {
-            positions: Vec::new(),
-            normals: None,
-            indices: Vec::new(),
-        };
-    }
-    let vertex_count = props.len() / n_props;
-    let mut positions = Vec::with_capacity(vertex_count * 3);
-    let mut normals = if n_props >= 6 {
-        Some(Vec::with_capacity(vertex_count * 3))
-    } else {
-        None
-    };
-    for i in 0..vertex_count {
-        let base = i * n_props;
-        positions.push(props[base]);
-        positions.push(props[base + 1]);
-        positions.push(props[base + 2]);
-        if let Some(normals) = &mut normals {
-            normals.push(props[base + 3]);
-            normals.push(props[base + 4]);
-            normals.push(props[base + 5]);
-        }
-    }
-    let indices: Vec<u32> = tri_verts.iter().map(|v| *v as u32).collect();
-    Mesh {
-        positions,
-        normals,
-        indices,
-    }
-}
-
 fn error_json(
     err: &LingError,
     source: &str,
@@ -680,6 +640,5 @@ fn warning_json(code: &str, message: &str) -> JsonValue {
 }
 
 pub fn kernel_version_string() -> String {
-    let version = manifold3d::manifold_version();
-    format!("manifold3d {}.{}.{}", version[0], version[1], version[2])
+    kernel::default_kernel().version()
 }

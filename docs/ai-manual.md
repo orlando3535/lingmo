@@ -17,7 +17,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
   (box [w 30 10]))
 ```
 
-- 默认单位：**mm**；角度：**度**。也支持 `10mm`、`2cm`、`1in`、`90deg`、`rad`。
+- 默认单位：建模输出以 **mm / 度** 计；也支持 `10mm`、`2cm`、`1in`、`90deg`、`rad`。无单位数字会按位置推断为长度/角度/无量纲，冲突会在编译期报 `UNIT_MISMATCH`（例如旋转角度写成 `90mm`、或 `box [10deg 20 30]`）。
 - 坐标系：**Z 向上**。
 - 默认放置（与 OpenSCAD 一致）：
   - `box [x y z]`：从原点向 +X/+Y/+Z 展开；` :center true` 时以原点为中心
@@ -243,6 +243,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 - `EMPTY_MODEL`：布尔运算把模型切空了
 - `ASSERTION_FAILED`：模型里的 `assert` 没通过
 - `GEOMETRY_ERROR`：内核错误（检查最近构造）
+- `UNIT_MISMATCH`：Length/Angle 维度不匹配（编译期错误）
 - `NOT_A_SOLID` / `NO_MODEL`：最后结果不是实体或没有几何
 - `UNKNOWN_PARAM`：`params` 里有模型未使用的参数名；查看 `model.params` 中的可用名字
 
@@ -257,7 +258,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 ## 7. 约定与限制
 
 - 颜色是**模型级**属性；目前不做多色装配。
-- 当前几何内核是三角网格 CSG（Manifold）。STL/OBJ 是主要导出格式；STEP/B-rep 与精确圆弧/样条面在路线图上。
+- 几何操作已隔离在 `Kernel` trait 后面，当前默认实现是 Manifold 网格 CSG；STL/OBJ 是主要导出格式。B-rep/STEP 与精确圆弧/样条面需要实现第二个 Kernel，仍在路线图上。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
 - 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。

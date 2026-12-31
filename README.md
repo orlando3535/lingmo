@@ -5,7 +5,7 @@
 LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模引擎。它把「产品建模」拆成一组 AI 能可靠调用的原语：
 
 - **Ling**：面向 LLM 设计的建模语言（S 表达式、参数化、可复用组件、自检、单位安全）
-- **引擎**：Rust + Manifold 几何内核（WASM 内核的 Rust 绑定），做布尔、变换、阵列、倒圆/倒角、抽壳
+- **引擎**：Rust + Kernel ABI；当前后端是 Manifold 网格 CSG，做布尔、变换、阵列、倒圆/倒角、抽壳；B-rep/OCCT 可替换后端
 - **反馈**：每次构建都返回体积/表面积/包围盒/质心/连通体/亏格/三角面数 + 渲染图 + 结构化错误
 - **接口**：MCP（AI 直接调用）、CLI、可选无头 HTTP API——**引擎本身没有界面**
 - **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ
@@ -31,7 +31,8 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 ## 特性
 
 - **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
-- **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载；几何种类（Solid/Section/Number/Vector/…）在编译期推断并检查。
+- **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载；几何种类（Solid/Section/Number/Vector/…）与 Length/Angle 维度在编译期推断并检查，冲突返回 `UNIT_MISMATCH`。
+- **Kernel ABI**：`Kernel` trait + 不透明 `SolidShape`/`SectionShape`；builtins 与 model 不再直接调用 `manifold3d`；`Engine::with_kernel` 可注入其他后端，节点缓存按内核名/版本隔离。
 - **增量引擎**：未受参数变化影响的几何节点复用缓存（结果 `timing.cacheHits` 可见），HTTP/MCP 共享同一个缓存；`Value`/`Engine` 是 `Send + Sync`。
 - **Ling 语言**
   - `param` / `define` / `component` / `use` / `if` / `assert` / `color`
@@ -42,7 +43,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - 阵列：`pattern` 线性、`ring` 圆周
   - 修形：`fillet` 凸边倒圆、`chamfer` 凸边倒角、`shell` 抽壳、`offset` 截面偏移
   - 数学：向量/标量运算、三角函数、比较
-  - 单位：mm/cm/m/in/ft/um；角度 deg/rad
+  - 单位：mm/cm/m/in/ft/um；角度 deg/rad；编译期 Length/Angle 维度代数、向量元素维度推断、几何/角度/无量纲参数校验
 - **标准库** `lib/std.ling`：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`
 - **AI 工具**
   - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
@@ -269,13 +270,16 @@ Ling 源码 / params
   compiler (符号解析、组件内联、参数覆盖、assert/Seq)
         │
         ▼
+  geometry kind checker + dimension checker (Length/Angle)
+        │
+        ▼
   Program IR (lazy, content-addressed feature DAG)
         │
         ▼
   GraphEvaluator ── NodeCache (LRU, cross-build content hash)
         │
         ▼
-  builtins ── Manifold (Rust 绑定 → C++ 内核)
+  builtins ── Kernel trait ── ManifoldKernel (current backend)
         │
         ▼
   Mesh / 指标 / geometryHash
@@ -288,8 +292,10 @@ Ling 源码 / params
 - `src/parser.rs`：Ling 读取器，行列定位、单位换算、颜色字面量
 - `src/compiler.rs`：Ling 2 编译器：作用域、组件内联、参数覆盖、`part`/`use`/`assert` → 节点图
 - `src/ir.rs`：功能图 IR、节点结构哈希、IR JSON
+- `src/dimension.rs`：Length/Angle 维度代数与单位推断（`UNIT_MISMATCH`）
+- `src/kernel.rs`：可插拔 Kernel trait + ManifoldKernel 实现（唯一直接调用 `manifold3d` 的引擎模块）
 - `src/evaluator.rs`：惰性图求值 + 跨构建内容寻址节点缓存
-- `src/builtins.rs`：全部几何/数学原语及其元数据
+- `src/builtins.rs`：全部内建原语及其元数据（几何计算全部委托给 Kernel）
 - `src/model.rs`：`Engine`、构建管线、指标、哈希、错误格式化
 - `src/render.rs`：软件渲染 + PNG
 - `src/export.rs`：STL / OBJ
@@ -305,7 +311,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.2 是**面向概念设计/结构验证的网格建模引擎**，不是替代 SolidWorks 的完整 B-rep CAD：
+v0.3 是**面向概念设计/结构验证的网格建模引擎**，不是替代 SolidWorks 的完整 B-rep CAD：
 
 - 几何内核是三角网格 CSG；导出 STL/OBJ；**STEP/B-rep 尚未实现**。
 - 没有草图约束求解、装配配合、工程图、多色装配、文字实体。
@@ -313,13 +319,13 @@ v0.2 是**面向概念设计/结构验证的网格建模引擎**，不是替代 
 - 圆形/球面用分段近似（`:seg` 控制平滑度）。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
-- Ling 2 当前只做到了**几何种类**的编译期推断与检查；Length/Angle 的维度代数、向量维度、泛型与完整静态类型系统仍在路线图上。
+- 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；泛型组件、代数数据类型、用户自定义函数值与闭包仍未实现。
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
-- 几何内核 ABI 尚未抽象：builtins 目前直接调用 `manifold3d`；B-rep/STEP 后端需要先做 Kernel trait。
+- Kernel trait 已落地，builtins/model 不再直接调用 `manifold3d`；但当前只有 Manifold 网格后端，**OCCT/B-rep/STEP 后端尚未实现**。
 
 路线图（按当前优先级）：
-1. **完整静态类型与单位系统**：在已完成的几何种类检查之上，补齐 Length/Angle 维度代数、向量维度、泛型。
-2. **几何内核 ABI**：把 builtins 从 `manifold3d` 直接调用提升为 Kernel trait；第二后端 B-rep/STEP（OCCT 或纯 Rust B-rep）。
+1. **B-rep/STEP 后端**：基于已落地的 Kernel trait 接入 OCCT 或纯 Rust B-rep 内核，并实现 STEP 导入/导出。
+2. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
 3. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。
 4. 装配体、实例、多色材质。
 5. 草图约束、尺寸链、拔模/抽壳/筋等产品特征。

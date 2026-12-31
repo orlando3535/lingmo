@@ -1,3 +1,4 @@
+use crate::dimension::NumberUnit;
 use crate::error::{LingError, Loc};
 
 /// Ling reader.
@@ -17,7 +18,7 @@ pub struct Node {
 pub enum NodeKind {
     List(Vec<Node>),
     Symbol(String),
-    Number(f64),
+    Number(f64, NumberUnit),
     Str(String),
     Bool(bool),
     Keyword(String),
@@ -98,17 +99,17 @@ fn parse_number_unit(token: &str) -> Option<(f64, &str)> {
     prefix.parse::<f64>().ok().map(|v| (v, suffix))
 }
 
-fn unit_factor(unit: &str) -> Option<f64> {
+fn unit_factor(unit: &str) -> Option<(f64, NumberUnit)> {
     match unit.to_ascii_lowercase().as_str() {
-        "" => Some(1.0),
-        "mm" => Some(1.0),
-        "cm" => Some(10.0),
-        "m" => Some(1000.0),
-        "um" => Some(0.001),
-        "in" => Some(25.4),
-        "ft" => Some(304.8),
-        "deg" => Some(1.0),
-        "rad" => Some(180.0 / std::f64::consts::PI),
+        "" => Some((1.0, NumberUnit::Unspecified)),
+        "mm" => Some((1.0, NumberUnit::Length)),
+        "cm" => Some((10.0, NumberUnit::Length)),
+        "m" => Some((1000.0, NumberUnit::Length)),
+        "um" => Some((0.001, NumberUnit::Length)),
+        "in" => Some((25.4, NumberUnit::Length)),
+        "ft" => Some((304.8, NumberUnit::Length)),
+        "deg" => Some((1.0, NumberUnit::Angle)),
+        "rad" => Some((180.0 / std::f64::consts::PI, NumberUnit::Angle)),
         _ => None,
     }
 }
@@ -245,14 +246,14 @@ impl Reader {
                     });
                 }
                 if let Some((raw, unit)) = parse_number_unit(&token) {
-                    let Some(factor) = unit_factor(unit) else {
+                    let Some((factor, unit_kind)) = unit_factor(unit) else {
                         return Err(LingError::parse(
                             "PARSE_UNIT",
                             format!("未知单位 '{unit}'（出现在数字 '{token}' 中）。"),
                             start,
                         )
                         .with_hint(
-                            "支持的长度单位：mm、cm、m、um、in、ft；角度单位：deg、rad。默认长度为 mm、角度为度。",
+                            "支持的长度单位：mm、cm、m、um、in、ft；角度单位：deg、rad。未写单位的数字会按上下文推断；默认仍是长度 mm、角度为度。",
                         ));
                     };
                     let value = raw * factor;
@@ -264,7 +265,7 @@ impl Reader {
                         ));
                     }
                     return Ok(Node {
-                        kind: NodeKind::Number(value),
+                        kind: NodeKind::Number(value, unit_kind),
                         loc: start,
                     });
                 }

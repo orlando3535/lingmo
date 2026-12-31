@@ -3,11 +3,13 @@
 pub mod builtins;
 pub mod color;
 pub mod compiler;
+pub mod dimension;
 pub mod error;
 pub mod evaluator;
 pub mod examples;
 pub mod export;
 pub mod ir;
+pub mod kernel;
 pub mod loader;
 pub mod mcp;
 pub mod model;
