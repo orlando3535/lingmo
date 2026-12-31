@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.17.0）
+# Ling 语言规范（Ling 2 / LingMo v0.18.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -155,6 +155,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(rotate [rx ry rz] geometry)`（截面传角度）
 - `(scale s geometry)`（s 为正数或向量；OCCT 下非均匀向量缩放可用，曲面结果由 OCCT GTransform 近似）
 - `(mirror [nx ny nz] geometry)`
+- `(mate solid :from [x y z] :axis [0 0 1] :to [x y z] :to-axis [0 0 1] :roll 0 :flip false)` — 单点/单轴装配配合约束：把 `solid` 上的源点/源轴刚体对齐到目标点/目标轴；`:roll` 绕目标轴旋转，`:flip` 反向目标轴（用于两个面法线相对）。返回变换后的实体。
 
 ### 圆角 / 倒角 / 壳 / 偏移
 - `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）、`:face-normal [0 0 1]`（选外法线方向的面）、`:edge-point [x y z]` / `:face-point [x y z]`（选最近边/面）、`:edge-id` / `:face-id`（用 `edge-ids` / `face-ids` 返回的句柄）或 `:edge-index` / `:face-index`（从 0 开始的迭代索引）选择边/面，再倒其边
@@ -254,7 +255,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 当前版本（Rust + Manifold 三角网格内核）：
 - 输出可制造性：STL/OBJ；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
 - 无多色装配；颜色是模型级。
-- 无文字实体、无草图约束求解、无装配配合约束。
+- 无文字实体、无草图约束求解；装配层只有单点/单轴 `mate` 刚体对齐，没有装配图、零件实例引用和多约束求解器。
 - 精度为网格近似；圆/球用分段近似。
 - 不支持读取任意路径的库。
 

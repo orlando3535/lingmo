@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use glam::{DMat3, DQuat, DVec3};
 use serde_json::{json, Value as JsonValue};
 
 use crate::error::LingError;
@@ -116,6 +117,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         group: "feature",
         sig: "(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)",
         desc: "内螺纹孔特征（简化三角牙型）。先切大径孔，再沿螺旋线并合牙型脊；:tooth 默认 0.6×pitch。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "mate",
+        group: "feature",
+        sig: "(mate solid :from [x y z] :axis [0 0 1] :to [x y z] :to-axis [0 0 1] :roll 0 :flip false)",
+        desc: "装配配合：将实体上的点/轴刚体对齐到目标点/轴，返回变换后的实体。:roll 绕目标轴旋转，:flip 反向目标轴（用于面法线相对）。",
         aliases: &[],
     },
     BuiltinDef {
@@ -838,6 +846,68 @@ fn num_vector_arg(value: &Value, dims: usize, what: &str) -> Result<Vec<f64>, Li
         let old = e.hint.clone().unwrap_or_default();
         e.with_hint(format!("{} {}", old, expected_dim_hint(dims)))
     })
+}
+
+fn vec3_value(value: &Value, what: &str) -> Result<[f64; 3], LingError> {
+    let v = num_vector_arg(value, 3, what)?;
+    Ok([v[0], v[1], v[2]])
+}
+
+fn unit_axis(value: &Value, what: &str) -> Result<DVec3, LingError> {
+    let v = vec3_value(value, what)?;
+    let v = DVec3::from_array(v);
+    let len = v.length();
+    if !len.is_finite() || len <= 1e-12 {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 不能是零向量。"),
+            "轴向量必须有一个非零方向。",
+        ));
+    }
+    Ok(v / len)
+}
+
+/// Solve a rigid point/axis mate: rotate the source axis onto the target axis
+/// (with optional roll and flip), then translate the source point to the target.
+/// Returns the XYZ Euler angles accepted by `Kernel::rotate_solid` and the
+/// world-space translation to apply after the rotation.
+fn mate_motion(
+    from: [f64; 3],
+    axis: DVec3,
+    to: [f64; 3],
+    to_axis: DVec3,
+    roll: f64,
+    flip: bool,
+) -> ([f64; 3], [f64; 3]) {
+    let from = DVec3::from_array(from);
+    let to = DVec3::from_array(to);
+    let target = if flip { -to_axis } else { to_axis };
+    let mut rotation = DQuat::from_rotation_arc(axis, target);
+    if roll != 0.0 {
+        rotation = DQuat::from_axis_angle(target, roll.to_radians()) * rotation;
+    }
+    let matrix = DMat3::from_quat(rotation);
+    let cos_y = (matrix.x_axis.x * matrix.x_axis.x + matrix.x_axis.y * matrix.x_axis.y).sqrt();
+    let (rx, ry, rz) = if cos_y > 1e-9 {
+        (
+            matrix.y_axis.z.atan2(matrix.z_axis.z),
+            (-matrix.x_axis.z).atan2(cos_y),
+            matrix.x_axis.y.atan2(matrix.x_axis.x),
+        )
+    } else {
+        // Gimbal lock: choose X=0 and recover Z from the rotated Y basis.
+        (
+            0.0,
+            (-matrix.x_axis.z).atan2(0.0),
+            (-matrix.y_axis.x).atan2(matrix.y_axis.y),
+        )
+    };
+    let rotated_from = rotation * from;
+    let translation = to - rotated_from;
+    (
+        [rx.to_degrees(), ry.to_degrees(), rz.to_degrees()],
+        translation.to_array(),
+    )
 }
 
 fn points_arg(value: &Value, what: &str) -> Result<Vec<[f64; 2]>, LingError> {
@@ -2222,6 +2292,58 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                 }
                 _ => unreachable!(),
             }
+        }
+        "mate" => {
+            unknown_kw(
+                &args,
+                &["from", "axis", "to", "to-axis", "roll", "flip"],
+                "mate",
+            )?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "mate 需要 1 个实体作为位置参数。",
+                    "例如 (mate part :from [0 0 0] :axis [0 0 1] :to [10 0 0] :to-axis [1 0 0])。",
+                ));
+            }
+            let solid = as_solid(&args.pos[0], "mate 的 solid")?;
+            let from = match pick(&args, &["from"])? {
+                Some(value) => vec3_value(value, "mate 的 from")?,
+                None => {
+                    return Err(fail(
+                        "ARG_COUNT",
+                        "mate 缺少源点 :from。",
+                        "例如 :from [0 0 0]。",
+                    ))
+                }
+            };
+            let to = match pick(&args, &["to"])? {
+                Some(value) => vec3_value(value, "mate 的 to")?,
+                None => {
+                    return Err(fail(
+                        "ARG_COUNT",
+                        "mate 缺少目标点 :to。",
+                        "例如 :to [10 0 0]。",
+                    ))
+                }
+            };
+            let axis = match pick(&args, &["axis"])? {
+                Some(value) => unit_axis(value, "mate 的 axis")?,
+                None => DVec3::Z,
+            };
+            let to_axis = match pick(&args, &["to-axis"])? {
+                Some(value) => unit_axis(value, "mate 的 to-axis")?,
+                None => DVec3::Z,
+            };
+            let roll = match pick(&args, &["roll"])? {
+                Some(value) => as_number(value, "mate 的 roll")?,
+                None => 0.0,
+            };
+            let flip = as_bool_kw(&args, &["flip"], false, "mate 的 flip")?;
+            let (angles, translation) = mate_motion(from, axis, to, to_axis, roll, flip);
+            let rotated = kernel.rotate_solid(solid, angles);
+            let moved = kernel.translate_solid(&rotated, translation);
+            Ok(Value::Solid(moved))
         }
         "pattern" => {
             unknown_kw(&args, &["count", "step"], "pattern")?;

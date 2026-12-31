@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0 — Point/axis assembly mate
+
+- Added the `mate` builtin: aligns a source point/axis on a solid to a target point/axis, with optional `:roll` and `:flip`.
+- Implemented the rigid solve in `builtins.rs` with a shortest-arc quaternion and XYZ Euler extraction (including gimbal-lock handling), then applied it through the existing `Kernel::rotate_solid`/`translate_solid`; works on both OCCT and Manifold.
+- Added compiler geometry-type and dimension checks (`:from`/`:to` Length, `:axis`/`:to-axis` dimensionless, `:roll` Angle).
+- Added Manifold-engine and OCCT tests for translation, axis alignment, roll, flip and zero-axis rejection.
+- Tests: 50 (28 default-engine + 21 OCCT + 1 bytecode).
+- This is a single point/axis mate primitive; a full assembly graph, part instances and a multi-constraint solver are still open. Also open: native 2D bevel/square offset, 2D hull, names, drawings/tolerances, full mechanical library, generics/ADT, first-class functions/recursion.
+
 ## 0.17.0 — Bytecode VM execution backend
 
 - Added `src/bytecode.rs`: the feature-graph IR is compiled into per-node instruction blocks and executed by a stack VM with call frames.

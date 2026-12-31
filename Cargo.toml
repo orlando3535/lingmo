@@ -1,6 +1,6 @@
 [package]
 name = "lingmo"
-version = "0.17.0"
+version = "0.18.0"
 edition = "2021"
 rust-version = "1.85"
 description = "LingMo (灵模) — an AI-native product modeling engine, written in Rust."
@@ -34,6 +34,7 @@ png = "0.17"
 clap = { version = "4.5", features = ["derive"] }
 tiny_http = "0.12"
 base64 = "0.22"
+glam = "0.34"
 
 [profile.release]
 opt-level = 3

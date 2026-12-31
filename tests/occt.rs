@@ -560,6 +560,26 @@ fn occt_step_via_engine_and_import_builtin() {
 }
 
 #[test]
+fn occt_mate_assembly_constraint() {
+    let aligned = build(
+        "(part \"m\" (mate (cylinder :h 10 :r 2) :from [0 0 0] :axis [0 0 1] :to [10 0 0] :to-axis [1 0 0]))",
+    );
+    let s = &aligned.result["model"]["metrics"]["size"];
+    assert!((s["x"].as_f64().unwrap() - 10.0).abs() < 1e-5);
+    assert!((s["y"].as_f64().unwrap() - 4.0).abs() < 1e-5);
+    assert!((s["z"].as_f64().unwrap() - 4.0).abs() < 1e-5);
+    assert!((volume(&aligned) - 125.6637).abs() < 0.1);
+
+    let rolled = build(
+        "(part \"m\" (mate (box [1 2 3]) :from [0 0 0] :axis [0 0 1] :to [0 0 0] :to-axis [0 0 1] :roll 90))",
+    );
+    let s = &rolled.result["model"]["metrics"]["size"];
+    assert!((s["x"].as_f64().unwrap() - 2.0).abs() < 1e-6);
+    assert!((s["y"].as_f64().unwrap() - 1.0).abs() < 1e-6);
+    assert!((s["z"].as_f64().unwrap() - 3.0).abs() < 1e-6);
+}
+
+#[test]
 fn occt_step_roundtrip() {
     let kernel = OcctKernel;
     let boxed = kernel.cube_solid([10.0, 20.0, 30.0], false);

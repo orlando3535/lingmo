@@ -733,6 +733,14 @@ fn infer_op(
             require_kws(ctx, kw, &["seg"], Exponents::ZERO, "thread", loc)?;
             Ok(None)
         }
+        "mate" => {
+            require_kws(ctx, kw, &["from"], Exponents::LENGTH, "mate", loc)?;
+            require_kws(ctx, kw, &["to"], Exponents::LENGTH, "mate", loc)?;
+            require_kws(ctx, kw, &["axis"], Exponents::ZERO, "mate", loc)?;
+            require_kws(ctx, kw, &["to-axis"], Exponents::ZERO, "mate", loc)?;
+            require_kws(ctx, kw, &["roll"], Exponents::ANGLE, "mate", loc)?;
+            Ok(None)
+        }
         "fillet" => {
             require_pos(ctx, pos, 1, Exponents::LENGTH, "fillet 的 r", loc)?;
             require_kws(ctx, kw, &["r", "radius"], Exponents::LENGTH, "fillet", loc)?;

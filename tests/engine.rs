@@ -65,6 +65,24 @@ fn size(success: &ModelSuccess) -> [f64; 3] {
     ]
 }
 
+fn bbox_min(success: &ModelSuccess) -> [f64; 3] {
+    let b = &success.result["model"]["metrics"]["boundingBox"]["min"];
+    [
+        b[0].as_f64().unwrap(),
+        b[1].as_f64().unwrap(),
+        b[2].as_f64().unwrap(),
+    ]
+}
+
+fn bbox_max(success: &ModelSuccess) -> [f64; 3] {
+    let b = &success.result["model"]["metrics"]["boundingBox"]["max"];
+    [
+        b[0].as_f64().unwrap(),
+        b[1].as_f64().unwrap(),
+        b[2].as_f64().unwrap(),
+    ]
+}
+
 #[test]
 fn parser_units_and_comments() {
     let forms = parse("; comment\n(box [1in 2cm 10mm]) // trailing\n", "<test>").unwrap();
@@ -221,6 +239,39 @@ fn fillet_chamfer_shell() {
 
     let section = build("(part \"sf\" (extrude (fillet (square [40 30]) :r 2 :seg 16) :h 10))");
     assert!(volume(&section) < 12000.0 && volume(&section) > 11000.0);
+}
+
+#[test]
+fn mate_assembly_constraint() {
+    let translated = build("(part \"m\" (mate (box [2 3 4]) :from [0 0 0] :to [5 6 7]))");
+    assert_eq!(bbox_min(&translated), [5.0, 6.0, 7.0]);
+
+    let aligned = build(
+        "(part \"m\" (mate (cylinder :h 10 :r 2) :from [0 0 0] :axis [0 0 1] :to [10 0 0] :to-axis [1 0 0]))",
+    );
+    let s = size(&aligned);
+    assert!((s[0] - 10.0).abs() < 1e-6, "x size was {s:?}");
+    assert!((s[1] - 4.0).abs() < 1e-6, "y size was {s:?}");
+    assert!((s[2] - 4.0).abs() < 1e-6, "z size was {s:?}");
+    assert!((bbox_min(&aligned)[0] - 10.0).abs() < 1e-6);
+
+    let rolled = build(
+        "(part \"m\" (mate (box [1 2 3]) :from [0 0 0] :axis [0 0 1] :to [0 0 0] :to-axis [0 0 1] :roll 90))",
+    );
+    let s = size(&rolled);
+    assert!((s[0] - 2.0).abs() < 1e-6, "rolled x size was {s:?}");
+    assert!((s[1] - 1.0).abs() < 1e-6, "rolled y size was {s:?}");
+    assert!((s[2] - 3.0).abs() < 1e-6, "rolled z size was {s:?}");
+
+    let flipped = build(
+        "(part \"m\" (mate (cylinder :h 10 :r 2) :from [0 0 0] :axis [0 0 1] :to [0 0 0] :to-axis [0 0 1] :flip true))",
+    );
+    assert!((bbox_min(&flipped)[2] + 10.0).abs() < 1e-5);
+    assert!((bbox_max(&flipped)[2]).abs() < 1e-5);
+
+    let bad_axis =
+        failure("(part \"m\" (mate (box [1 1 1]) :from [0 0 0] :axis [0 0 0] :to [0 0 0]))");
+    assert_eq!(error_code(&bad_axis), "VALUE_RANGE");
 }
 
 #[test]
