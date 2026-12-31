@@ -8,7 +8,7 @@
 //! silently wrong mesh.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use cadrum::{Boolean, DVec3, Edge, Face, Solid, Step, Surface, SurfaceKind, Tessellation};
 use manifold3d::{CrossSection, JoinType as ManifoldJoin, Manifold, OpType};
@@ -66,6 +66,8 @@ enum ExactProfile {
 struct SectionData {
     cross: CrossSection,
     exact: Option<ExactProfile>,
+    /// Native OCCT faces for sections produced by `slice`/`project`.
+    native: Option<Arc<Mutex<Vec<Face>>>>,
 }
 
 enum SectionState {
@@ -119,6 +121,23 @@ fn solid_error(shape: &SolidShape) -> Option<KernelError> {
 
 fn make_section(data: SectionData) -> SectionShape {
     SectionShape::new(SectionHolder(Mutex::new(SectionState::Data(data))))
+}
+
+fn reject_native_section(shapes: &[&SectionShape], op: &str) -> Result<(), KernelError> {
+    for shape in shapes {
+        if let Ok(data) = section_data(shape) {
+            if data.native.is_some() {
+                return Err(KernelError::new(
+                    "KERNEL_UNSUPPORTED",
+                    format!("OCCT 原生截面暂不支持 {op}。"),
+                )
+                .with_hint(
+                    "目前原生截面支持 extrude/revolve；布尔/偏移/倒圆等将在后续版本实现。",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn section_data(shape: &SectionShape) -> Result<SectionData, KernelError> {
@@ -460,6 +479,7 @@ fn exact_from_cross(cross: &CrossSection, contours: Vec<Vec<[f64; 2]>>) -> Secti
     SectionData {
         cross: cross.clone(),
         exact: Some(ExactProfile::Contours(contours)),
+        native: None,
     }
 }
 
@@ -797,6 +817,7 @@ impl Kernel for OcctKernel {
                 center: [0.0, 0.0],
                 radius: r,
             }),
+            native: None,
         })
     }
 
@@ -820,6 +841,42 @@ impl Kernel for OcctKernel {
             Ok(data) => data,
             Err(error) => return error_solid(error),
         };
+        if let Some(native) = data.native.as_ref() {
+            if twist != 0.0 || (sx - 1.0).abs() > 1e-12 || (sy - 1.0).abs() > 1e-12 {
+                return error_solid(
+                    KernelError::new(
+                        "KERNEL_UNSUPPORTED",
+                        "OCCT 原生截面暂不支持带 :twist/:scale 的挤出。",
+                    )
+                    .with_hint("先对截面做布尔/变换再使用普通挤出，或等待原生 2D 特征。"),
+                );
+            }
+            let faces = native
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if faces.is_empty() {
+                return error_solid(KernelError::new("NO_MODEL", "该截面没有可挤出的面。"));
+            }
+            let mut solids = Vec::with_capacity(faces.len());
+            for face in faces.iter() {
+                let edges: Vec<&Edge> = face.iter_edge().collect();
+                if edges.is_empty() {
+                    continue;
+                }
+                let mut solid = match Solid::extrude(edges, DVec3::Z * h) {
+                    Ok(solid) => solid,
+                    Err(error) => return error_solid(cadrum_error(error)),
+                };
+                if center {
+                    solid = solid.translate(DVec3::Z * (-h / 2.0));
+                }
+                solids.push(solid);
+            }
+            if solids.is_empty() {
+                return error_solid(KernelError::new("NO_MODEL", "挤出没有产生实体。"));
+            }
+            return make_solids(solids);
+        }
         if twist != 0.0 || (sx - 1.0).abs() > 1e-12 || (sy - 1.0).abs() > 1e-12 {
             return match extrude_loft(&data, h, center, div, twist, sx, sy) {
                 Ok(solids) => make_solids(solids),
@@ -853,11 +910,35 @@ impl Kernel for OcctKernel {
             Ok(data) => data,
             Err(error) => return error_solid(error),
         };
+        let radians = angle.clamp(-360.0, 360.0).to_radians();
+        if let Some(native) = data.native.as_ref() {
+            let faces = native
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if faces.is_empty() {
+                return error_solid(KernelError::new("NO_MODEL", "该截面没有可旋转的面。"));
+            }
+            let mut solids = Vec::with_capacity(faces.len());
+            for face in faces.iter() {
+                let edges: Vec<&Edge> = face.iter_edge().collect();
+                if edges.is_empty() {
+                    continue;
+                }
+                let solid = match Solid::revolve(edges, DVec3::ZERO, DVec3::Y, radians) {
+                    Ok(solid) => solid,
+                    Err(error) => return error_solid(cadrum_error(error)),
+                };
+                solids.push(solid);
+            }
+            if solids.is_empty() {
+                return error_solid(KernelError::new("NO_MODEL", "旋转没有产生实体。"));
+            }
+            return make_solids(solids);
+        }
         let groups = match profile_groups(&data) {
             Ok(groups) => groups,
             Err(error) => return error_solid(error),
         };
-        let radians = angle.clamp(-360.0, 360.0).to_radians();
         let result = groups
             .iter()
             .map(|edges| {
@@ -893,6 +974,9 @@ impl Kernel for OcctKernel {
     }
 
     fn union_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        if let Err(error) = reject_native_section(shapes, "union") {
+            return error_section(error);
+        }
         let sections: Vec<CrossSection> = match shapes
             .iter()
             .map(|shape| section_data(shape).map(|data| data.cross))
@@ -904,10 +988,14 @@ impl Kernel for OcctKernel {
         make_section(SectionData {
             cross: CrossSection::batch_union(&sections),
             exact: None,
+            native: None,
         })
     }
 
     fn subtract_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        if let Err(error) = reject_native_section(shapes, "subtract") {
+            return error_section(error);
+        }
         let sections: Vec<CrossSection> = match shapes
             .iter()
             .map(|shape| section_data(shape).map(|data| data.cross))
@@ -919,10 +1007,14 @@ impl Kernel for OcctKernel {
         make_section(SectionData {
             cross: CrossSection::batch_boolean(&sections, OpType::Subtract),
             exact: None,
+            native: None,
         })
     }
 
     fn intersect_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        if let Err(error) = reject_native_section(shapes, "intersect") {
+            return error_section(error);
+        }
         let sections: Vec<CrossSection> = match shapes
             .iter()
             .map(|shape| section_data(shape).map(|data| data.cross))
@@ -934,6 +1026,7 @@ impl Kernel for OcctKernel {
         make_section(SectionData {
             cross: CrossSection::batch_boolean(&sections, OpType::Intersect),
             exact: None,
+            native: None,
         })
     }
 
@@ -965,6 +1058,9 @@ impl Kernel for OcctKernel {
     }
 
     fn hull_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
+        if let Err(error) = reject_native_section(shapes, "hull") {
+            return error_section(error);
+        }
         let sections: Vec<CrossSection> = match shapes
             .iter()
             .map(|shape| section_data(shape).map(|data| data.cross))
@@ -976,6 +1072,7 @@ impl Kernel for OcctKernel {
         make_section(SectionData {
             cross: CrossSection::batch_hull(&sections),
             exact: None,
+            native: None,
         })
     }
 
@@ -1056,6 +1153,9 @@ impl Kernel for OcctKernel {
     }
 
     fn translate_section(&self, shape: &SectionShape, v: [f64; 2]) -> SectionShape {
+        if let Err(error) = reject_native_section(&[shape], "translate") {
+            return error_section(error);
+        }
         match section_data(shape) {
             Ok(data) => {
                 let cross = data.cross.translate(v[0], v[1]);
@@ -1063,13 +1163,20 @@ impl Kernel for OcctKernel {
                     .exact
                     .as_ref()
                     .map(|profile| exact_translate(profile, v[0], v[1]));
-                make_section(SectionData { cross, exact })
+                make_section(SectionData {
+                    cross,
+                    exact,
+                    native: None,
+                })
             }
             Err(error) => error_section(error),
         }
     }
 
     fn rotate_section(&self, shape: &SectionShape, angle: f64) -> SectionShape {
+        if let Err(error) = reject_native_section(&[shape], "rotate") {
+            return error_section(error);
+        }
         match section_data(shape) {
             Ok(data) => {
                 let cross = data.cross.rotate(angle);
@@ -1077,13 +1184,20 @@ impl Kernel for OcctKernel {
                     .exact
                     .as_ref()
                     .map(|profile| exact_rotate(profile, angle));
-                make_section(SectionData { cross, exact })
+                make_section(SectionData {
+                    cross,
+                    exact,
+                    native: None,
+                })
             }
             Err(error) => error_section(error),
         }
     }
 
     fn scale_section(&self, shape: &SectionShape, v: [f64; 2]) -> SectionShape {
+        if let Err(error) = reject_native_section(&[shape], "scale") {
+            return error_section(error);
+        }
         match section_data(shape) {
             Ok(data) => {
                 let cross = data.cross.scale(v[0], v[1]);
@@ -1091,13 +1205,20 @@ impl Kernel for OcctKernel {
                     .exact
                     .as_ref()
                     .and_then(|profile| exact_scale(profile, v[0], v[1]));
-                make_section(SectionData { cross, exact })
+                make_section(SectionData {
+                    cross,
+                    exact,
+                    native: None,
+                })
             }
             Err(error) => error_section(error),
         }
     }
 
     fn mirror_section(&self, shape: &SectionShape, normal: [f64; 2]) -> SectionShape {
+        if let Err(error) = reject_native_section(&[shape], "mirror") {
+            return error_section(error);
+        }
         match section_data(shape) {
             Ok(data) => {
                 let cross = data.cross.mirror(normal[0], normal[1]);
@@ -1105,17 +1226,59 @@ impl Kernel for OcctKernel {
                     .exact
                     .as_ref()
                     .map(|profile| exact_mirror(profile, normal));
-                make_section(SectionData { cross, exact })
+                make_section(SectionData {
+                    cross,
+                    exact,
+                    native: None,
+                })
             }
             Err(error) => error_section(error),
         }
     }
 
-    fn slice(&self, _solid: &SolidShape, _z: f64) -> SectionShape {
-        error_section(
-            KernelError::new("KERNEL_UNSUPPORTED", "OCCT 后端 v1 尚未实现 slice。")
-                .with_hint("请使用 Manifold 内核做截面可视化，或等待 B-rep 截面提取。"),
-        )
+    fn slice(&self, solid: &SolidShape, z: f64) -> SectionShape {
+        let _guard = lock_occt();
+        let solids = match solids_from(solid) {
+            Ok(solids) => solids,
+            Err(error) => return error_section(error),
+        };
+        let mut faces = Vec::new();
+        for solid in solids {
+            let [min, max] = solid.bounding_box();
+            if z < min.z - 1e-9 || z > max.z + 1e-9 {
+                continue;
+            }
+            let lower = Solid::half_space(DVec3::new(0.0, 0.0, z), -DVec3::Z);
+            let pieces = match (Boolean::from(&solid) * &lower).build_vec() {
+                Ok(pieces) => pieces,
+                Err(cadrum::Error::NotOne(0)) => Vec::new(),
+                Err(error) => return error_section(cadrum_error(error)),
+            };
+            for piece in pieces {
+                for face in piece.iter_face() {
+                    let Some(surface) = face.surface() else {
+                        continue;
+                    };
+                    if !matches!(surface.kind, SurfaceKind::Plane) {
+                        continue;
+                    }
+                    let center = face.center();
+                    if (center.z - z).abs() > 1e-5 {
+                        continue;
+                    }
+                    let (_, outward) = face.project(center);
+                    if outward.dot(DVec3::Z) < 1.0 - 1e-4 {
+                        continue;
+                    }
+                    faces.push(face.shallow());
+                }
+            }
+        }
+        make_section(SectionData {
+            cross: CrossSection::empty(),
+            exact: None,
+            native: Some(Arc::new(Mutex::new(faces))),
+        })
     }
 
     fn project(&self, _solid: &SolidShape) -> SectionShape {
@@ -1183,6 +1346,7 @@ impl Kernel for OcctKernel {
         r: f64,
         seg: i32,
     ) -> Result<SectionShape, KernelError> {
+        reject_native_section(&[shape], "fillet")?;
         let data = section_data(shape)?;
         let result = data.cross.offset(-r, ManifoldJoin::Round, 2.0, seg).offset(
             r,
@@ -1193,6 +1357,7 @@ impl Kernel for OcctKernel {
         Ok(make_section(SectionData {
             cross: result,
             exact: None,
+            native: None,
         }))
     }
 
@@ -1254,6 +1419,7 @@ impl Kernel for OcctKernel {
         c: f64,
         seg: i32,
     ) -> Result<SectionShape, KernelError> {
+        reject_native_section(&[shape], "chamfer")?;
         let data = section_data(shape)?;
         let result = data.cross.offset(-c, ManifoldJoin::Bevel, 2.0, seg).offset(
             c,
@@ -1264,6 +1430,7 @@ impl Kernel for OcctKernel {
         Ok(make_section(SectionData {
             cross: result,
             exact: None,
+            native: None,
         }))
     }
 
@@ -1291,6 +1458,7 @@ impl Kernel for OcctKernel {
         miter: f64,
         seg: i32,
     ) -> Result<SectionShape, KernelError> {
+        reject_native_section(&[shape], "offset")?;
         let data = section_data(shape)?;
         let join = match join {
             JoinKind::Round => ManifoldJoin::Round,
@@ -1301,6 +1469,7 @@ impl Kernel for OcctKernel {
         Ok(make_section(SectionData {
             cross: data.cross.offset(d, join, miter, seg),
             exact: None,
+            native: None,
         }))
     }
 

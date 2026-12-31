@@ -172,9 +172,35 @@ fn occt_nonuniform_scale_is_supported() {
 }
 
 #[test]
+fn occt_slice_uses_native_faces() {
+    let box_slice = build("(part \"s\" (extrude (slice (box [10 10 10]) :z 5) :h 3))");
+    assert!((volume(&box_slice) - 300.0).abs() < 1e-3);
+
+    let cylinder_slice = build("(part \"s\" (extrude (slice (cylinder 10 5) :z 5) :h 1))");
+    assert!(
+        (volume(&cylinder_slice) - 78.539816).abs() < 1e-3,
+        "cylinder slice volume {}",
+        volume(&cylinder_slice)
+    );
+
+    let annulus = build(
+        "(part \"s\" (extrude (slice (subtract (box [20 20 20]) (move [10 10 0] (cylinder 20 5))) :z 10) :h 1))",
+    );
+    assert!(
+        (volume(&annulus) - 321.460184).abs() < 1e-2,
+        "annulus volume {}",
+        volume(&annulus)
+    );
+
+    let native_revolve = build(
+        "(part \"r\" (revolve (slice (extrude (move [5 0] (square [5 10])) :h 10) :z 5) :angle 360))",
+    );
+    let direct_revolve = build("(part \"r\" (revolve (move [5 0] (square [5 10])) :angle 360))");
+    assert!((volume(&native_revolve) - volume(&direct_revolve)).abs() < 1e-3);
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
-    let sliced = failure("(part \"s\" (extrude (slice (box [10 10 10]) :z 5) :h 1))");
-    assert_eq!(error_code(&sliced), "KERNEL_UNSUPPORTED");
     let projected = failure("(part \"p\" (extrude (project (box [10 10 10])) :h 1))");
     assert_eq!(error_code(&projected), "KERNEL_UNSUPPORTED");
 }

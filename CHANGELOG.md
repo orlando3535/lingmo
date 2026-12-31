@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — Native OCCT slice sections
+
+- `slice` on the OCCT kernel now extracts real cap faces from a half-space intersection; sections are stored as native `Face` handles, including holes. No mesh approximation is involved.
+- Native sections can be used directly by `extrude` and `revolve` (simple paths). Section booleans, offset, fillet/chamfer, transforms and hull still reject native-only sections until the next binding/feature increment; their Manifold paths are unchanged for primitive sections.
+- `Face::shallow` was added to the vendored cadrum binding to retain native section faces.
+- Tests: 37 (26 default-engine + 11 OCCT), adding box/cylinder/annulus slices and slice-to-revolve equivalence. `project` remains the only `KERNEL_UNSUPPORTED` geometry operation.
+- Still open: `project`, OCCT-native 2D booleans/offset/fillet, ID/name selection, holes/threads, standalone loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.6.1 — Point-based edge/face selection
 
 - Added `:edge-point` and `:face-point` selectors for OCCT `fillet`/`chamfer`: they pick the closest edge or face to a world-space point, in addition to the existing direction/normal filters.

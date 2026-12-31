@@ -22,6 +22,11 @@ impl Face {
 	pub(crate) fn new(inner: cxx::UniquePtr<ffi::TopoDS_Face>) -> Self {
 		Face { inner, edges: OnceLock::new() }
 	}
+
+	/// Shallow copy sharing the same underlying OCCT face.
+	pub fn shallow(&self) -> Face {
+		Face::new(ffi::clone_face_handle(&self.inner))
+	}
 }
 
 impl std::fmt::Debug for Face {
