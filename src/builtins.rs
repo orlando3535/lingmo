@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value as JsonValue};
 
 use crate::error::LingError;
-use crate::kernel::{EdgeSelection, JoinKind, Kernel, SectionShape, SolidShape};
+use crate::kernel::{EdgeSelection, JoinKind, Kernel, SectionShape, SolidShape, SweepFrame};
 use crate::value::Value;
 
 pub struct Args {
@@ -95,6 +95,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         group: "shape",
         sig: "(loft sec0 sec1 ... :z [z0 z1 ...] :ruled false)",
         desc: "用多个单轮廓截面放样成实体；:z 给出每个截面的高度，至少两个截面。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "sweep",
+        group: "shape",
+        sig: "(sweep profile :path [[x y z] ...] :frame \"fixed\")",
+        desc: "沿 3D 折线路径扫掠单轮廓截面；:frame 支持 \"fixed\"、\"torsion\"、\"up\"，up 时用 :up 指定方向。",
         aliases: &[],
     },
     BuiltinDef {
@@ -823,6 +830,28 @@ fn points_arg(value: &Value, what: &str) -> Result<Vec<[f64; 2]>, LingError> {
         .map(|(i, p)| {
             let v = as_f64_vec(p, Some(2), &format!("{what} 顶点 #{i}"))?;
             Ok([v[0], v[1]])
+        })
+        .collect()
+}
+
+fn path_points_arg(value: &Value, what: &str) -> Result<Vec<[f64; 3]>, LingError> {
+    let items = match value {
+        Value::Vector(items) => items,
+        _ => return Err(type_error(what, value, "由 [x y z] 组成的路径")),
+    };
+    if items.len() < 2 {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 至少需要 2 个点。"),
+            "路径由至少两个三维点组成。",
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = as_f64_vec(p, Some(3), &format!("{what} 点 #{i}"))?;
+            Ok([v[0], v[1], v[2]])
         })
         .collect()
 }
@@ -1620,6 +1649,68 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             Ok(Value::Solid(
                 kernel.loft_sections(&sections, &heights, ruled)?,
             ))
+        }
+        "sweep" => {
+            unknown_kw(&args, &["path", "frame", "up"], "sweep")?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "sweep 需要 1 个截面作为位置参数。",
+                    "例如 (sweep (circle 2) :path [[0 0 0] [0 0 10]])。",
+                ));
+            }
+            let section = as_section(&args.pos[0], "sweep 的 profile")?;
+            let Some(path_value) = pick(&args, &["path"])? else {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "sweep 需要通过 :path 指定三维路径。",
+                    "例如 :path [[0 0 0] [0 0 10]]。",
+                ));
+            };
+            let path = path_points_arg(path_value, "sweep 的 path")?;
+            let frame_name = match pick(&args, &["frame"])? {
+                Some(Value::Str(name)) => name.as_str(),
+                Some(other) => {
+                    return Err(type_error(
+                        "sweep 的 frame",
+                        other,
+                        "\"fixed\"、\"torsion\" 或 \"up\"",
+                    ))
+                }
+                None => "fixed",
+            };
+            let frame = match frame_name {
+                "fixed" => SweepFrame::Fixed,
+                "torsion" => SweepFrame::Torsion,
+                "up" => {
+                    let up = match pick(&args, &["up"])? {
+                        Some(value) => {
+                            let v = as_f64_vec(value, Some(3), "sweep 的 up")?;
+                            [v[0], v[1], v[2]]
+                        }
+                        None => [0.0, 0.0, 1.0],
+                    };
+                    if up.iter().all(|v| *v == 0.0) {
+                        return Err(fail("VALUE_RANGE", "sweep 的 up 不能是零向量。", ""));
+                    }
+                    SweepFrame::Up(up)
+                }
+                other => {
+                    return Err(fail(
+                        "VALUE_RANGE",
+                        format!("sweep 的 frame 不支持 \"{other}\"。"),
+                        "可用值：\"fixed\"、\"torsion\"、\"up\"。",
+                    ))
+                }
+            };
+            if !matches!(frame, SweepFrame::Up(_)) && pick(&args, &["up"])?.is_some() {
+                return Err(fail(
+                    "DUPLICATE_ARG",
+                    "sweep 只有 :frame \"up\" 时才能使用 :up。",
+                    "",
+                ));
+            }
+            Ok(Value::Solid(kernel.sweep_section(section, &path, frame)?))
         }
         "union" | "subtract" | "intersect" => {
             let min = if def.name == "union" { 1 } else { 2 };

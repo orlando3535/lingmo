@@ -712,6 +712,7 @@ fn infer_op(
             require_kws(ctx, kw, &["z"], Exponents::LENGTH, "loft", loc)?;
             Ok(None)
         }
+        "sweep" => Ok(None),
         "fillet" => {
             require_pos(ctx, pos, 1, Exponents::LENGTH, "fillet 的 r", loc)?;
             require_kws(ctx, kw, &["r", "radius"], Exponents::LENGTH, "fillet", loc)?;

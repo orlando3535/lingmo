@@ -364,6 +364,63 @@ fn occt_loft_builtin() {
 }
 
 #[test]
+fn occt_sweep_builtin() {
+    let circle = build("(part \"s\" (sweep (circle 2) :path [[0 0 0] [0 0 10]]))");
+    assert!(
+        (volume(&circle) - 125.663706).abs() < 1e-2,
+        "circle sweep volume {}",
+        volume(&circle)
+    );
+    let square = build("(part \"s\" (sweep (square [4 4]) :path [[0 0 0] [0 0 10]]))");
+    assert!(
+        (volume(&square) - 160.0).abs() < 1e-2,
+        "square sweep volume {}",
+        volume(&square)
+    );
+    let offset = build("(part \"s\" (sweep (circle 2) :path [[10 0 5] [10 0 15]]))");
+    assert!(
+        (volume(&offset) - 125.663706).abs() < 1e-2,
+        "offset sweep volume {}",
+        volume(&offset)
+    );
+    let x_axis = build("(part \"s\" (sweep (circle 2) :path [[0 0 0] [10 0 0]]))");
+    assert!(
+        (volume(&x_axis) - 125.663706).abs() < 1e-2,
+        "x-axis sweep volume {}",
+        volume(&x_axis)
+    );
+    let native = build("(part \"s\" (sweep (slice (box [4 4 4]) :z 2) :path [[0 0 0] [0 0 10]]))");
+    assert!(
+        (volume(&native) - 160.0).abs() < 1e-2,
+        "native sweep volume {}",
+        volume(&native)
+    );
+    let segmented = build("(part \"s\" (sweep (square [4 4]) :path [[0 0 0] [0 0 5] [0 0 10]]))");
+    assert!(
+        (volume(&segmented) - 160.0).abs() < 1e-2,
+        "segmented sweep volume {}",
+        volume(&segmented)
+    );
+    let up =
+        build("(part \"s\" (sweep (circle 2) :path [[0 0 0] [0 0 10]] :frame \"up\" :up [0 1 0]))");
+    assert!(
+        (volume(&up) - 125.663706).abs() < 1e-2,
+        "up-frame sweep volume {}",
+        volume(&up)
+    );
+    let bent = build(
+        "(part \"s\" (sweep (circle 2) :path [[0 0 0] [0 0 10] [10 0 10]] :frame \"torsion\"))",
+    );
+    assert!(
+        volume(&bent) > 1.0,
+        "bent torsion sweep volume {}",
+        volume(&bent)
+    );
+    let missing = failure("(part \"s\" (sweep (circle 2)))");
+    assert_eq!(error_code(&missing), "ARG_COUNT");
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let bevel = failure(
         "(part \"p\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1 :join \"bevel\") :h 1))",

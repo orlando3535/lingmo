@@ -10,10 +10,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use cadrum::{Boolean, DVec3, Edge, Face, Solid, Step, Surface, SurfaceKind, Tessellation};
+use cadrum::{Boolean, DVec3, Edge, Face, Frame, Solid, Step, Surface, SurfaceKind, Tessellation};
 use manifold3d::{CrossSection, JoinType as ManifoldJoin, Manifold};
 
-use crate::kernel::{EdgeSelection, JoinKind, Kernel, KernelError, Mesh, SectionShape, SolidShape};
+use crate::kernel::{
+    EdgeSelection, JoinKind, Kernel, KernelError, Mesh, SectionShape, SolidShape, SweepFrame,
+};
 
 static OCCT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -343,7 +345,7 @@ fn contour_edges(contour: &[[f64; 2]]) -> Result<Vec<Edge>, KernelError> {
     Edge::polygon(&points).map_err(|err| KernelError::new("GEOMETRY_ERROR", err.to_string()))
 }
 
-fn loft_loop_edges(data: &SectionData) -> Result<Vec<Edge>, KernelError> {
+fn section_loop_edges(data: &SectionData) -> Result<Vec<Edge>, KernelError> {
     if data.native.is_some() {
         let faces = native_section_faces(data)?;
         if faces.len() != 1 || faces[0].wire_count() != 1 {
@@ -1121,7 +1123,7 @@ impl Kernel for OcctKernel {
         let mut loops = Vec::with_capacity(sections.len());
         for (section, z) in sections.iter().zip(heights.iter()) {
             let data = section_data(section)?;
-            let edges = loft_loop_edges(&data)?;
+            let edges = section_loop_edges(&data)?;
             loops.push(
                 edges
                     .into_iter()
@@ -1131,6 +1133,54 @@ impl Kernel for OcctKernel {
         }
         let solid =
             Solid::loft(loops.iter().map(|edges| edges.iter()), ruled).map_err(cadrum_error)?;
+        Ok(make_solid(solid))
+    }
+
+    fn sweep_section(
+        &self,
+        section: &SectionShape,
+        path: &[[f64; 3]],
+        frame: SweepFrame,
+    ) -> Result<SolidShape, KernelError> {
+        let _guard = lock_occt();
+        if path.len() < 2 {
+            return Err(KernelError::new(
+                "ARG_COUNT",
+                "sweep 的路径至少需要 2 个点。",
+            ));
+        }
+        let points: Vec<DVec3> = path.iter().map(|p| DVec3::new(p[0], p[1], p[2])).collect();
+        for pair in points.windows(2) {
+            if (pair[1] - pair[0]).length_squared() < 1e-20 {
+                return Err(KernelError::new(
+                    "VALUE_RANGE",
+                    "sweep 的路径不能包含连续的重复点。",
+                ));
+            }
+        }
+        let start = points[0];
+        let tangent = (points[1] - start).normalize();
+        let x_hint = if tangent.dot(DVec3::Z).abs() > 0.9 {
+            DVec3::X
+        } else {
+            DVec3::Z
+        };
+        let data = section_data(section)?;
+        let edges = section_loop_edges(&data)?;
+        let profile: Vec<Edge> = edges
+            .into_iter()
+            .map(|edge| edge.align_z(tangent, x_hint).translate(start))
+            .collect();
+        let spine = points
+            .windows(2)
+            .map(|pair| Edge::line(pair[0], pair[1]).map_err(cadrum_error))
+            .collect::<Result<Vec<_>, _>>()?;
+        let orient = match frame {
+            SweepFrame::Fixed => Frame::Fixed,
+            SweepFrame::Torsion => Frame::Torsion,
+            SweepFrame::Up(up) => Frame::Up(DVec3::new(up[0], up[1], up[2])),
+        };
+        let solid = Solid::sweep(profile.iter(), spine.iter(), orient).map_err(cadrum_error)?;
         Ok(make_solid(solid))
     }
 

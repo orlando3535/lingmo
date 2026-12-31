@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0 — Standalone sweep language operation
+
+- Added `(sweep profile :path [[x y z] ...] :frame "fixed" :up [0 0 1])` with OCCT B-rep sweeping.
+- Aligns the two-dimensional profile normal to the first path tangent and translates it to the path start. The path is an open 3D polyline (at least two points, no consecutive duplicates); `:frame` supports `fixed`, `torsion`, and `up`.
+- Supports single-loop profiles and native single-wire faces; holes, multiple contours, and multi-face sections return `KERNEL_UNSUPPORTED`.
+- Added compiler geometry-kind checks and `sweep` type inference; `:path` coordinates are validated at runtime.
+- Tests: 43 (26 default-engine + 17 OCCT), adding circle/square/offset/X-axis/native-profile sweeps, multi-segment and up-frame sweeps, and missing-path error handling.
+- Still open: 2D bevel/square offset, 2D hull, per-ID/name selection, holes/threads, curved sweep paths, holed loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.12.0 — Standalone loft language operation
 
 - Added `(loft sec0 sec1 ... :z [z0 z1 ...] :ruled false)` with OCCT B-rep lofting. Sections are placed at explicit Z heights.

@@ -113,6 +113,14 @@ pub enum JoinKind {
     Square,
 }
 
+/// Orientation policy for a swept profile along a path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SweepFrame {
+    Fixed,
+    Torsion,
+    Up([f64; 3]),
+}
+
 /// Subset of a solid's edges used by a feature operation.
 ///
 /// `EdgesParallel` keeps edges whose direction is parallel to a vector.
@@ -179,6 +187,20 @@ pub trait Kernel: Send + Sync {
         Err(
             KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持 loft。")
                 .with_hint("使用 OCCT 内核进行多截面放样。"),
+        )
+    }
+
+    /// Sweep a single-loop section along a 3D polyline path.
+    fn sweep_section(
+        &self,
+        section: &SectionShape,
+        path: &[[f64; 3]],
+        frame: SweepFrame,
+    ) -> Result<SolidShape, KernelError> {
+        let _ = (section, path, frame);
+        Err(
+            KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持 sweep。")
+                .with_hint("使用 OCCT 内核进行路径扫掠。"),
         )
     }
 
