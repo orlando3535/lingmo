@@ -297,9 +297,49 @@ fn occt_native_section_offset() {
 }
 
 #[test]
+fn occt_project_uses_hlr_silhouettes() {
+    let boxed = build("(part \"p\" (extrude (project (box [10 20 30])) :h 1))");
+    assert!(
+        (volume(&boxed) - 200.0).abs() < 1e-2,
+        "box projection volume {}",
+        volume(&boxed)
+    );
+    let cylinder = build("(part \"p\" (extrude (project (cylinder 10 5)) :h 1))");
+    assert!(
+        (volume(&cylinder) - 78.539816).abs() < 1e-2,
+        "cylinder projection volume {}",
+        volume(&cylinder)
+    );
+    let through_hole = build(
+        "(part \"p\" (extrude (project (subtract (box [20 20 20]) (move [10 10 0] (cylinder 20 5)))) :h 1))",
+    );
+    assert!(
+        (volume(&through_hole) - 321.460184).abs() < 2e-2,
+        "holed projection volume {}",
+        volume(&through_hole)
+    );
+    let boss = build(
+        "(part \"p\" (extrude (project (union (box [20 20 10]) (move [5 5 10] (box [10 10 10])))) :h 1))",
+    );
+    assert!(
+        (volume(&boss) - 400.0).abs() < 2e-2,
+        "boss projection volume {}",
+        volume(&boss)
+    );
+    let sphere = build("(part \"p\" (extrude (project (sphere 5)) :h 1))");
+    assert!(
+        (volume(&sphere) - 78.539816).abs() < 2e-2,
+        "sphere projection volume {}",
+        volume(&sphere)
+    );
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
-    let projected = failure("(part \"p\" (extrude (project (box [10 10 10])) :h 1))");
-    assert_eq!(error_code(&projected), "KERNEL_UNSUPPORTED");
+    let bevel = failure(
+        "(part \"p\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1 :join \"bevel\") :h 1))",
+    );
+    assert_eq!(error_code(&bevel), "KERNEL_UNSUPPORTED");
 }
 
 #[test]

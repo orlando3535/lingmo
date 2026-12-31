@@ -147,6 +147,12 @@ impl Solid {
 		&self.inner
 	}
 
+	/// Orthographic projection onto the XY plane using OCCT HLR.
+	pub fn project_face(&self) -> Result<Face, Error> {
+		let inner = ffi::project_face(&self.inner).map_err(|e| Error::Project(e.what().into()))?;
+		Ok(Face::new(inner))
+	}
+
 	/// Collect solids into the `std::vector` the multi-solid FFI calls take (shallow handle copies).
 	pub(super) fn to_ffi<'a>(solids: impl IntoIterator<Item = &'a Solid>) -> cxx::UniquePtr<cxx::CxxVector<ffi::TopoDS_Solid>> {
 		let mut vec = ffi::shape_vec_new();

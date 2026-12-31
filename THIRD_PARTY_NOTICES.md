@@ -9,6 +9,8 @@ software:
   <https://dev.opencascade.org/>
   - License: `licenses/OCCT_LGPL_21.txt`
   - Exception: `licenses/OCCT_LGPL_EXCEPTION.txt`
+  - The HLR toolkit sources and required TKGeomAlgo template includes are vendored
+    under `vendor/cadrum/third_party/occt/src/ModelingAlgorithms` to enable `project`.
 - **cadrum** (Rust OCCT bindings) — MIT — <https://github.com/lzpel/cadrum>
   - License: `licenses/cadrum-MIT.txt`
   - LingMo vendors a patched 0.9.3 under `vendor/cadrum` to expose

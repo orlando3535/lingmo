@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0 — Native HLR projection
+
+- The prebuilt OCCT distribution omits `TKHLR`, so vendored OCCT 8.0.2 HLR sources (HLRBRep, HLRAlgo, HLRTopoBRep, Contap, Intrv, TopBas, TopCnx) and the required TKGeomAlgo template includes are compiled into cadrum.
+- Added `Solid::project_face` and FFI `project_face`. It runs `HLRBRep_Algo`, extracts `OutLineVCompound` (falling back to visible sharp edges), connects projected edges into closed wires, selects the outer loop by area, and classifies inner loops as holes only when a vertical ray through their centroid misses the solid. Face boundaries remain exact HLR curves.
+- Section `project` now returns a native section and composes with `extrude`/`revolve`, native section booleans, transforms, fillet/chamfer, and round/miter offset.
+- Tests: 41 (26 default-engine + 15 OCCT), adding box, cylinder, through-hole, boss, and sphere projections.
+- Known limit: nested island-in-hole topologies can misclassify loop containment; HLR is on the OCCT kernel only.
+- Still open: native 2D bevel/square offset, 2D hull, per-ID/name selection, holes/threads, standalone loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.10.0 — Native OCCT 2D round/miter offset
 
 - Added `Face::offset` to the vendored cadrum binding. It offsets each face wire with `BRepOffsetAPI_MakeOffset` (`GeomAbs_Arc` for round, `GeomAbs_Intersection` for miter) and rebuilds the face with its holes.

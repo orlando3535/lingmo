@@ -20,6 +20,29 @@ fn release_name() -> String {
 	format!("occt-{}_{}-{}", OCCT_VERSION.trim_start_matches(['V', 'v']), BUILD_REVISION, target.replace('-', "_"))
 }
 
+/// The cadrum prebuilt OCCT package omits TKHLR. Compile the HLR toolkit from
+/// the vendored OCCT 8.0.2 sources so projection can use real hidden-line data.
+fn add_occt_hlr_sources(build: &mut cc::Build) {
+	let root = Path::new("third_party/occt/src/ModelingAlgorithms/TKHLR");
+	for dir in ["Contap", "HLRAlgo", "HLRBRep", "HLRTopoBRep", "Intrv", "TopBas", "TopCnx"] {
+		let path = root.join(dir);
+		println!("cargo:rerun-if-changed={}", path.display());
+		let entries = std::fs::read_dir(&path).expect("missing vendored OCCT HLR sources");
+		for entry in entries {
+			let entry = entry.expect("failed to read vendored OCCT HLR source");
+			let source = entry.path();
+			if source.extension().and_then(|ext| ext.to_str()) == Some("cxx") {
+				build.file(source);
+			}
+		}
+	}
+	for dir in ["IntCurve", "Intf", "IntImp", "IntImpParGen", "IntStart", "IntWalk"] {
+		let path = Path::new("third_party/occt/src/ModelingAlgorithms/TKGeomAlgo").join(dir);
+		println!("cargo:rerun-if-changed={}", path.display());
+		build.include(path);
+	}
+}
+
 fn main() {
 	println!("cargo:rerun-if-env-changed=OCCT_ROOT");
 	println!("cargo:rerun-if-env-changed=CADRUM_PREBUILT_URL");
@@ -200,6 +223,7 @@ fn link_occt_libraries(occt_include: &Path, occt_lib_dir: &Path) {
 
 	let mut build = cxx_build::bridge("src/ffi.rs");
 	build.file("src/ffi.cpp").include(occt_include).std("c++17").define("_USE_MATH_DEFINES", None);
+	add_occt_hlr_sources(&mut build);
 
 	apply_compiler_flags(|s| {
 		build.flag(s);

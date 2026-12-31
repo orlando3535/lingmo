@@ -1392,11 +1392,23 @@ impl Kernel for OcctKernel {
         make_section(native_section_data(faces))
     }
 
-    fn project(&self, _solid: &SolidShape) -> SectionShape {
-        error_section(
-            KernelError::new("KERNEL_UNSUPPORTED", "OCCT 后端 v1 尚未实现 project。")
-                .with_hint("请使用 Manifold 内核做投影，或等待 B-rep 投影提取。"),
-        )
+    fn project(&self, solid: &SolidShape) -> SectionShape {
+        let _guard = lock_occt();
+        let solids = match solids_from(solid) {
+            Ok(solids) => solids,
+            Err(error) => return error_section(error),
+        };
+        let mut faces = Vec::with_capacity(solids.len());
+        for solid in solids {
+            match solid.project_face().map_err(cadrum_error) {
+                Ok(face) => faces.push(face),
+                Err(error) => return error_section(error),
+            }
+        }
+        if faces.is_empty() {
+            return error_section(KernelError::new("EMPTY_MODEL", "投影没有产生任何轮廓。"));
+        }
+        make_section(native_section_data(faces))
     }
 
     fn fillet_solid(

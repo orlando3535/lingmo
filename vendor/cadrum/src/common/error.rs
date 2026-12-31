@@ -54,6 +54,9 @@ pub enum Error {
 
 	/// General affine transform (`Solid::scale_nonuniform`) failed.
 	Transform(String),
+
+	/// Orthographic projection (`Solid::project_face`) failed.
+	Project(String),
 }
 
 impl std::fmt::Display for Error {
@@ -77,6 +80,7 @@ impl std::fmt::Display for Error {
 			Error::Offset(msg) => write!(f, "Offset failed: {msg}"),
 			Error::Bspline(msg) => write!(f, "Bspline failed: {msg}"),
 			Error::Transform(msg) => write!(f, "Transform failed: {msg}"),
+			Error::Project(msg) => write!(f, "Project failed: {msg}"),
 		}
 	}
 }

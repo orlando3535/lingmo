@@ -83,6 +83,13 @@
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
+#include <HLRBRep_Algo.hxx>
+#include <HLRBRep_HLRToShape.hxx>
+#include <HLRAlgo_Projector.hxx>
+#include <ShapeAnalysis_FreeBounds.hxx>
+#include <NCollection_HSequence.hxx>
+#include <BRepGProp_Face.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
@@ -1784,6 +1791,97 @@ static void collect_face_offset_wires(
         found = true;
     }
     if (!found) throw std::runtime_error("BRepOffsetAPI_MakeOffset produced no wires");
+}
+
+static bool projected_closed_wires(
+    const TopoDS_Shape& shape,
+    std::vector<TopoDS_Wire>& wires)
+{
+    Handle(NCollection_HSequence<TopoDS_Shape>) edges =
+        new NCollection_HSequence<TopoDS_Shape>();
+    for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+        edges->Append(TopoDS::Edge(ex.Current()));
+    }
+    if (edges->IsEmpty()) return false;
+    Handle(NCollection_HSequence<TopoDS_Shape>) connected =
+        ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-4, false);
+    bool found = false;
+    for (int i = 1; i <= connected->Length(); ++i) {
+        TopoDS_Shape item = connected->Value(i);
+        for (TopExp_Explorer ex(item, TopAbs_WIRE); ex.More(); ex.Next()) {
+            TopoDS_Wire wire = TopoDS::Wire(ex.Current());
+            if (BRep_Tool::IsClosed(wire)) {
+                wires.push_back(wire);
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
+static double projected_wire_area(const TopoDS_Wire& wire) {
+    BRepBuilderAPI_MakeFace maker(wire, true);
+    if (!maker.IsDone()) return 0.0;
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(maker.Face(), props);
+    return std::abs(props.Mass());
+}
+
+static bool projected_loop_has_material(
+    const TopoDS_Shape& solid,
+    const TopoDS_Wire& wire)
+{
+    BRepBuilderAPI_MakeFace maker(wire, true);
+    if (!maker.IsDone()) return true;
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(maker.Face(), props);
+    gp_Pnt center = props.CentreOfMass();
+    Bnd_Box box;
+    BRepBndLib::AddOptimal(solid, box, false, false);
+    double xmin, ymin, zmin, xmax, ymax, zmax;
+    box.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+    gp_Pnt low(center.X(), center.Y(), zmin - 1.0);
+    gp_Pnt high(center.X(), center.Y(), zmax + 1.0);
+    TopoDS_Edge line = BRepBuilderAPI_MakeEdge(low, high).Edge();
+    BRepExtrema_DistShapeShape distance(solid, line);
+    if (!distance.IsDone()) return true;
+    return distance.Value() < 1e-6;
+}
+
+std::unique_ptr<TopoDS_Face> project_face(const TopoDS_Solid& shape) {
+    Handle(HLRBRep_Algo) hlr = new HLRBRep_Algo();
+    hlr->Add(shape);
+    gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
+    HLRAlgo_Projector projector(axes);
+    hlr->Projector(projector);
+    hlr->Update();
+    hlr->Hide();
+    HLRBRep_HLRToShape extracted(hlr);
+
+    TopoDS_Shape outline = extracted.OutLineVCompound();
+    BRepLib::BuildCurves3d(outline);
+    std::vector<TopoDS_Wire> wires;
+    projected_closed_wires(outline, wires);
+    if (wires.empty()) {
+        TopoDS_Shape sharp = extracted.VCompound();
+        BRepLib::BuildCurves3d(sharp);
+        projected_closed_wires(sharp, wires);
+    }
+    if (wires.empty()) throw std::runtime_error("projection produced no closed silhouette");
+    std::sort(wires.begin(), wires.end(), [](const TopoDS_Wire& a, const TopoDS_Wire& b) {
+        return projected_wire_area(a) > projected_wire_area(b);
+    });
+    std::vector<TopoDS_Wire> usable;
+    for (const TopoDS_Wire& wire : wires) {
+        if (projected_wire_area(wire) > 1e-9) usable.push_back(wire);
+    }
+    if (usable.empty()) throw std::runtime_error("projection produced only degenerate wires");
+    std::vector<TopoDS_Wire> loops;
+    loops.push_back(usable.front());
+    for (size_t i = 1; i < usable.size(); ++i) {
+        if (!projected_loop_has_material(shape, usable[i])) loops.push_back(usable[i]);
+    }
+    return std::make_unique<TopoDS_Face>(face_from_loops(loops));
 }
 
 std::unique_ptr<TopoDS_Face> face_offset(
