@@ -113,6 +113,19 @@ pub enum JoinKind {
     Square,
 }
 
+/// Subset of a solid's edges used by a feature operation.
+///
+/// `EdgesParallel` keeps edges whose direction is parallel to a vector.
+/// `FacesNormal` keeps edges of faces whose plane normal (or analytic surface
+/// axis) points in the given direction. Only kernels with B-rep topology can
+/// implement the non-`All` variants.
+#[derive(Clone, Debug)]
+pub enum EdgeSelection {
+    All,
+    EdgesParallel([f64; 3]),
+    FacesNormal([f64; 3]),
+}
+
 impl JoinKind {
     fn to_manifold(self) -> JoinType {
         match self {
@@ -175,6 +188,24 @@ pub trait Kernel: Send + Sync {
 
     fn fillet_solid(&self, shape: &SolidShape, r: f64, seg: i32)
         -> Result<SolidShape, KernelError>;
+
+    /// Fillet a selected subset of edges.
+    fn fillet_solid_selected(
+        &self,
+        shape: &SolidShape,
+        r: f64,
+        seg: i32,
+        selection: &EdgeSelection,
+    ) -> Result<SolidShape, KernelError> {
+        match selection {
+            EdgeSelection::All => self.fillet_solid(shape, r, seg),
+            _ => Err(
+                KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持按边/面选择 fillet。")
+                    .with_hint("使用 OCCT B-rep 内核，或省略 :edge-axis/:face-normal。"),
+            ),
+        }
+    }
+
     fn fillet_section(
         &self,
         shape: &SectionShape,
@@ -187,6 +218,24 @@ pub trait Kernel: Send + Sync {
         c: f64,
         seg: i32,
     ) -> Result<SolidShape, KernelError>;
+
+    /// Chamfer a selected subset of edges.
+    fn chamfer_solid_selected(
+        &self,
+        shape: &SolidShape,
+        c: f64,
+        seg: i32,
+        selection: &EdgeSelection,
+    ) -> Result<SolidShape, KernelError> {
+        match selection {
+            EdgeSelection::All => self.chamfer_solid(shape, c, seg),
+            _ => Err(
+                KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持按边/面选择 chamfer。")
+                    .with_hint("使用 OCCT B-rep 内核，或省略 :edge-axis/:face-normal。"),
+            ),
+        }
+    }
+
     fn chamfer_section(
         &self,
         shape: &SectionShape,

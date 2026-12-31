@@ -10,10 +10,10 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
-use cadrum::{Boolean, DVec3, Edge, Face, Solid, Step, Tessellation};
-use manifold3d::{CrossSection, JoinType as ManifoldJoin, OpType};
+use cadrum::{Boolean, DVec3, Edge, Face, Solid, Step, Surface, SurfaceKind, Tessellation};
+use manifold3d::{CrossSection, JoinType as ManifoldJoin, Manifold, OpType};
 
-use crate::kernel::{JoinKind, Kernel, KernelError, Mesh, SectionShape, SolidShape};
+use crate::kernel::{EdgeSelection, JoinKind, Kernel, KernelError, Mesh, SectionShape, SolidShape};
 
 static OCCT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -463,6 +463,241 @@ fn exact_from_cross(cross: &CrossSection, contours: Vec<Vec<[f64; 2]>>) -> Secti
     }
 }
 
+#[derive(Clone)]
+enum LoftContour {
+    Circle { center: [f64; 2], radius: f64 },
+    Polygon(Vec<[f64; 2]>),
+}
+
+fn circle_points(center: [f64; 2], radius: f64, steps: usize) -> Vec<[f64; 2]> {
+    let steps = steps.max(8);
+    (0..steps)
+        .map(|i| {
+            let angle = std::f64::consts::TAU * i as f64 / steps as f64;
+            [
+                center[0] + radius * angle.cos(),
+                center[1] + radius * angle.sin(),
+            ]
+        })
+        .collect()
+}
+
+fn loft_groups(data: &SectionData, sx: f64, sy: f64) -> Vec<Vec<LoftContour>> {
+    match &data.exact {
+        Some(ExactProfile::Circle { center, radius }) => {
+            if (sx - sy).abs() <= 1e-12 {
+                vec![vec![LoftContour::Circle {
+                    center: *center,
+                    radius: *radius,
+                }]]
+            } else {
+                vec![vec![LoftContour::Polygon(circle_points(
+                    *center, *radius, 96,
+                ))]]
+            }
+        }
+        Some(ExactProfile::Contours(contours)) => group_contours(contours)
+            .into_iter()
+            .map(|group| group.into_iter().map(LoftContour::Polygon).collect())
+            .collect(),
+        None => group_contours(&data.cross.to_polygons())
+            .into_iter()
+            .map(|group| group.into_iter().map(LoftContour::Polygon).collect())
+            .collect(),
+    }
+}
+
+fn loft_sections(
+    contour: &LoftContour,
+    h: f64,
+    z0: f64,
+    sx: f64,
+    sy: f64,
+    twist: f64,
+    segments: usize,
+) -> Result<Vec<Vec<Edge>>, KernelError> {
+    let segments = segments.max(2);
+    let mut sections = Vec::with_capacity(segments);
+    for i in 0..segments {
+        let t = i as f64 / (segments - 1) as f64;
+        let x_scale = 1.0 + (sx - 1.0) * t;
+        let y_scale = 1.0 + (sy - 1.0) * t;
+        let angle = twist.to_radians() * t;
+        let (sin, cos) = angle.sin_cos();
+        let z = z0 + h * t;
+        let transform = |p: [f64; 2]| -> DVec3 {
+            let x = p[0] * x_scale;
+            let y = p[1] * y_scale;
+            DVec3::new(x * cos - y * sin, x * sin + y * cos, z)
+        };
+        let edges = match contour {
+            LoftContour::Circle { center, radius } => {
+                let c = transform(*center);
+                Edge::circle(radius * x_scale, DVec3::Z)
+                    .and_then(|edge| Ok(edge.translate(c)))
+                    .map_err(cadrum_error)
+                    .map(|edge| vec![edge])?
+            }
+            LoftContour::Polygon(points) => {
+                let points: Vec<DVec3> = points.iter().map(|p| transform(*p)).collect();
+                Edge::polygon(&points).map_err(cadrum_error)?
+            }
+        };
+        sections.push(edges);
+    }
+    Ok(sections)
+}
+
+fn loft_contour_solid(
+    contour: &LoftContour,
+    h: f64,
+    z0: f64,
+    sx: f64,
+    sy: f64,
+    twist: f64,
+    segments: usize,
+) -> Result<Solid, KernelError> {
+    let sections = loft_sections(contour, h, z0, sx, sy, twist, segments)?;
+    Solid::loft(sections.iter(), true).map_err(cadrum_error)
+}
+
+fn extrude_loft(
+    data: &SectionData,
+    h: f64,
+    center: bool,
+    div: i32,
+    twist: f64,
+    sx: f64,
+    sy: f64,
+) -> Result<Vec<Solid>, KernelError> {
+    let segments = if div > 0 {
+        (div + 1) as usize
+    } else if twist != 0.0 {
+        16
+    } else {
+        2
+    };
+    let z0 = if center { -h / 2.0 } else { 0.0 };
+    let groups = loft_groups(data, sx, sy);
+    let mut results = Vec::new();
+    for group in groups {
+        let Some(outer) = group.first() else {
+            continue;
+        };
+        let mut outer = loft_contour_solid(outer, h, z0, sx, sy, twist, segments)?;
+        for hole in group.iter().skip(1) {
+            let hole = loft_contour_solid(hole, h, z0, sx, sy, twist, segments)?;
+            let mut expression = Boolean::from(&outer);
+            expression = expression - &hole;
+            outer = expression
+                .build_vec()
+                .map_err(cadrum_error)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| KernelError::new("EMPTY_MODEL", "扭曲挤出后没有实体。"))?;
+        }
+        results.push(outer);
+    }
+    union_solids_vec(results)
+}
+
+fn cadrum_face_error(error: cadrum::Error) -> KernelError {
+    KernelError::new("GEOMETRY_ERROR", error.to_string())
+}
+
+fn selection_axis(axis: [f64; 3], what: &str) -> Result<DVec3, KernelError> {
+    let vector = DVec3::new(axis[0], axis[1], axis[2]);
+    let length = vector.length();
+    if length <= 1e-12 {
+        return Err(KernelError::new(
+            "VALUE_RANGE",
+            format!("{what} 不能是零向量。"),
+        ));
+    }
+    Ok(vector / length)
+}
+
+fn selected_edge_ids(
+    solid: &Solid,
+    selection: &EdgeSelection,
+) -> Result<std::collections::HashSet<u64>, KernelError> {
+    let mut edges = std::collections::HashSet::new();
+    match selection {
+        EdgeSelection::All => {
+            edges.extend(solid.iter_edge().map(|edge| edge.id()));
+        }
+        EdgeSelection::EdgesParallel(axis) => {
+            let axis = selection_axis(*axis, "edge-axis")?;
+            for edge in solid.iter_edge() {
+                let start = edge.start_point();
+                let end = edge.end_point();
+                let direction = end - start;
+                if direction.length() > 1e-12 && direction.normalize().dot(axis).abs() >= 1.0 - 1e-4
+                {
+                    edges.insert(edge.id());
+                }
+            }
+        }
+        EdgeSelection::FacesNormal(normal) => {
+            let normal = selection_axis(*normal, "face-normal")?;
+            for face in solid.iter_face() {
+                let (_, outward) = face.project(face.center());
+                if outward.dot(normal) < 1.0 - 1e-4 {
+                    continue;
+                }
+                for edge in face.iter_edge() {
+                    edges.insert(edge.id());
+                }
+            }
+        }
+    }
+    Ok(edges)
+}
+
+fn hull_brep(points: &[[f64; 3]]) -> Result<Solid, KernelError> {
+    let hull = Manifold::hull_pts(points);
+    if hull.is_empty() {
+        return Err(KernelError::new("EMPTY_MODEL", "凸包没有产生几何体。"));
+    }
+    let hull_mesh = hull.calculate_normals(30.0);
+    let (props, n_props, tris) = hull_mesh.to_mesh_f64();
+    if n_props < 3 || tris.is_empty() {
+        return Err(KernelError::new("EMPTY_MODEL", "凸包网格为空。"));
+    }
+    let vertex_count = props.len() / n_props;
+    let positions: Vec<DVec3> = (0..vertex_count)
+        .map(|i| {
+            let b = i * n_props;
+            DVec3::new(props[b], props[b + 1], props[b + 2])
+        })
+        .collect();
+    let mut faces = Vec::with_capacity(tris.len() / 3);
+    for tri in tris.chunks_exact(3) {
+        let a = positions[tri[0] as usize];
+        let b = positions[tri[1] as usize];
+        let c = positions[tri[2] as usize];
+        let normal = (b - a).cross(c - a);
+        if normal.length() <= 1e-12 {
+            continue;
+        }
+        let surface = Surface {
+            origin: a,
+            axis_z: normal.normalize(),
+            axis_x: (b - a).normalize(),
+            kind: SurfaceKind::Plane,
+        };
+        let e0 = Edge::line(a, b).map_err(cadrum_face_error)?;
+        let e1 = Edge::line(b, c).map_err(cadrum_face_error)?;
+        let e2 = Edge::line(c, a).map_err(cadrum_face_error)?;
+        let face = Face::face(&surface, [&e0, &e1, &e2]).map_err(cadrum_face_error)?;
+        faces.push(face);
+    }
+    if faces.is_empty() {
+        return Err(KernelError::new("EMPTY_MODEL", "凸包没有有效面。"));
+    }
+    Solid::sew(&faces, 1e-6).map_err(cadrum_face_error)
+}
+
 /* --------------------------------- kernel -------------------------------- */
 
 impl Kernel for OcctKernel {
@@ -550,20 +785,17 @@ impl Kernel for OcctKernel {
         sx: f64,
         sy: f64,
     ) -> SolidShape {
-        if div != 0 || twist != 0.0 || (sx - 1.0).abs() > 1e-12 || (sy - 1.0).abs() > 1e-12 {
-            return error_solid(
-                KernelError::new(
-                    "KERNEL_UNSUPPORTED",
-                    "OCCT 后端 v1 的 extrude 暂不支持 :div/:twist/:scale。",
-                )
-                .with_hint("使用默认挤出选项，或改用 Manifold 内核。"),
-            );
-        }
         let _guard = lock_occt();
         let data = match section_data(section) {
             Ok(data) => data,
             Err(error) => return error_solid(error),
         };
+        if twist != 0.0 || (sx - 1.0).abs() > 1e-12 || (sy - 1.0).abs() > 1e-12 {
+            return match extrude_loft(&data, h, center, div, twist, sx, sy) {
+                Ok(solids) => make_solids(solids),
+                Err(error) => error_solid(error),
+            };
+        }
         let groups = match profile_groups(&data) {
             Ok(groups) => groups,
             Err(error) => return error_solid(error),
@@ -675,11 +907,31 @@ impl Kernel for OcctKernel {
         })
     }
 
-    fn hull_solids(&self, _shapes: &[&SolidShape]) -> SolidShape {
-        error_solid(
-            KernelError::new("KERNEL_UNSUPPORTED", "OCCT 后端 v1 尚未实现实体凸包 hull。")
-                .with_hint("请使用 Manifold 内核，或等待 B-rep 凸包后端。"),
-        )
+    fn hull_solids(&self, shapes: &[&SolidShape]) -> SolidShape {
+        let _guard = lock_occt();
+        let mut points = Vec::new();
+        for shape in shapes {
+            let solids = match solids_from(shape) {
+                Ok(solids) => solids,
+                Err(error) => return error_solid(error),
+            };
+            for solid in solids {
+                let mesh = match Solid::mesh([&solid], Tessellation::default()) {
+                    Ok(mesh) => mesh,
+                    Err(error) => return error_solid(cadrum_error(error)),
+                };
+                for vertex in mesh.vertices {
+                    points.push([vertex.x, vertex.y, vertex.z]);
+                }
+            }
+        }
+        if points.is_empty() {
+            return error_solid(KernelError::new("EMPTY_MODEL", "凸包输入没有顶点。"));
+        }
+        match hull_brep(&points) {
+            Ok(solid) => make_solid(solid),
+            Err(error) => error_solid(error),
+        }
     }
 
     fn hull_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
@@ -855,6 +1107,42 @@ impl Kernel for OcctKernel {
             .map_err(cadrum_error)
     }
 
+    fn fillet_solid_selected(
+        &self,
+        shape: &SolidShape,
+        r: f64,
+        seg: i32,
+        selection: &EdgeSelection,
+    ) -> Result<SolidShape, KernelError> {
+        if matches!(selection, EdgeSelection::All) {
+            return self.fillet_solid(shape, r, seg);
+        }
+        let _guard = lock_occt();
+        let solids = solids_from(shape)?;
+        let mut out = Vec::new();
+        let mut selected_any = false;
+        for solid in solids {
+            let ids = selected_edge_ids(&solid, selection)?;
+            if ids.is_empty() {
+                out.push(solid);
+                continue;
+            }
+            selected_any = true;
+            let edges: Vec<&Edge> = solid
+                .iter_edge()
+                .filter(|edge| ids.contains(&edge.id()))
+                .collect();
+            out.push(solid.fillet_edges(r, edges).map_err(cadrum_error)?);
+        }
+        if !selected_any {
+            return Err(
+                KernelError::new("SELECTION_EMPTY", "fillet 的边/面选择没有选中任何边。")
+                    .with_hint("检查 :edge-axis / :face-normal 的方向，或省略选择器对全部边操作。"),
+            );
+        }
+        Ok(make_solids(out))
+    }
+
     fn fillet_section(
         &self,
         shape: &SectionShape,
@@ -888,6 +1176,42 @@ impl Kernel for OcctKernel {
             .collect::<Result<Vec<_>, _>>()
             .map(make_solids)
             .map_err(cadrum_error)
+    }
+
+    fn chamfer_solid_selected(
+        &self,
+        shape: &SolidShape,
+        c: f64,
+        seg: i32,
+        selection: &EdgeSelection,
+    ) -> Result<SolidShape, KernelError> {
+        if matches!(selection, EdgeSelection::All) {
+            return self.chamfer_solid(shape, c, seg);
+        }
+        let _guard = lock_occt();
+        let solids = solids_from(shape)?;
+        let mut out = Vec::new();
+        let mut selected_any = false;
+        for solid in solids {
+            let ids = selected_edge_ids(&solid, selection)?;
+            if ids.is_empty() {
+                out.push(solid);
+                continue;
+            }
+            selected_any = true;
+            let edges: Vec<&Edge> = solid
+                .iter_edge()
+                .filter(|edge| ids.contains(&edge.id()))
+                .collect();
+            out.push(solid.chamfer_edges(c, edges).map_err(cadrum_error)?);
+        }
+        if !selected_any {
+            return Err(
+                KernelError::new("SELECTION_EMPTY", "chamfer 的边/面选择没有选中任何边。")
+                    .with_hint("检查 :edge-axis / :face-normal 的方向，或省略选择器对全部边操作。"),
+            );
+        }
+        Ok(make_solids(out))
     }
 
     fn chamfer_section(

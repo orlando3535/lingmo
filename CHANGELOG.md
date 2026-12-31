@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — OCCT loft extrusion, hull, and selective fillet/chamfer
+
+### OCCT backend
+- `extrude` now supports `:twist`, `:scale` (scalar or `[sx sy]`) and `:div` via multi-section B-rep lofts (`Solid::loft`). Holes are subtracted as lofted solids. Uniformly scaled circles stay analytic circles; non-uniformly scaled circles are polygonized.
+- `hull` of solids is no longer `KERNEL_UNSUPPORTED`: convex hull is computed from the tessellated vertices and rebuilt as a planar-faced B-rep solid (`Face::face` + `Solid::sew`). It is exact for polyhedral inputs and follows the tessellation for curved inputs.
+- `fillet` / `chamfer` accept `:edge-axis [x y z]` (select edges parallel to a vector) and `:face-normal [x y z]` (select faces by outward normal, then fillet/chamfer their edges). Kernel ABI gained `EdgeSelection` and `fillet_solid_selected` / `chamfer_solid_selected`; Manifold returns a clear `KERNEL_UNSUPPORTED` for filtered selections.
+- Tests: 35 (26 default-engine + 9 OCCT), including loft volume checks, hull-to-B-rep, and selective fillet/chamfer.
+
+### Still open
+- `slice`, `project`, non-uniform solid scaling, and exact OCCT-native 2D boolean/offset/fillet remain open; they need OCCT API that cadrum 0.9.3 does not expose (`BRepBuilderAPI_GTransform`, section/HLR, `BRepOffsetAPI_MakeOffset`). The current 2D fallback remains Manifold.
+- Arbitrary edge/face picking (by ID, position, or name), holes/threads, loft/sweep language ops, assemblies, drawings, tolerances, mechanical component library, generics/ADT, first-class functions/recursion, and bytecode are still not implemented.
+
 ## 0.4.0 — OCCT/B-rep backend and STEP I/O
 
 ### OCCT/B-rep backend

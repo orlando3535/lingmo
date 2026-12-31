@@ -88,7 +88,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 ### 截面成体
 | 写法 | 说明 |
 |---|---|
-| `(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)` | 沿 +Z 挤出；`:scale` 可写 `[sx sy]` |
+| `(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)` | 沿 +Z 挤出；OCCT 下支持 `:twist/:scale/:div`（loft 构造），`:scale` 可写 `[sx sy]`；非均匀缩放圆会离散 |
 | `(revolve profile :angle 360 :seg 64)` | 绕 Y 轴旋转，结果 Z 为高度；截面 x=半径、y=高度 |
 
 ### 布尔
@@ -97,9 +97,9 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(union a b ...)` | 并集 |
 | `(subtract a b ...)` | 差集（a 减去后面的） |
 | `(intersect a b ...)` | 交集 |
-| `(hull a b ...)` | 凸包 |
-| `(slice solid :z 0)` | 水平切片，返回二维截面 |
-| `(project solid)` | 向 XY 平面投影，返回二维截面 |
+| `(hull a b ...)` | 凸包；OCCT 下是网格顶点凸包重建的平面多面体 B-rep |
+| `(slice solid :z 0)` | 水平切片，返回二维截面（OCCT 尚不支持，返回 `KERNEL_UNSUPPORTED`） |
+| `(project solid)` | 向 XY 平面投影，返回二维截面（OCCT 尚不支持，返回 `KERNEL_UNSUPPORTED`） |
 | `(pattern geometry :count 3 :step [20 0 0])` | 线性阵列后求并 |
 | `(ring geometry :count 6 :radius 20 :angle 360)` | 圆周阵列；副本位于半径 radius 的圆上 |
 
@@ -116,12 +116,12 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 ### 圆角/倒角/薄壳
 | 写法 | 说明 |
 |---|---|
-| `(fillet geo :r 2 :seg 24)` | 凸边/凸角倒圆；截面也可用 |
-| `(chamfer geo :c 1)` | 凸边/凸角 45° 倒角；截面也可用 |
+| `(fillet geo :r 2 :seg 24)` | 倒圆；OCCT 下可加 `:edge-axis [0 0 1]` 选平行边，或 `:face-normal [0 0 1]` 选外法线面并倒其边 |
+| `(chamfer geo :c 1)` | 倒角；同样支持 `:edge-axis` / `:face-normal` 选择器；截面也可用（无选择器） |
 | `(shell solid :t 2 :seg 24)` | 封闭抽壳（有壁厚，无开口） |
 | `(offset section :d 2 :join "round" :seg 32)` | 仅二维截面偏移；join 可写 `"round"`、`"miter"`、`"bevel"`、`"square"` |
 
-**性能提示**：在默认 OCCT 内核下，`fillet` / `chamfer` / `shell` 是 B-rep 全边精确操作。切换到 Manifold（`--kernel manifold` / `LINGMO_KERNEL=manifold`）时，它们使用形态学运算，对复杂形状可能较慢；形态学法只处理**凸**边/凸角，凹边保持尖锐。
+**性能提示**：在默认 OCCT 内核下，`fillet` / `chamfer` / `shell` 是 B-rep 全边精确操作，`fillet`/`chamfer` 还支持 `:edge-axis` / `:face-normal` 筛选。切换到 Manifold（`--kernel manifold` / `LINGMO_KERNEL=manifold`）时，它们使用形态学运算，对复杂形状可能较慢；形态学法只处理**凸**边/凸角，凹边保持尖锐；带筛选器的调用会返回 `KERNEL_UNSUPPORTED`。
 
 ### STEP / 内核
 | 写法 | 说明 |
@@ -129,7 +129,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export` |
 
-OCCT v1 暂不支持实体 `hull`、`slice`、`project`、非均匀缩放、`:twist/:scale/:div` 挤出；这些会返回 `KERNEL_UNSUPPORTED`。
+OCCT 目前仍不支持实体 `slice`、`project`、非均匀缩放；这些会返回 `KERNEL_UNSUPPORTED`。`hull` 与 `:twist/:scale/:div` 挤出已支持（精度边界见 README）；2D 截面的布尔/偏移/倒圆仍由 Manifold 计算，选择器只支持方向/法线筛选。
 
 ### 数学
 `(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。
@@ -251,7 +251,7 @@ OCCT v1 暂不支持实体 `hull`、`slice`、`project`、非均匀缩放、`:tw
 - `EMPTY_MODEL`：布尔运算把模型切空了
 - `ASSERTION_FAILED`：模型里的 `assert` 没通过
 - `GEOMETRY_ERROR`：内核错误（检查最近构造）
-- `KERNEL_UNSUPPORTED`：当前内核暂不支持该操作（例如 OCCT v1 的 hull/slice/project）
+- `KERNEL_UNSUPPORTED`：当前内核暂不支持该操作（例如 OCCT 的 slice/project/非均匀缩放，或 Manifold 的边/面筛选 fillet）
 - `STEP_UNSUPPORTED`：当前内核不支持 STEP（切换到 OCCT 内核）
 - `UNIT_MISMATCH`：Length/Angle 维度不匹配（编译期错误）
 - `NOT_A_SOLID` / `NO_MODEL`：最后结果不是实体或没有几何
@@ -268,7 +268,7 @@ OCCT v1 暂不支持实体 `hull`、`slice`、`project`、非均匀缩放、`:tw
 ## 7. 约定与限制
 
 - 颜色是**模型级**属性；目前不做多色装配。
-- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT v1 暂不支持 hull、slice、project、非均匀实体缩放和 twist/scale 挤出（这些操作请切到 Manifold）；2D 截面的布尔/偏移/倒圆仍用 Manifold。
+- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 hull 与 twist/scale/div 挤出，但仍不支持 slice、project、非均匀实体缩放；2D 截面的布尔/偏移/倒圆仍用 Manifold。边/面筛选 fillet/chamfer 仅 OCCT 支持，且当前只按方向/法线筛选。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
 - 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。

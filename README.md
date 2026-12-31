@@ -33,16 +33,16 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 - **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
 - **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载；几何种类（Solid/Section/Number/Vector/…）与 Length/Angle 维度在编译期推断并检查，冲突返回 `UNIT_MISMATCH`。
 - **Kernel ABI**：`Kernel` trait + 不透明 `SolidShape`/`SectionShape`；builtins 与 model 不再直接调用几何内核；`Engine::with_kernel` 可注入后端，节点缓存按内核名/版本隔离。
-- **OCCT/B-rep 后端**：`OcctKernel` 基于 OpenCASCADE 8.0.2（cadrum），提供真实 B-rep 实体、精确布尔、全边倒圆/倒角、抽壳、度量/网格化；`--kernel occt` / `LINGMO_KERNEL=occt` 启用。STEP 导入 `(import-step "file.step")` 与导出 `lingmo export --format step` / HTTP / MCP。
+- **OCCT/B-rep 后端**：`OcctKernel` 基于 OpenCASCADE 8.0.2（cadrum），提供真实 B-rep 实体、精确布尔、全边及按方向选择边/面的倒圆倒角、抽壳、多截面 loft 挤出、凸包、度量/网格化；默认 `occt` feature 下 CLI 默认使用它。STEP 导入 `(import-step "file.step")` 与导出 `lingmo export --format step` / HTTP / MCP。
 - **增量引擎**：未受参数变化影响的几何节点复用缓存（结果 `timing.cacheHits` 可见），HTTP/MCP 共享同一个缓存；`Value`/`Engine` 是 `Send + Sync`。
 - **Ling 语言**
   - `param` / `define` / `component` / `use` / `if` / `assert` / `color`
   - 实体：box/cube、cylinder、cone、sphere、torus
-  - 截面：square、circle、poly，`extrude`、`revolve`
+  - 截面：square、circle、poly，`extrude`（OCCT 下支持 `:twist/:scale/:div`）、`revolve`
   - 布尔：union、subtract、intersect、hull，2D/3D 同构
   - 变换：move、rotate、scale、mirror
   - 阵列：`pattern` 线性、`ring` 圆周
-  - 修形：`fillet` 凸边倒圆、`chamfer` 凸边倒角、`shell` 抽壳、`offset` 截面偏移
+  - 修形：`fillet` 倒圆、`chamfer` 倒角（OCCT 下可用 `:edge-axis` / `:face-normal` 选择边/面）、`shell` 抽壳、`offset` 截面偏移
   - 数学：向量/标量运算、三角函数、比较
   - 单位：mm/cm/m/in/ft/um；角度 deg/rad；编译期 Length/Angle 维度代数、向量元素维度推断、几何/角度/无量纲参数校验
   - STEP 导入：`(import-step "part.step")`（别名 `step`），需要 OCCT 内核
@@ -322,22 +322,23 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.4 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.5 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
-- **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、全边倒圆/倒角、抽壳、度量/网格、STEP 读写。`hull`、`slice`、`project`、非均匀实体缩放、挤出 `:twist/:scale/:div` 尚未实现，会返回 `KERNEL_UNSUPPORTED`。
-- **2D 截面**的布尔/偏移/倒圆仍通过 Manifold cross-section 计算；方形/圆形/多边形及刚体变换会保留精确 OCCT profile，布尔后的截面在挤出时会转为平面轮廓。
-- 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 `hull`/`slice`/`project`/非均匀缩放/twist 挤出等尚缺的 OCCT 操作时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
+- **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、多截面 loft 挤出（`:twist/:scale/:div`）、凸包、按方向/法线选择边或面的 fillet/chamfer、抽壳、度量/网格、STEP 读写。`slice`、`project`、非均匀实体缩放仍未实现，会返回 `KERNEL_UNSUPPORTED`。
+- **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；选择器目前只支持方向/法线筛选，不是任意边/面拾取。
+- **2D 截面**的布尔/偏移/倒圆仍通过 Manifold cross-section 计算；方形/圆形/多边形及刚体变换会保留精确 OCCT profile，布尔后的截面在挤出时会转为平面轮廓。要彻底切到 OCCT 2D 需要扩展 cadrum 未暴露的 OCCT face/offset API。
+- 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要尚缺的 `slice`/`project`/非均匀缩放等操作时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
 - 没有草图约束求解、装配配合、工程图、多色装配、文字实体；没有 Blender 那样的通用建模/雕刻/动画能力。
-- 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作；在 Manifold 下仍是形态学开运算（只对凸边有效）。
+- 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
 - 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；泛型组件、代数数据类型、用户自定义函数值与闭包仍未实现。
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
-- 机械精细建模需要边选择、孔/螺纹/倒角特征库、装配约束、公差与工程图；这些是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
+- 机械精细建模需要任意边/面拾取、孔/螺纹/倒角特征库、装配约束、公差与工程图；这些是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 路线图（按当前优先级）：
-1. **B-rep 功能对齐**：OCCT 的凸包/切片/投影/非均匀缩放/扭曲挤出，以及按边/面选择的 fillet/chamfer、孔与螺纹、抽壳开口、loft/sweep。
+1. **B-rep 功能对齐**：OCCT 的切片/投影/非均匀缩放、OCCT 原生 2D 布尔/偏移/倒圆、任意边/面拾取、孔与螺纹、抽壳开口、loft/sweep 语言操作。
 2. **机械特征库**：轴、键槽、轴承位、螺栓孔、齿轮、卡簧、倒角标注等参数化组件（优先在 OCCT 后端实现精确特征）。
 3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
 4. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。

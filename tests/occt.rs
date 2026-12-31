@@ -64,6 +64,25 @@ fn occt_primitives_booleans_and_metrics() {
 }
 
 #[test]
+fn occt_fillet_and_chamfer_selection() {
+    let all_fillet = build("(part \"f\" (fillet (box [40 30 20]) :r 2))");
+    let vertical = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :edge-axis [0 0 1]))");
+    let top = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :face-normal [0 0 1]))");
+    assert!(volume(&vertical) > volume(&all_fillet));
+    assert!(volume(&vertical) < 24000.0);
+    assert!(volume(&top) > volume(&all_fillet));
+    assert!(volume(&top) < 24000.0);
+
+    let all_chamfer = build("(part \"f\" (chamfer (box [40 30 20]) :c 1))");
+    let vertical_chamfer = build("(part \"f\" (chamfer (box [40 30 20]) :c 1 :edge-axis [0 0 1]))");
+    let top_chamfer = build("(part \"f\" (chamfer (box [40 30 20]) :c 1 :face-normal [0 0 1]))");
+    assert!(volume(&vertical_chamfer) > volume(&all_chamfer));
+    assert!(volume(&vertical_chamfer) < 24000.0);
+    assert!(volume(&top_chamfer) > volume(&all_chamfer));
+    assert!(volume(&top_chamfer) < 24000.0);
+}
+
+#[test]
 fn occt_extrude_revolve_and_sections() {
     let circle = build("(part \"c\" (extrude (circle :r 5 :seg 64) :h 10))");
     let v = volume(&circle);
@@ -92,9 +111,45 @@ fn occt_standard_library_examples_build() {
 }
 
 #[test]
-fn occt_unsupported_operations_fail_cleanly() {
-    let hull = failure("(part \"h\" (hull (box [10 10 10]) (move [10 10 10] (box [10 10 10]))))");
-    assert_eq!(error_code(&hull), "KERNEL_UNSUPPORTED");
+fn occt_extrude_twist_scale_and_div() {
+    let twisted =
+        build("(part \"t\" (extrude (square [10 20]) :h 30 :twist 90 :scale [1 0.5] :div 8))");
+    assert!(
+        (volume(&twisted) - 4500.0).abs() < 50.0,
+        "twisted volume {}",
+        volume(&twisted)
+    );
+
+    let tapered =
+        build("(part \"c\" (extrude (circle :r 10 :seg 64) :h 20 :twist 90 :scale 0.5 :div 8))");
+    assert!(
+        (volume(&tapered) - 3665.19).abs() < 40.0,
+        "tapered volume {}",
+        volume(&tapered)
+    );
+
+    let elliptic = build("(part \"e\" (extrude (circle :r 10) :h 20 :scale [1 0.5]))");
+    assert!(
+        (volume(&elliptic) - 4712.39).abs() < 80.0,
+        "elliptic volume {}",
+        volume(&elliptic)
+    );
+}
+
+#[test]
+fn occt_hull_builds_a_brep() {
+    let hull = build("(part \"h\" (hull (box [10 10 10]) (move [20 0 0] (box [10 10 10]))))");
+    assert!(
+        (volume(&hull) - 3000.0).abs() < 1e-3,
+        "hull volume {}",
+        volume(&hull)
+    );
+    let single = build("(part \"h\" (hull (box [10 10 10])))");
+    assert!((volume(&single) - 1000.0).abs() < 1e-3);
+}
+
+#[test]
+fn occt_remaining_unsupported_operations_fail_cleanly() {
     let scaled = failure("(part \"s\" (scale [2 3 1] (box [10 10 10])))");
     assert_eq!(error_code(&scaled), "KERNEL_UNSUPPORTED");
 }

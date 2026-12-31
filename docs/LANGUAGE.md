@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.4）
+# Ling 语言规范（Ling 2 / LingMo v0.5）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -127,14 +127,14 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(torus :r 20 :r2 4 :seg 64)`
 - `(circle r :seg 64)`
 - `(poly [[x y] ...])`（别名 `polygon`）
-- `(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)`
+- `(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)` — OCCT 下支持 `:twist/:scale/:div`，用多截面 loft 构造 B-rep；`:scale [sx sy]` 对圆会离散为多边形，均匀缩放圆保持解析圆
 - `(revolve profile :angle 360 :seg 64)`
 
 ### 布尔 / 阵列 / 检查
 - `(union a b ...)`
 - `(subtract a b ...)`（别名 `difference`、`cut`）
 - `(intersect a b ...)`（别名 `intersection`）
-- `(hull a b ...)`
+- `(hull a b ...)` — OCCT 下从网格顶点算凸包并缝合成平面多面体 B-rep；多面体输入精确，曲面输入跟随三角化
 - `(slice solid :z 0)`
 - `(project solid)`
 - `(pattern geometry :count 3 :step [20 0 0])`
@@ -147,17 +147,17 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(mirror [nx ny nz] geometry)`
 
 ### 圆角 / 倒角 / 壳 / 偏移
-- `(fillet geometry :r 2 :seg 24)` — 凸边/凸角倒圆
-- `(chamfer geometry :c 1)` — 凸边/凸角 45° 倒角
+- `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）或 `:face-normal [0 0 1]`（选外法线方向的面，倒其边）
+- `(chamfer geometry :c 1)` — 全边倒角；同样支持 `:edge-axis` / `:face-normal`
 - `(shell solid :t 2 :seg 24)` — 封闭抽壳
 - `(offset section :d 2 :join "round" :seg 32 :miter 2)` — 仅截面
 
-默认 OCCT 内核下，这些操作是 B-rep 全边精确 fillet/chamfer 与 shell；切到 Manifold（`--kernel manifold`）时变为形态学 Minkowski 和/差，对复杂形状可能较慢且只处理凸边/凸角。半径/壁厚过大会返回 `VALUE_RANGE` 或 `KERNEL_UNSUPPORTED`。`shell` 没有开口；开口容器用布尔差集或标准库 `enclosure`。
+默认 OCCT 内核下，这些操作是 B-rep 全边精确 fillet/chamfer 与 shell；切到 Manifold（`--kernel manifold`）时变为形态学 Minkowski 和/差，对复杂形状可能较慢且只处理凸边/凸角。`:edge-axis`/`:face-normal` 在 Manifold 下返回 `KERNEL_UNSUPPORTED`。半径/壁厚过大会返回 `VALUE_RANGE` 或 `KERNEL_UNSUPPORTED`。`shell` 没有开口；开口容器用布尔差集或标准库 `enclosure`。
 
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
-- OCCT 内核 v1 不支持的实体操作（`hull`、`slice`、`project`、非均匀缩放、`:twist/:scale/:div` 挤出）会返回 `KERNEL_UNSUPPORTED`。
+- OCCT 内核 v1 仍不支持的实体操作（`slice`、`project`、非均匀实体缩放）会返回 `KERNEL_UNSUPPORTED`；2D 截面的布尔/偏移/倒圆仍用 Manifold。按边/面选择目前只支持方向/法线筛选，不支持任意边 ID/位置拾取。
 
 ### 数学
 - 算术：`+ - * / % ^ pow`

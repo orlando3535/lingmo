@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value as JsonValue};
 
 use crate::error::LingError;
-use crate::kernel::{JoinKind, Kernel, SectionShape, SolidShape};
+use crate::kernel::{EdgeSelection, JoinKind, Kernel, SectionShape, SolidShape};
 use crate::value::Value;
 
 pub struct Args {
@@ -177,15 +177,15 @@ pub const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         name: "fillet",
         group: "refine",
-        sig: "(fillet geometry :r 2 :seg 24)",
-        desc: "凸边/凸角倒圆（形态学开运算）。只对凸边、凸角生效，凹边保持尖锐。",
+        sig: "(fillet geometry :r 2 :seg 24 [:edge-axis [0 0 1] | :face-normal [0 0 1]])",
+        desc: "倒圆：OCCT 内核为精确 B-rep 全边倒圆；可用 :edge-axis 选择平行边，或用 :face-normal 选择面并对其边倒圆。默认内核为形态学凸边倒圆。",
         aliases: &[],
     },
     BuiltinDef {
         name: "chamfer",
         group: "refine",
-        sig: "(chamfer geometry :c 1)",
-        desc: "凸边/凸角 45° 倒角（形态学开运算，八面体结构元）。",
+        sig: "(chamfer geometry :c 1 [:edge-axis [0 0 1] | :face-normal [0 0 1]])",
+        desc: "倒角：OCCT 内核为精确 B-rep 全边倒角，可用 :edge-axis 或 :face-normal 选择边/面；默认内核为形态学凸边倒角。",
         aliases: &[],
     },
     BuiltinDef {
@@ -826,6 +826,27 @@ fn looks_like_point(value: &Value) -> bool {
 
 fn looks_like_contour(value: &Value) -> bool {
     matches!(value, Value::Vector(items) if !items.is_empty() && items.iter().all(looks_like_point))
+}
+
+fn selection_arg(args: &Args, op: &str) -> Result<EdgeSelection, LingError> {
+    let edge = pick(args, &["edge-axis"])?;
+    let face = pick(args, &["face-normal"])?;
+    if edge.is_some() && face.is_some() {
+        return Err(fail(
+            "ARG_CONFLICT",
+            format!("{op} 不能同时给出 :edge-axis 和 :face-normal。"),
+            "一次只选择一类边；需要多次操作时分步进行。",
+        ));
+    }
+    if let Some(value) = edge {
+        let v = as_f64_vec(value, Some(3), &format!("{op} 的 edge-axis"))?;
+        Ok(EdgeSelection::EdgesParallel([v[0], v[1], v[2]]))
+    } else if let Some(value) = face {
+        let v = as_f64_vec(value, Some(3), &format!("{op} 的 face-normal"))?;
+        Ok(EdgeSelection::FacesNormal([v[0], v[1], v[2]]))
+    } else {
+        Ok(EdgeSelection::All)
+    }
 }
 
 fn join_type(kw: &str) -> Result<JoinKind, LingError> {
@@ -1862,7 +1883,11 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             Ok(Value::Section(kernel.project(solid)))
         }
         "fillet" => {
-            unknown_kw(&args, &["r", "radius", "seg"], "fillet")?;
+            unknown_kw(
+                &args,
+                &["r", "radius", "seg", "edge-axis", "face-normal"],
+                "fillet",
+            )?;
             if args.pos.is_empty() {
                 return Err(fail("ARG_COUNT", "fillet 需要几何体。", ""));
             }
@@ -1890,14 +1915,30 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             };
             let r = positive(&r, "fillet 的 r")?;
             let seg = seg_arg(&args, 24, 8, 256)?;
+            let selection = selection_arg(&args, "fillet")?;
             match geo {
-                Value::Solid(shape) => Ok(Value::Solid(kernel.fillet_solid(shape, r, seg)?)),
-                Value::Section(shape) => Ok(Value::Section(kernel.fillet_section(shape, r, seg)?)),
+                Value::Solid(shape) => Ok(Value::Solid(
+                    kernel.fillet_solid_selected(shape, r, seg, &selection)?,
+                )),
+                Value::Section(shape) => {
+                    if !matches!(selection, EdgeSelection::All) {
+                        return Err(fail(
+                            "ARG_CONFLICT",
+                            "fillet 的 :edge-axis/:face-normal 只适用于实体，不适用于二维截面。",
+                            "二维截面的 fillet 只能省略选择器。",
+                        ));
+                    }
+                    Ok(Value::Section(kernel.fillet_section(shape, r, seg)?))
+                }
                 _ => Err(type_error("fillet 的 geometry", geo, "几何体")),
             }
         }
         "chamfer" => {
-            unknown_kw(&args, &["c", "size", "seg"], "chamfer")?;
+            unknown_kw(
+                &args,
+                &["c", "size", "seg", "edge-axis", "face-normal"],
+                "chamfer",
+            )?;
             if args.pos.is_empty() {
                 return Err(fail("ARG_COUNT", "chamfer 需要几何体。", ""));
             }
@@ -1925,9 +1966,21 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             };
             let c = positive(&c, "chamfer 的 c")?;
             let seg = seg_arg(&args, 24, 8, 256)?;
+            let selection = selection_arg(&args, "chamfer")?;
             match geo {
-                Value::Solid(shape) => Ok(Value::Solid(kernel.chamfer_solid(shape, c, seg)?)),
-                Value::Section(shape) => Ok(Value::Section(kernel.chamfer_section(shape, c, seg)?)),
+                Value::Solid(shape) => Ok(Value::Solid(
+                    kernel.chamfer_solid_selected(shape, c, seg, &selection)?,
+                )),
+                Value::Section(shape) => {
+                    if !matches!(selection, EdgeSelection::All) {
+                        return Err(fail(
+                            "ARG_CONFLICT",
+                            "chamfer 的 :edge-axis/:face-normal 只适用于实体，不适用于二维截面。",
+                            "二维截面的 chamfer 只能省略选择器。",
+                        ));
+                    }
+                    Ok(Value::Section(kernel.chamfer_section(shape, c, seg)?))
+                }
                 _ => Err(type_error("chamfer 的 geometry", geo, "几何体")),
             }
         }
