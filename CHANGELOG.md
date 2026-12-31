@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0 — Bytecode VM execution backend
+
+- Added `src/bytecode.rs`: the feature-graph IR is compiled into per-node instruction blocks and executed by a stack VM with call frames.
+- Preserves lazy `Select`, ordered `Seq`/assertions, local memoization, and the existing content-addressed `NodeCache`; default engine evaluation now uses the bytecode VM.
+- Retained `GraphEvaluator` as a reference/regression implementation.
+- Added a dedicated evaluator-equivalence test comparing solid volume, evaluated node count, cache hits, and cache misses between the tree evaluator and the VM.
+- Tests: 48 (27 default-engine + 20 OCCT + 1 bytecode), adding the bytecode/tree equivalence test.
+- Still open: first-class functions/recursion and generics/ADT; names for topology; 2D bevel/square offset and 2D hull; curved sweep paths; holed loft/sweep; assemblies/drawings/tolerances/library.
+
 ## 0.16.0 — Topology ID and index selection
 
 - Added `(edge-ids solid)` and `(face-ids solid)` builtins returning OCCT TShape handles for the current build.

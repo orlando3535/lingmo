@@ -8,10 +8,11 @@ use std::time::Instant;
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
+use crate::bytecode::BytecodeEvaluator;
 use crate::color::{normalize_color, DEFAULT_COLOR};
 use crate::compiler::Compiler;
 use crate::error::{snippet_for, LingError};
-use crate::evaluator::{GraphEvaluator, NodeCache};
+use crate::evaluator::NodeCache;
 use crate::ir::ParamBinding;
 use crate::kernel::{self, Kernel, KernelError, SolidShape};
 use crate::loader::{find_package_root, hash_text, Loader, MAX_SOURCE_BYTES};
@@ -125,7 +126,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-17|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-18|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -299,7 +300,7 @@ impl Engine {
         };
 
         let eval_start = Instant::now();
-        let mut evaluator = GraphEvaluator::new(&program, &self.cache, self.kernel.as_ref());
+        let mut evaluator = BytecodeEvaluator::new(&program, &self.cache, self.kernel.as_ref());
         let color = match program.color {
             Some(color_id) => match evaluator.eval(color_id) {
                 Ok(Value::Str(raw)) => match normalize_color(&raw) {
@@ -488,7 +489,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.16.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.17.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")

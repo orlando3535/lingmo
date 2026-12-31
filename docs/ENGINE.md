@@ -16,6 +16,7 @@
 0.14.0 加入了 `hole` 钻孔特征（盲孔、通孔、沉孔）。  
 0.15.0 加入了 `thread` 简化三角牙型内螺纹孔（螺旋扫掠）。  
 0.16.0 加入了 `edge-ids`/`face-ids` 拓扑 ID 查询与按 ID/索引的边面选择。  
+0.17.0 加入了功能图字节码 VM（默认求值路径），保留树遍历求值器作为对照。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -52,7 +53,7 @@ enum NodeKind {
 
 节点是纯函数（`Seq` 只携带断言效果）。因此同样的结构一定得到同一个 hash；同一个 hash 的节点可以跨构建、跨会话复用结果。
 
-### 为什么是功能图，而不是字节码栈机
+### 功能图 IR 与字节码求值器
 
 这个领域的核心需求不是通用计算，而是：
 - **参数变化时只重算受影响特征**；
@@ -60,7 +61,7 @@ enum NodeKind {
 - **可序列化/可检查**的中间表示；
 - **按结构哈希做内容寻址缓存**。
 
-功能图直接满足这四点。字节码 VM 可以作为未来的执行后端（例如把 `Op` 节点降为指令、做常量折叠和并行调度），但它不是当前瓶颈。
+功能图继续作为源级 IR；执行侧已把它编译为每个节点一段指令的字节码，由 `src/bytecode.rs` 的栈式 VM 执行。共享节点通过调用帧和结构哈希缓存求值一次；`if` 使用条件跳转保持惰性，`assert` 只在失败分支求值消息。树遍历求值器 `GraphEvaluator` 保留作对照/回归测试，默认引擎使用字节码求值器。递归组件与一等函数仍需要运行时环境层，当前功能图仍是 DAG。
 
 ## 2. 编译器
 
@@ -83,14 +84,14 @@ enum NodeKind {
 
 ## 3. 求值器
 
-`src/evaluator.rs`：
+默认路径是 `src/bytecode.rs` 的字节码 VM；`src/evaluator.rs` 的递归求值器保留作对照：
 
-- 递归求值节点，但**只求值根节点与断言实际可达的部分**；
+- 每个功能图节点编译成一段指令，共享节点通过子程序调用执行；**只求值根节点与断言实际可达的部分**；
 - 局部 memo（`NodeId → Value`）避免同一构建内的重复计算；
 - 全局 `NodeCache` 以节点 hash 为 key：
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-17|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-18|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
@@ -177,16 +178,16 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：47 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：48 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择/字节码对照测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
 ## 6. 仍是路线图的部分（不要误称已完成）
 
 - **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
-- **字节码/SSA 后端与优化**：常量折叠、公共子表达式消除、并行调度；
+- **字节码优化**：常量折叠、公共子表达式消除、并行调度；
 - **B-rep/OCCT 功能补齐**：v0.16 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter 偏移与 HLR `project`，但 bevel/square 原生偏移与 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、装配/工程图/公差仍待实现；
-- **递归组件/一等函数**：目前只有参数化组件内联；
+- **递归组件/一等函数**：目前只有参数化组件内联；字节码 VM 已有调用帧，但还没有一等函数值/闭包和递归环境；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 
 这些不是「已经做好了」，而是下一阶段明确的工作项。

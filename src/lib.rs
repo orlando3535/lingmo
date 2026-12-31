@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod builtins;
+pub mod bytecode;
 pub mod color;
 pub mod compiler;
 pub mod dimension;

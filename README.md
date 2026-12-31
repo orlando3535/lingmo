@@ -30,7 +30,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 
 ## 特性
 
-- **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
+- **Rust 引擎**：Ling 2 编译器 + 功能图 IR + 字节码 VM + 惰性增量求值 + 内容寻址节点缓存；解析器、模型/指标、渲染器、导出器、HTTP/MCP 服务端全部 Rust。
 - **Ling 2 编译管线**：源码先编译成可检查的 DAG IR（`lingmo ir` 可导出），再做编译期符号解析与组件内联；`if` 惰性、`assert` 有序、`use` 是编译期库加载；几何种类（Solid/Section/Number/Vector/…）与 Length/Angle 维度在编译期推断并检查，冲突返回 `UNIT_MISMATCH`。
 - **Kernel ABI**：`Kernel` trait + 不透明 `SolidShape`/`SectionShape`；builtins 与 model 不再直接调用几何内核；`Engine::with_kernel` 可注入后端，节点缓存按内核名/版本隔离。
 - **OCCT/B-rep 后端**：`OcctKernel` 基于 OpenCASCADE 8.0.2（cadrum），提供真实 B-rep 实体、精确布尔、全边及按方向选择边/面的倒圆倒角、抽壳、多截面 loft 挤出与独立 `loft`/`sweep`、`hole` 钻孔与 `thread` 内螺纹特征、凸包、度量/网格化；默认 `occt` feature 下 CLI 默认使用它。STEP 导入 `(import-step "file.step")` 与导出 `lingmo export --format step` / HTTP / MCP。
@@ -289,7 +289,7 @@ Ling 源码 / params
   Program IR (lazy, content-addressed feature DAG)
         │
         ▼
-  GraphEvaluator ── NodeCache (LRU, cross-build content hash)
+  GraphEvaluator / BytecodeEvaluator ── NodeCache (LRU, cross-build content hash)
         │
         ▼
   builtins ── Kernel trait ── ManifoldKernel (current backend)
@@ -307,7 +307,8 @@ Ling 源码 / params
 - `src/ir.rs`：功能图 IR、节点结构哈希、IR JSON
 - `src/dimension.rs`：Length/Angle 维度代数与单位推断（`UNIT_MISMATCH`）
 - `src/kernel.rs`：可插拔 Kernel trait + ManifoldKernel 实现（唯一直接调用 `manifold3d` 的引擎模块）
-- `src/evaluator.rs`：惰性图求值 + 跨构建内容寻址节点缓存
+- `src/evaluator.rs`：功能图求值器 + 跨构建内容寻址节点缓存
+- `src/bytecode.rs`：功能图到字节码的编译器和栈式 VM（默认求值路径）
 - `src/builtins.rs`：全部内建原语及其元数据（几何计算全部委托给 Kernel）
 - `src/model.rs`：`Engine`、构建管线、指标、哈希、错误格式化
 - `src/render.rs`：软件渲染 + PNG
@@ -324,7 +325,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.16.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.17.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔与 `thread` 内螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread` 是简化三角牙型 B-rep 内螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID 和迭代索引，名称选择暂未实现。
@@ -335,7 +336,7 @@ v0.16.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
-- 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；泛型组件、代数数据类型、用户自定义函数值与闭包仍未实现。
+- 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现，但泛型组件、代数数据类型、用户自定义函数值与闭包仍未实现。
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
 - 机械精细建模需要按名称拾取、倒角特征库、装配约束、公差与工程图；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
@@ -343,7 +344,7 @@ v0.16.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 1. **B-rep 功能对齐**：OCCT 原生 2D bevel/square 偏移与 2D hull、按名称的边/面拾取、倒角特征库、抽壳开口、带孔 loft/sweep 与曲线路径。
 2. **机械特征库**：轴、键槽、轴承位、螺栓孔、齿轮、卡簧、倒角标注等参数化组件（优先在 OCCT 后端实现精确特征）。
 3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
-4. **一等函数/递归与字节码后端**：在功能图之上增加运行时调用/优化层。
+4. **一等函数/递归与运行时层**：在字节码 VM 之上增加闭包、递归环境与更多优化。
 5. 装配体、实例、多色材质、尺寸链与工程图。
 6. 标准组件库扩展（外壳螺钉柱、铰链、卡扣、接口开孔）。
 7. 更强的视觉反馈（截面图、标注、爆炸图）。

@@ -82,7 +82,8 @@ enum Value {
 
 ### `evaluator.rs`
 - `NodeCache`：内容寻址 LRU（8192 节点）；namespace 含语言/IR/kernel 版本。
-- `GraphEvaluator`：局部 memo + 全局节点缓存；只对可达节点求值。
+- `GraphEvaluator`：树遍历求值器，局部 memo + 全局节点缓存，保留作对照/回归测试。
+- `BytecodeEvaluator`：把每个功能图节点编译成指令块，用调用帧执行；同样带局部 memo + 全局节点缓存，是默认求值路径。
 - `Const`/`Vector`/`Op`/`Select`/`Assert`/`Seq` 的语义见 `docs/ENGINE.md`。
 - 几何值 `Arc` 共享，缓存可在 HTTP 线程与 MCP 会话间复用。
 
@@ -104,7 +105,7 @@ enum Value {
 ### `occt.rs`
 - `OcctKernel` 通过 vendored cadrum 调用 OpenCASCADE 8.0.2；B-rep 实体、布尔、刚体变换、多截面 loft 挤出与独立 `loft`、凸包、全边及按方向/法线/最近点选择的倒圆倒角、抽壳、度量、网格和 STEP 读写。
 - 使用 `Mutex`/全局 OCCT 锁保护非 `Sync` 的 OCCT 句柄；支持多实体 compound 结果（阵列、环阵）。
-- v0.16 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter 偏移、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread` 机械特征以及按 ID/索引的边面选择。bevel/square 原生偏移与 2D hull 仍未实现。普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
+- v0.17 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter 偏移、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread` 机械特征以及按 ID/索引的边面选择；执行层新增字节码 VM。bevel/square 原生偏移与 2D hull 仍未实现。普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
 
 ### `builtins.rs`
 - `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
@@ -117,7 +118,7 @@ enum Value {
 
 1. 解析根文件，得到 AST。
 2. 编译为 `Program` 功能图（编译期符号解析、组件内联、参数绑定）。
-3. 用 `GraphEvaluator` + `NodeCache` 求值颜色与根节点，取得最终 `SolidShape`；度量、包围盒、网格化全部通过 `Kernel`。
+3. 用 `BytecodeEvaluator` + `NodeCache` 求值颜色与根节点，取得最终 `SolidShape`；度量、包围盒、网格化全部通过 `Kernel`。
 4. 检查：
    - 最终值必须是 Solid；
    - 所有 API 参数覆盖都被使用，否则 `UNKNOWN_PARAM`；
@@ -129,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.16.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.17.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -230,7 +231,7 @@ pub struct LingError {
 
 1. **B-rep 功能补齐**：OCCT v0.16 已完成 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角与 round/miter 偏移，以及 HLR `project`；下一步补 OCCT 原生 2D bevel/square 偏移与 2D hull、按名称的边/面拾取，以及带孔 loft/sweep、曲线路径等机械特征。
 2. **泛型/ADT 类型系统**：几何种类 + Length/Angle 维度检查已落地；泛型组件、代数数据类型、函数值与闭包仍未完成。
-3. **运行时/字节码与一等函数**：在功能图之上增加调用层，恢复递归组件、闭包值，并支持常量折叠/并行调度。
+3. **运行时/一等函数**：在字节码 VM 之上增加闭包、递归组件/函数值，并支持常量折叠/并行调度。
 4. **组件库**：在 `lib/` 里增加螺钉柱、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数和 `assert`。
 5. **装配体/多色**：`part` 返回多个独立实体和材质；渲染器/导出器支持材质组。
 6. **更强的检查**：壁厚分析、悬空/最小特征检测、应力/打印方向估算、干涉检查。

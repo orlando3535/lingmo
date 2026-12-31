@@ -39,7 +39,7 @@ impl NodeCache {
         format!("{}:{}", self.namespace, node_hash)
     }
 
-    fn get(&self, node_hash: &str) -> Option<Value> {
+    pub(crate) fn get(&self, node_hash: &str) -> Option<Value> {
         let key = self.key(node_hash);
         let mut inner = self.inner.lock().unwrap();
         let value = inner.map.get(&key).cloned()?;
@@ -50,7 +50,7 @@ impl NodeCache {
         Some(value)
     }
 
-    fn insert(&self, node_hash: &str, value: Value) {
+    pub(crate) fn insert(&self, node_hash: &str, value: Value) {
         let key = self.key(node_hash);
         let mut inner = self.inner.lock().unwrap();
         if inner.map.contains_key(&key) {
