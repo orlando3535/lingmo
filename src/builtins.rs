@@ -91,6 +91,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         aliases: &[],
     },
     BuiltinDef {
+        name: "loft",
+        group: "shape",
+        sig: "(loft sec0 sec1 ... :z [z0 z1 ...] :ruled false)",
+        desc: "用多个单轮廓截面放样成实体；:z 给出每个截面的高度，至少两个截面。",
+        aliases: &[],
+    },
+    BuiltinDef {
         name: "union",
         group: "boolean",
         sig: "(union a b ...)",
@@ -1575,6 +1582,44 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             }
             let seg = seg_arg(&args, 64, 3, 512)?;
             Ok(Value::Solid(kernel.revolve(section, seg, angle)))
+        }
+        "loft" => {
+            unknown_kw(&args, &["z", "ruled"], "loft")?;
+            if args.pos.len() < 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "loft 至少需要 2 个截面参数。",
+                    "例如 (loft (square [10 10]) (square [20 20]) :z [0 10])。",
+                ));
+            }
+            let sections = args
+                .pos
+                .iter()
+                .map(|value| as_section(value, "loft 的截面"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let Some(z_value) = pick(&args, &["z"])? else {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "loft 需要通过 :z 指定每个截面的高度。",
+                    "例如 :z [0 10]。",
+                ));
+            };
+            let heights = as_f64_vec(z_value, None, "loft 的 z")?;
+            if heights.len() != sections.len() {
+                return Err(fail(
+                    "ARG_COUNT",
+                    format!(
+                        "loft 的 :z 有 {} 个高度，但给出了 {} 个截面。",
+                        heights.len(),
+                        sections.len()
+                    ),
+                    "每个截面都需要一个高度。",
+                ));
+            }
+            let ruled = as_bool_kw(&args, &["ruled"], false, "loft 的 ruled")?;
+            Ok(Value::Solid(
+                kernel.loft_sections(&sections, &heights, ruled)?,
+            ))
         }
         "union" | "subtract" | "intersect" => {
             let min = if def.name == "union" { 1 } else { 2 };

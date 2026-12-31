@@ -125,7 +125,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-12|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-13|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -488,7 +488,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.11.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.12.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")

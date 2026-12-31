@@ -292,6 +292,11 @@ impl<'a> Compiler<'a> {
                     self.require_geometry(*id, Some(Type::Section), name, loc)?;
                 }
             }
+            "loft" => {
+                for id in &args.pos {
+                    self.require_geometry(*id, Some(Type::Section), name, loc)?;
+                }
+            }
             "shell" | "slice" | "project" => {
                 if let Some(id) = args.pos.first() {
                     self.require_geometry(*id, Some(Type::Solid), name, loc)?;
@@ -1072,9 +1077,8 @@ fn homogeneous_geometry_type(types: &[Type]) -> Type {
 
 fn infer_op_type(name: &str, pos: &[Type], _kw: &[Type]) -> Type {
     match name {
-        "box" | "cube" | "cylinder" | "cone" | "sphere" | "torus" | "extrude" | "revolve" => {
-            Type::Solid
-        }
+        "box" | "cube" | "cylinder" | "cone" | "sphere" | "torus" | "extrude" | "revolve"
+        | "loft" => Type::Solid,
         "square" | "circle" | "poly" | "polygon" => Type::Section,
         "import-step" | "step" => Type::Solid,
         "union" | "subtract" | "difference" | "cut" | "intersect" | "intersection" | "hull" => {

@@ -335,6 +335,35 @@ fn occt_project_uses_hlr_silhouettes() {
 }
 
 #[test]
+fn occt_loft_builtin() {
+    let square = build("(part \"l\" (loft (square [10 10]) (square [20 20]) :z [0 10]))");
+    assert!(
+        (volume(&square) - 2333.333333).abs() < 1e-2,
+        "square loft volume {}",
+        volume(&square)
+    );
+    let circle = build("(part \"l\" (loft (circle 5) (circle 10) :z [0 10]))");
+    assert!(
+        (volume(&circle) - 1832.595744).abs() < 1e-2,
+        "circle loft volume {}",
+        volume(&circle)
+    );
+    let native =
+        build("(part \"l\" (loft (slice (box [10 10 10]) :z 5) (square [20 20]) :z [0 10]))");
+    assert!(
+        (volume(&native) - 2333.333333).abs() < 1e-2,
+        "native-section loft volume {}",
+        volume(&native)
+    );
+    let holed = failure(
+        "(part \"l\" (loft (subtract (square [10 10]) (move [5 5] (circle 2))) (square [20 20]) :z [0 10]))",
+    );
+    assert_eq!(error_code(&holed), "KERNEL_UNSUPPORTED");
+    let mismatch = failure("(part \"l\" (loft (square [10 10]) (square [20 20]) :z [0]))");
+    assert_eq!(error_code(&mismatch), "ARG_COUNT");
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let bevel = failure(
         "(part \"p\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1 :join \"bevel\") :h 1))",

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0 — Standalone loft language operation
+
+- Added `(loft sec0 sec1 ... :z [z0 z1 ...] :ruled false)` with OCCT B-rep lofting. Sections are placed at explicit Z heights.
+- Supports single-loop sections: primitive square/circle/poly loops and native single-wire faces; the kernel rejects holes, multiple contours, and multi-face sections with `KERNEL_UNSUPPORTED`.
+- Added compiler geometry-kind checking (`all positional args must be Section`), `loft` type inference, and Length checking for `:z`.
+- Added cadrum `Face::wire_count` for the native single-loop check.
+- Tests: 42 (26 default-engine + 16 OCCT), adding square, circle, and native-slice-section loft tests.
+- Still open: 2D bevel/square offset, 2D hull, per-ID/name selection, holes/threads, sweep, holed loft, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.11.0 — Native HLR projection
 
 - The prebuilt OCCT distribution omits `TKHLR`, so vendored OCCT 8.0.2 HLR sources (HLRBRep, HLRAlgo, HLRTopoBRep, Contap, Intrv, TopBas, TopCnx) and the required TKGeomAlgo template includes are compiled into cadrum.

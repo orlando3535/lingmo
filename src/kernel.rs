@@ -168,6 +168,20 @@ pub trait Kernel: Send + Sync {
     ) -> SolidShape;
     fn revolve(&self, section: &SectionShape, seg: i32, angle: f64) -> SolidShape;
 
+    /// Loft through the given sections placed at explicit Z heights.
+    fn loft_sections(
+        &self,
+        sections: &[&SectionShape],
+        heights: &[f64],
+        ruled: bool,
+    ) -> Result<SolidShape, KernelError> {
+        let _ = (sections, heights, ruled);
+        Err(
+            KernelError::new("KERNEL_UNSUPPORTED", "当前内核不支持 loft。")
+                .with_hint("使用 OCCT 内核进行多截面放样。"),
+        )
+    }
+
     fn union_solids(&self, shapes: &[&SolidShape]) -> SolidShape;
     fn subtract_solids(&self, shapes: &[&SolidShape]) -> SolidShape;
     fn intersect_solids(&self, shapes: &[&SolidShape]) -> SolidShape;

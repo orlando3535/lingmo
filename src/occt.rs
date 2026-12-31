@@ -343,6 +343,44 @@ fn contour_edges(contour: &[[f64; 2]]) -> Result<Vec<Edge>, KernelError> {
     Edge::polygon(&points).map_err(|err| KernelError::new("GEOMETRY_ERROR", err.to_string()))
 }
 
+fn loft_loop_edges(data: &SectionData) -> Result<Vec<Edge>, KernelError> {
+    if data.native.is_some() {
+        let faces = native_section_faces(data)?;
+        if faces.len() != 1 || faces[0].wire_count() != 1 {
+            return Err(KernelError::new(
+                "KERNEL_UNSUPPORTED",
+                "loft 目前只支持单轮廓截面；带孔、多轮廓或多实体的截面暂不支持。",
+            ));
+        }
+        return Ok(faces[0].iter_edge().cloned().collect());
+    }
+    let contours = match &data.exact {
+        Some(ExactProfile::Circle { center, radius }) => {
+            let edge = Edge::circle(*radius, DVec3::Z)
+                .map_err(|err| KernelError::new("GEOMETRY_ERROR", err.to_string()))?
+                .translate(DVec3::new(center[0], center[1], 0.0));
+            return Ok(vec![edge]);
+        }
+        Some(ExactProfile::Contours(contours)) => contours.as_slice(),
+        None => {
+            let polygons = data.cross.to_polygons();
+            return loft_polygon_loop(&polygons);
+        }
+    };
+    loft_polygon_loop(contours)
+}
+
+fn loft_polygon_loop(contours: &[Vec<[f64; 2]>]) -> Result<Vec<Edge>, KernelError> {
+    let groups = group_contours(contours);
+    if groups.len() != 1 || groups[0].len() != 1 {
+        return Err(KernelError::new(
+            "KERNEL_UNSUPPORTED",
+            "loft 目前只支持单轮廓截面；带孔或多轮廓的截面暂不支持。",
+        ));
+    }
+    contour_edges(&groups[0][0])
+}
+
 fn profile_groups(data: &SectionData) -> Result<Vec<Vec<Edge>>, KernelError> {
     match &data.exact {
         Some(ExactProfile::Circle { center, radius }) => {
@@ -1062,6 +1100,38 @@ impl Kernel for OcctKernel {
             Ok(solids) => make_solids(solids),
             Err(error) => error_solid(error),
         }
+    }
+
+    fn loft_sections(
+        &self,
+        sections: &[&SectionShape],
+        heights: &[f64],
+        ruled: bool,
+    ) -> Result<SolidShape, KernelError> {
+        let _guard = lock_occt();
+        if sections.len() < 2 {
+            return Err(KernelError::new("ARG_COUNT", "loft 至少需要 2 个截面。"));
+        }
+        if sections.len() != heights.len() {
+            return Err(KernelError::new(
+                "ARG_COUNT",
+                "loft 的 :z 数量必须与截面数量一致。",
+            ));
+        }
+        let mut loops = Vec::with_capacity(sections.len());
+        for (section, z) in sections.iter().zip(heights.iter()) {
+            let data = section_data(section)?;
+            let edges = loft_loop_edges(&data)?;
+            loops.push(
+                edges
+                    .into_iter()
+                    .map(|edge| edge.translate(DVec3::new(0.0, 0.0, *z)))
+                    .collect::<Vec<Edge>>(),
+            );
+        }
+        let solid =
+            Solid::loft(loops.iter().map(|edges| edges.iter()), ruled).map_err(cadrum_error)?;
+        Ok(make_solid(solid))
     }
 
     fn union_solids(&self, shapes: &[&SolidShape]) -> SolidShape {

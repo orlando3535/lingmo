@@ -1819,6 +1819,12 @@ static bool projected_closed_wires(
     return found;
 }
 
+uint32_t face_wire_count(const TopoDS_Face& face) {
+    uint32_t count = 0;
+    for (TopExp_Explorer ex(face, TopAbs_WIRE); ex.More(); ex.Next()) ++count;
+    return count;
+}
+
 static double projected_wire_area(const TopoDS_Wire& wire) {
     BRepBuilderAPI_MakeFace maker(wire, true);
     if (!maker.IsDone()) return 0.0;

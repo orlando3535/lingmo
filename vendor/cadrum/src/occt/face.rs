@@ -28,6 +28,11 @@ impl Face {
 		Face::new(ffi::clone_face_handle(&self.inner))
 	}
 
+	/// Number of wires on the face (1 for a simple loop, >1 with holes).
+	pub fn wire_count(&self) -> u32 {
+		ffi::face_wire_count(&self.inner)
+	}
+
 	/// Offset a planar face's outer and inner wires. `join` is 0 = Arc,
 	/// 1 = Tangent, 2 = Intersection.
 	pub fn offset(&self, distance: f64, join: u32) -> Result<Face, Error> {

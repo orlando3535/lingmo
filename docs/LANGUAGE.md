@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.11.0）
+# Ling 语言规范（Ling 2 / LingMo v0.12.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -111,6 +111,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `torus` 在 XY 平面，绕 Z 轴。
 - `extrude` 沿 +Z；`center true` 时上下居中。
 - `revolve` 绕 Y 轴旋转，输出以 Z 为高度轴：截面 x 是半径，y 是高度；轮廓必须在 x ≥ 0 一侧。
+- `loft` 依次用 `:z` 中的高度放置截面；截面先按二维坐标放在 z=0，再平移到各自高度。当前只支持单轮廓截面，带孔或多轮廓会报 `KERNEL_UNSUPPORTED`。
 - `mirror` 的向量是平面法线，镜像平面过原点。
 - `pattern` 的 `:step` 是相邻副本的平移；`ring` 的副本中心位于半径 `:radius` 的圆上，角度均分，默认 360°。
 
@@ -129,6 +130,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(poly [[x y] ...])`（别名 `polygon`）
 - `(extrude profile :h 10 :twist 0 :scale 1 :center false :div 0)` — OCCT 下支持 `:twist/:scale/:div`，用多截面 loft 构造 B-rep；`:scale [sx sy]` 对圆会离散为多边形，均匀缩放圆保持解析圆
 - `(revolve profile :angle 360 :seg 64)`
+- `(loft sec0 sec1 ... :z [z0 z1 ...] :ruled false)` — 至少 2 个单轮廓截面；`OCCT` 下构造 B-rep 放样实体
 
 ### 布尔 / 阵列 / 检查
 - `(union a b ...)`（实体或截面；OCCT 截面布尔为原生路径）
@@ -157,7 +159,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
-- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面。原生截面的 bevel/square 偏移和 2D `hull` 暂不支持；普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线和最近点，不支持按边 ID/名称拾取。
+- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 支持多截面放样（当前限单轮廓）。原生截面的 bevel/square 偏移和 2D `hull` 暂不支持；普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线和最近点，不支持按边 ID/名称拾取。
 
 ### 数学
 - 算术：`+ - * / % ^ pow`
