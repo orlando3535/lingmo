@@ -88,6 +88,7 @@ struct CompParam {
     name: String,
     default: AstNode,
     description: String,
+    tolerance: Option<f64>,
     loc: Loc,
 }
 
@@ -762,6 +763,7 @@ impl<'a> Compiler<'a> {
                 } else {
                     Some(spec.description.clone())
                 },
+                tolerance: spec.tolerance,
                 scope: scope_name,
                 component: None,
             });
@@ -954,6 +956,7 @@ impl<'a> Compiler<'a> {
                     } else {
                         Some(param.description.clone())
                     },
+                    tolerance: param.tolerance,
                     scope: "component",
                     component: Some(component.name.clone()),
                 });
@@ -1138,32 +1141,80 @@ fn parse_param_form(node: &AstNode) -> Result<CompParam, LingError> {
                 .with_loc(node.loc.clone()),
         );
     }
-    if items.len() > 4 {
-        return Err(
-            LingError::new("PARAM_SYNTAX", format!("param '{name}' 的参数过多。"))
-                .with_hint("param 只接受：名称、默认值、可选描述字符串。")
-                .with_loc(node.loc.clone()),
-        );
-    }
-    let description = if let Some(desc_node) = items.get(3) {
-        match &desc_node.kind {
-            AstKind::Str(s) => s.clone(),
+    let mut description = String::new();
+    let mut tolerance = None;
+    let mut index = 3;
+    while index < items.len() {
+        match &items[index].kind {
+            AstKind::Str(text) => {
+                if !description.is_empty() {
+                    return Err(LingError::new(
+                        "PARAM_SYNTAX",
+                        format!("param '{name}' 只能有一个描述字符串。"),
+                    )
+                    .with_hint("例如：(param width 100 \"宽度\" :tol 0.1)。")
+                    .with_loc(items[index].loc.clone()));
+                }
+                description = text.clone();
+                index += 1;
+            }
+            AstKind::Keyword(key) if key == "tol" || key == "tolerance" => {
+                let Some(value_node) = items.get(index + 1) else {
+                    return Err(LingError::new(
+                        "PARAM_SYNTAX",
+                        format!("param '{name}' 的 :tol 缺少数值。"),
+                    )
+                    .with_hint("例如：(param width 100 \"宽度\" :tol 0.1)。")
+                    .with_loc(items[index].loc.clone()));
+                };
+                match &value_node.kind {
+                    AstKind::Number(value, unit) => {
+                        if !value.is_finite() || *value < 0.0 {
+                            return Err(LingError::new(
+                                "VALUE_RANGE",
+                                format!("param '{name}' 的 :tol 必须是非负有限数。"),
+                            )
+                            .with_hint("公差是 ± 值；0 表示精确。")
+                            .with_loc(value_node.loc.clone()));
+                        }
+                        if !matches!(*unit, NumberUnit::Unspecified | NumberUnit::Length) {
+                            return Err(LingError::new(
+                                "PARAM_SYNTAX",
+                                format!("param '{name}' 的 :tol 必须是长度数值。"),
+                            )
+                            .with_hint("例如 :tol 0.1 或 :tol 0.1mm；角度/无量纲不能作为长度公差。")
+                            .with_loc(value_node.loc.clone()));
+                        }
+                        tolerance = Some(*value);
+                    }
+                    _ => {
+                        return Err(LingError::new(
+                            "PARAM_SYNTAX",
+                            format!("param '{name}' 的 :tol 必须是数字字面量。"),
+                        )
+                        .with_hint("例如：(param width 100 :tol 0.1)；当前不支持表达式公差。")
+                        .with_loc(value_node.loc.clone()));
+                    }
+                }
+                index += 2;
+            }
             _ => {
                 return Err(LingError::new(
                     "PARAM_SYNTAX",
-                    format!("param '{name}' 的描述必须是字符串。"),
+                    format!("param '{name}' 的参数无法识别。"),
                 )
-                .with_hint("例如：(param width 100 \"宽度，单位 mm\")。")
-                .with_loc(desc_node.loc.clone()))
+                .with_hint(
+                    "param 接受：名称、默认值、可选描述字符串，以及可选 :tol（± 长度公差）。",
+                )
+                .with_loc(items[index].loc.clone()));
             }
         }
-    } else {
-        String::new()
-    };
+    }
     Ok(CompParam {
         name: name.to_string(),
         default: items[2].clone(),
         description,
+        tolerance,
         loc: node.loc.clone(),
     })
 }

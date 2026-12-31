@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.18.0）
+# Ling 语言规范（Ling 2 / LingMo v0.19.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -49,7 +49,7 @@ Ling 2 是**编译型功能图语言**：源码先编译为惰性、内容寻址
 每个 `part` / `component` / 顶层块按顺序处理“语句”：
 
 ```ling
-(param 名称 默认值 ["描述"])    ; 定义可调参数
+(param 名称 默认值 ["描述"] [:tol ±长度])    ; 定义可调参数；:tol 输出 ± 工程公差元数据
 (define 名称 表达式)            ; 定义局部变量
 (component 名称 ...)            ; 定义组件
 (use "路径")                    ; 编译期加载库；路径必须是字符串字面量
@@ -93,8 +93,9 @@ API / CLI / MCP 的 `params` 会覆盖：
 
 ### 3.3 use 与路径
 
-- `(use "std")` 加载内置 `lib/std.ling`；路径必须是字符串字面量（编译期库加载）。
+- `(use "std")` 加载内置 `lib/std.ling`；`(use "mech")` 加载 `lib/mech.ling` 机械零件库；路径必须是字符串字面量（编译期库加载）。
 - 相对路径相对于当前文件；裸名称先查找 `lib/<name>.ling`，再查找模型目录 / 包目录。
+- 内置组件：`std` 提供 `enclosure`、`phone-stand`、`bracket`、`cup`、`gear`；`mech` 提供 `flange`、`shaft`、`bushing`、`spacer`、`washer`。
 - 只能读取允许的根目录：包根、模型目录、模块目录；越界返回 `LOAD_FORBIDDEN`。
 - 循环引用返回 `USE_CYCLE`。
 - 单文件上限 2 MB；依赖文件数上限 64。
@@ -256,6 +257,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 输出可制造性：STL/OBJ；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
 - 无多色装配；颜色是模型级。
 - 无文字实体、无草图约束求解；装配层只有单点/单轴 `mate` 刚体对齐，没有装配图、零件实例引用和多约束求解器。
+- 参数 `:tol` 目前是 ± 长度元数据，写入 IR/模型 `params`，还不参与尺寸链分析或工程图标注。
 - 精度为网格近似；圆/球用分段近似。
 - 不支持读取任意路径的库。
 

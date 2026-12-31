@@ -18,6 +18,7 @@
 0.16.0 加入了 `edge-ids`/`face-ids` 拓扑 ID 查询与按 ID/索引的边面选择。  
 0.17.0 加入了功能图字节码 VM（默认求值路径），保留树遍历求值器作为对照。  
 0.18.0 加入了单点/单轴 `mate` 装配对齐原语（`:from`/`:axis`/`:to`/`:to-axis`/`:roll`/`:flip`），旋转在 builtins 中用轴对齐四元数求解，再通过各内核的 `rotate_solid`/`translate_solid` 执行。  
+0.19.0 为 `param` 增加 `:tol` ± 长度公差元数据（写入 `ParamBinding`/`ParamRecord`/IR JSON），并加入 `lib/mech.ling` 机械零件库（法兰、阶梯轴、带法兰套筒、隔套、垫圈）。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -92,7 +93,7 @@ enum NodeKind {
 - 全局 `NodeCache` 以节点 hash 为 key：
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-19|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-20|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
@@ -179,7 +180,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：50 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择/字节码对照/`mate` 装配对齐测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：52 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
@@ -187,7 +188,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 - **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
 - **字节码优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 功能补齐**：v0.18 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter 偏移、HLR `project` 与单点/单轴 `mate`，但 bevel/square 原生偏移与 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/工程图/公差仍待实现；
+- **B-rep/OCCT 功能补齐**：v0.19 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据与 `mech` 零件库，但 bevel/square 原生偏移与 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/工程图/尺寸链仍待实现；
 - **递归组件/一等函数**：目前只有参数化组件内联；字节码 VM 已有调用帧，但还没有一等函数值/闭包和递归环境；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 

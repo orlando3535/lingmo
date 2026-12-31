@@ -99,6 +99,8 @@ pub struct ParamBinding {
     pub name: String,
     pub node: NodeId,
     pub description: Option<String>,
+    /// Symmetric engineering tolerance (±, in millimetres) declared with :tol.
+    pub tolerance: Option<f64>,
     pub scope: &'static str,
     pub component: Option<String>,
 }
@@ -296,6 +298,7 @@ impl Program {
                 "name": p.name,
                 "node": p.node.0,
                 "description": p.description,
+                "tolerance": p.tolerance,
                 "scope": p.scope,
                 "component": p.component
             })).collect::<Vec<_>>(),

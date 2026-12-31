@@ -10,6 +10,7 @@ LingMo 的文档按“语言 → 引擎 → 协议 → 产品边界”组织。�
 | [ENGINE.md](ENGINE.md) | 编译器、功能图、字节码 VM、缓存、内核、渲染/导出 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 模块地图、数据流、协议和工程边界 |
 | [PROTOCOL.md](PROTOCOL.md) | HTTP API 与 MCP 工具/资源契约 |
+| [MECHANICAL.md](MECHANICAL.md) | `lib/mech.ling` 机械零件库、参数和公差元数据 |
 | [ROADMAP.md](ROADMAP.md) | 当前版本状态、下一步优先级和已知边界 |
 
 ## 写作约定
@@ -22,6 +23,8 @@ LingMo 的文档按“语言 → 引擎 → 协议 → 产品边界”组织。�
 ## 文档之外
 
 - [标准组件库](../lib/std.ling)
+- [机械零件库](../lib/mech.ling)
+- [机械零件库示例](../examples/flange.ling)
 - [示例](../examples)
 - [照片/视频 360° 重建技能](../skills/product-360-reconstruct/SKILL.md)
 - [第三方组件与许可证](../THIRD_PARTY_NOTICES.md)

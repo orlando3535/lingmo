@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.0 — Parameter tolerances and mechanical parts library
+
+- `param` and component parameter declarations now accept an optional `:tol`/`:tolerance` symmetric length tolerance (mm), including unit suffixes such as `:tol 0.1mm`.
+- Tolerance metadata is carried on `ParamBinding`/`ParamRecord`, written to model `params`, and included in IR JSON (`lingmo ir`). It is metadata only: not yet drawn or analysed as a dimension chain.
+- Rejected negative tolerances (`VALUE_RANGE`) and non-length tolerance literals (`PARAM_SYNTAX`).
+- Added `lib/mech.ling`: `flange`, `shaft`, `bushing`, `spacer`, `washer` with dimensions, asserts, optional bolt circles and `:tol` metadata.
+- Added `examples/flange.ling`; the mechanical library is covered by Manifold-engine and OCCT tests.
+- Tests: 52 (30 default-engine + 21 OCCT + 1 bytecode).
+- Still open: native 2D bevel/square offset, 2D hull, names, full assembly graph/multi-constraint solver, engineering drawings/dimension chains, more mechanical features, generics/ADT, first-class functions/recursion.
+
 ## 0.18.0 — Point/axis assembly mate
 
 - Added the `mate` builtin: aligns a source point/axis on a solid to a target point/axis, with optional `:roll` and `:flip`.

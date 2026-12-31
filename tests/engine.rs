@@ -242,6 +242,68 @@ fn fillet_chamfer_shell() {
 }
 
 #[test]
+fn mechanical_library_components() {
+    let flange = build(
+        "(use \"mech\")
+         (part \"flange\"
+           (flange :od 80 :bore 30 :thickness 8 :bolt-circle 60 :bolt-count 6 :bolt-d 8))",
+    );
+    let fv = volume(&flange);
+    assert!(fv > 31500.0 && fv < 32600.0, "flange volume was {fv}");
+
+    let shaft = build(
+        "(use \"mech\")
+         (part \"shaft\" (shaft :d1 20 :l1 50 :d2 30 :l2 30))",
+    );
+    let s = size(&shaft);
+    assert!((s[2] - 80.0).abs() < 1e-6, "shaft height was {s:?}");
+    assert!(s[0] >= 30.0 - 1e-6 && s[1] >= 30.0 - 1e-6);
+    assert!(volume(&shaft) > 35000.0);
+
+    for (name, call) in [
+        (
+            "bushing",
+            "(bushing :od 16 :id 10 :length 20 :flange-d 24 :flange-t 3)",
+        ),
+        ("spacer", "(spacer :od 20 :id 10 :length 15)"),
+        ("washer", "(washer :od 20 :id 10 :thickness 2)"),
+    ] {
+        let success = build(&format!("(use \"mech\")\n(part \"{name}\" {call})"));
+        assert!(volume(&success) > 0.0, "{name} produced no volume");
+    }
+}
+
+#[test]
+fn parameter_tolerance_metadata() {
+    let top = build("(part \"p\" (param w 10 \"width\" :tol 0.05) (box [w 2 3]))");
+    assert_eq!(
+        top.result["model"]["params"][0]["tolerance"].as_f64(),
+        Some(0.05)
+    );
+    assert_eq!(top.result["model"]["params"][0]["description"], "width");
+
+    let component = build(
+        "(component plate (param w 20 \"width\" :tol 0.2) (box [w 10 2]))
+         (plate :w 30)",
+    );
+    assert_eq!(
+        component.result["model"]["params"][0]["tolerance"].as_f64(),
+        Some(0.2)
+    );
+
+    let with_unit = build("(part \"p\" (param w 10 :tol 0.1mm) (box [w 2 3]))");
+    assert_eq!(
+        with_unit.result["model"]["params"][0]["tolerance"].as_f64(),
+        Some(0.1)
+    );
+
+    let negative = failure("(part \"p\" (param w 10 :tol -0.1) (box [w 2 3]))");
+    assert_eq!(error_code(&negative), "VALUE_RANGE");
+    let angle = failure("(part \"p\" (param w 10 :tol 1deg) (box [w 2 3]))");
+    assert_eq!(error_code(&angle), "PARAM_SYNTAX");
+}
+
+#[test]
 fn mate_assembly_constraint() {
     let translated = build("(part \"m\" (mate (box [2 3 4]) :from [0 0 0] :to [5 6 7]))");
     assert_eq!(bbox_min(&translated), [5.0, 6.0, 7.0]);

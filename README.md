@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.18.0）**：Ling 2 编译器、功能图字节码 VM、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、参数化标准库、单点/单轴 `mate` 装配配合和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.19.0）**：Ling 2 编译器、功能图字节码 VM、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
 
 ---
 
@@ -106,7 +106,8 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - 数学：向量/标量运算、三角函数、比较
   - 单位：mm/cm/m/in/ft/um；角度 deg/rad；编译期 Length/Angle 维度代数、向量元素维度推断、几何/角度/无量纲参数校验
   - STEP 导入：`(import-step "part.step")`（别名 `step`），需要 OCCT 内核
-- **标准库** `lib/std.ling`：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`
+- **标准库** `lib/std.ling`：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`；`lib/mech.ling`：`flange`、`shaft`、`bushing`、`spacer`、`washer`
+- **工程公差元数据**：`param`/组件参数支持 `:tol 0.1` 或 `:tol 0.1mm`（± 长度），输出到模型 `params` 与 IR JSON；为后续工程图/公差标注提供数据
 - **AI 工具**
   - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
   - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`（含 `format=step`）、`/examples`、`/manual`、`/capabilities`
@@ -281,7 +282,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.18.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.18.0/lingmo-v0.18.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.19.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.19.0/lingmo-v0.19.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
@@ -343,12 +344,13 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 | [bracket.ling](examples/bracket.ling) | `pattern` 阵列孔、L 形支架 |
 | [cup.ling](examples/cup.ling) | 圆柱、抽壳式内腔、`ring` 圆周侧孔 |
 | [gear.ling](examples/gear.ling) | 圆周阵列齿形、中心孔、参数化 |
+| [flange.ling](examples/flange.ling) | `use "mech"`、机械零件库、`:tol` 公差元数据、圆周螺栓孔 |
 
 渲染图在 `docs/assets/` 下：
 
-| 手机支架 | 齿轮 | 外壳 |
-|---|---|---|
-| ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) |
+| 手机支架 | 齿轮 | 外壳 | 法兰（mech 库） |
+|---|---|---|---|
+| ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) | ![flange](docs/assets/flange.png) |
 
 ---
 
@@ -402,6 +404,7 @@ Ling 源码 / params
 - `src/mcp.rs`：MCP stdio 服务器与会话状态
 - `src/store.rs`：HTTP 模型 LRU 缓存
 - `lib/std.ling`：标准组件库
+- `lib/mech.ling`：机械零件库（法兰、阶梯轴、带法兰套筒、隔套、垫圈，参数带 `:tol`）
 - `docs/`：语言规范、AI 手册、协议、架构
 
 详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/ENGINE.md](docs/ENGINE.md)；语言规范见 [docs/LANGUAGE.md](docs/LANGUAGE.md)；变更见 [CHANGELOG.md](CHANGELOG.md)。
@@ -412,20 +415,20 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.18.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.19.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔与 `thread` 内螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread` 是简化三角牙型 B-rep 内螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID 和迭代索引，名称选择暂未实现。
 - **2D 截面**：`slice` 产生 OCCT 原生截面（Face，包含孔），可 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer` 都已走原生 OCCT 路径（截面挤出临时棱柱 → 3D 操作 → 重新切片为原生 Face）。`offset` 的 `round` 和 `miter` join 也已原生实现（OCCT 精确圆弧/交点，`:seg`/`:miter` 不生效）；`bevel`/`square` join 仍走 Manifold（原生截面会拒绝），2D `hull` 仍未原生。要彻底切到 OCCT 2D 还需要继续扩展 vendored cadrum 的 face/offset API。
 - 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 Manifold 的网格 CSG/Minkowski 形态学倒圆时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
-- 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、工程图、多色装配、文字实体；没有 Blender 那样的通用建模/雕刻/动画能力。
+- 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、工程图、多色装配、文字实体；参数公差目前只是 `:tol` 元数据，尚未绘制到工程图或做尺寸链分析；没有 Blender 那样的通用建模/雕刻/动画能力。
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
 - 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现，但泛型组件、代数数据类型、用户自定义函数值与闭包仍未实现。
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
-- 机械精细建模需要按名称拾取、倒角特征库、完整装配图/多约束求解、公差与工程图；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
+- 机械精细建模需要按名称拾取、倒角特征库、完整装配图/多约束求解、工程图（参数已有 `:tol` 元数据）；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 <a id="roadmap"></a>
 
@@ -434,7 +437,7 @@ v0.18.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 按当前优先级：
 
 1. **B-rep 功能对齐**：OCCT 原生 2D bevel/square 偏移与 2D hull、按名称的边/面拾取、倒角特征库、抽壳开口、带孔 loft/sweep 与曲线路径。
-2. **机械特征库**：轴、键槽、轴承位、螺栓孔、齿轮、卡簧、倒角标注等参数化组件（优先在 OCCT 后端实现精确特征）。
+2. **机械特征库**：已新增 `lib/mech.ling`（法兰、阶梯轴、带法兰套筒、隔套、垫圈）；继续补键槽、轴承位、卡簧、倒角标注等参数化特征（优先在 OCCT 后端实现精确特征）。
 3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
 4. **一等函数/递归与运行时层**：在字节码 VM 之上增加闭包、递归环境与更多优化。
 5. 完整装配图、实例、多约束求解、多色材质、尺寸链与工程图（已有 `mate` 对齐原语）。
@@ -455,6 +458,7 @@ v0.18.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 | [docs/ENGINE.md](docs/ENGINE.md) | 编译器、功能图、字节码 VM、缓存与内核设计 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块地图、数据流与工程边界 |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | HTTP API 与 MCP 协议 |
+| [docs/MECHANICAL.md](docs/MECHANICAL.md) | `mech` 机械零件库和参数/公差元数据 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 当前状态与下一步路线 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
 | [skills/product-360-reconstruct/SKILL.md](skills/product-360-reconstruct/SKILL.md) | 照片/视频 → 360° 重建技能 |

@@ -113,6 +113,7 @@ fn occt_standard_library_examples_build() {
         "(use \"std\") (part \"e\" (enclosure :w 100 :d 80 :h 40 :wall 2.4 :floor 2.4 :radius 3 :open-top true))",
         "(use \"std\") (part \"g\" (gear :teeth 12 :r 25 :tooth-h 6 :tooth-w 5 :t 6 :bore 8))",
         "(use \"std\") (part \"b\" (bracket :w 80 :d 60 :h 70 :t 6 :hole-d 6 :hole-inset 14 :radius 0))",
+        "(use \"mech\") (part \"f\" (flange :od 80 :bore 30 :thickness 8 :bolt-circle 60 :bolt-count 6 :bolt-d 8))",
     ] {
         let success = build(source);
         assert!(volume(&success) > 0.0, "source: {source}");

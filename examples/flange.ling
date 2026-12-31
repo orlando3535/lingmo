@@ -1,0 +1,17 @@
+; 机械零件库示例：法兰
+; 用法：lingmo run examples\flange.ling --json
+(use "mech")
+(part "flange"
+  (param od 80 "法兰外径" :tol 0.2)
+  (param bore 30 "中心孔径" :tol 0.1)
+  (param thickness 8 "法兰厚度" :tol 0.1)
+  (param bolt-circle 60 "螺栓孔中心圆直径" :tol 0.2)
+  (param bolt-count 6 "螺栓孔数量")
+  (param bolt-d 8 "螺栓孔直径" :tol 0.1)
+  (flange
+    :od od
+    :bore bore
+    :thickness thickness
+    :bolt-circle bolt-circle
+    :bolt-count bolt-count
+    :bolt-d bolt-d))

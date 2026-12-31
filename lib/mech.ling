@@ -1,0 +1,87 @@
+; LingMo 机械零件库
+; 用法：(use "mech") 然后调用 flange / shaft / bushing / spacer / washer
+; 所有尺寸单位为 mm，角度单位为度；:tol 是 ± 工程公差元数据。
+
+(component flange
+  (param od 80 "外径" :tol 0.2)
+  (param bore 30 "中心孔径" :tol 0.1)
+  (param thickness 8 "厚度" :tol 0.1)
+  (param bolt-circle 60 "螺栓孔中心圆直径" :tol 0.2)
+  (param bolt-count 6 "螺栓孔数量")
+  (param bolt-d 8 "螺栓孔直径" :tol 0.1)
+  (param seg 64 "圆周分段")
+  (assert (> od bore) "flange: 外径必须大于中心孔径")
+  (assert (> thickness 0) "flange: 厚度必须大于 0")
+  (assert (> bolt-d 0) "flange: 螺栓孔直径必须大于 0")
+  (assert (>= bolt-count 0) "flange: 螺栓孔数量不能为负")
+  (assert (< (+ (/ bolt-circle 2) (/ bolt-d 2)) (/ od 2)) "flange: 螺栓孔超出外圆")
+  (assert (> (- (/ bolt-circle 2) (/ bolt-d 2)) (/ bore 2)) "flange: 螺栓孔与中心孔相交")
+  (define outer (cylinder :h thickness :r (/ od 2) :center true :seg seg))
+  (define bore-tool
+    (cylinder :h (+ thickness 2) :r (/ bore 2) :center true :seg seg))
+  (define drilled (subtract outer bore-tool))
+  (define bolt-tool
+    (cylinder :h (+ thickness 2) :r (/ bolt-d 2) :center true :seg 32))
+  (if (> bolt-count 0)
+    (subtract drilled
+      (ring bolt-tool :count bolt-count :radius (/ bolt-circle 2) :angle 360))
+    drilled))
+
+(component shaft
+  (param d1 20 "第一段直径" :tol 0.05)
+  (param l1 50 "第一段长度" :tol 0.1)
+  (param d2 30 "第二段直径" :tol 0.05)
+  (param l2 30 "第二段长度" :tol 0.1)
+  (param seg 64 "圆周分段")
+  (assert (> d1 0) "shaft: d1 必须大于 0")
+  (assert (> d2 0) "shaft: d2 必须大于 0")
+  (assert (> l1 0) "shaft: l1 必须大于 0")
+  (assert (> l2 0) "shaft: l2 必须大于 0")
+  (union
+    (move [0 0 (/ l1 2)]
+      (cylinder :h l1 :r (/ d1 2) :center true :seg seg))
+    (move [0 0 (+ l1 (/ l2 2))]
+      (cylinder :h l2 :r (/ d2 2) :center true :seg seg))))
+
+(component bushing
+  (param od 16 "套筒外径" :tol 0.05)
+  (param id 10 "内孔直径" :tol 0.05)
+  (param length 20 "套筒长度" :tol 0.1)
+  (param flange-d 24 "法兰外径" :tol 0.1)
+  (param flange-t 3 "法兰厚度" :tol 0.05)
+  (param seg 64 "圆周分段")
+  (assert (> od id) "bushing: 外径必须大于内径")
+  (assert (> length 0) "bushing: 长度必须大于 0")
+  (assert (> flange-d od) "bushing: 法兰外径必须大于套筒外径")
+  (assert (> flange-t 0) "bushing: 法兰厚度必须大于 0")
+  (assert (> length flange-t) "bushing: 长度必须大于法兰厚度")
+  (define body (cylinder :h length :r (/ od 2) :center true :seg seg))
+  (define flange-z (+ (- (/ length 2)) (/ flange-t 2)))
+  (define flange
+    (move [0 0 flange-z]
+      (cylinder :h flange-t :r (/ flange-d 2) :center true :seg seg)))
+  (define bore
+    (cylinder :h (+ length 2) :r (/ id 2) :center true :seg seg))
+  (subtract (union body flange) bore))
+
+(component spacer
+  (param od 20 "外径" :tol 0.1)
+  (param id 10 "内径" :tol 0.1)
+  (param length 15 "长度" :tol 0.1)
+  (param seg 64 "圆周分段")
+  (assert (> od id) "spacer: 外径必须大于内径")
+  (assert (> length 0) "spacer: 长度必须大于 0")
+  (subtract
+    (cylinder :h length :r (/ od 2) :center true :seg seg)
+    (cylinder :h (+ length 2) :r (/ id 2) :center true :seg seg)))
+
+(component washer
+  (param od 20 "外径" :tol 0.1)
+  (param id 10 "内径" :tol 0.1)
+  (param thickness 2 "厚度" :tol 0.05)
+  (param seg 64 "圆周分段")
+  (assert (> od id) "washer: 外径必须大于内径")
+  (assert (> thickness 0) "washer: 厚度必须大于 0")
+  (subtract
+    (cylinder :h thickness :r (/ od 2) :center true :seg seg)
+    (cylinder :h (+ thickness 2) :r (/ id 2) :center true :seg seg)))

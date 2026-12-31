@@ -105,7 +105,7 @@ enum Value {
 ### `occt.rs`
 - `OcctKernel` 通过 vendored cadrum 调用 OpenCASCADE 8.0.2；B-rep 实体、布尔、刚体变换、多截面 loft 挤出与独立 `loft`、凸包、全边及按方向/法线/最近点选择的倒圆倒角、抽壳、度量、网格和 STEP 读写。
 - 使用 `Mutex`/全局 OCCT 锁保护非 `Sync` 的 OCCT 句柄；支持多实体 compound 结果（阵列、环阵）。
-- v0.18 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter 偏移、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread` 机械特征以及按 ID/索引的边面选择；执行层有字节码 VM；并新增跨内核的单点/单轴 `mate` 装配对齐原语（旋转由 Euler 角交给各内核的 `rotate_solid`，`glam` 负责轴对齐与万向锁处理）。bevel/square 原生偏移与 2D hull 仍未实现。普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
+- v0.19 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter 偏移、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread` 机械特征以及按 ID/索引的边面选择；执行层有字节码 VM；跨内核的单点/单轴 `mate` 装配对齐原语；参数 `:tol` 公差元数据；`lib/mech.ling` 机械零件库。bevel/square 原生偏移与 2D hull 仍未实现。普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
 
 ### `builtins.rs`
 - `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.18.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.19.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -232,7 +232,7 @@ pub struct LingError {
 1. **B-rep 功能补齐**：OCCT v0.16 已完成 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角与 round/miter 偏移，以及 HLR `project`；下一步补 OCCT 原生 2D bevel/square 偏移与 2D hull、按名称的边/面拾取，以及带孔 loft/sweep、曲线路径等机械特征。
 2. **泛型/ADT 类型系统**：几何种类 + Length/Angle 维度检查已落地；泛型组件、代数数据类型、函数值与闭包仍未完成。
 3. **运行时/一等函数**：在字节码 VM 之上增加闭包、递归组件/函数值，并支持常量折叠/并行调度。
-4. **组件库**：在 `lib/` 里增加螺钉柱、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数和 `assert`。
+4. **组件库**：已有 `std`（外壳/支架/杯/齿轮）与 `mech`（法兰/阶梯轴/带法兰套筒/隔套/垫圈）；继续增加螺钉柱、键槽、轴承位、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数、`assert` 和可选 `:tol`。
 5. **装配体/多色**：已有单点/单轴 `mate` 刚体对齐；下一步增加装配图、零件实例引用与多约束求解，再支持多色材质组和渲染器/导出器材质。
 6. **更强的检查**：壁厚分析、悬空/最小特征检测、应力/打印方向估算、干涉检查。
 7. **会话记忆**：MCP 会话持久化，允许 AI 在多个进程/客户端间恢复模型与历史。

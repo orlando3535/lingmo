@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.18.0)**: the Ling 2 compiler, feature-graph bytecode VM, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components, point/axis `mate` assembly alignment and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.19.0)**: the Ling 2 compiler, feature-graph bytecode VM, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -76,7 +76,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
     (union slab lip back)))
 ```
 
-The standard library in `lib/std.ling` includes `enclosure`, `phone-stand`, `bracket`, `cup` and `gear`.
+The standard library in `lib/std.ling` includes `enclosure`, `phone-stand`, `bracket`, `cup` and `gear`; `lib/mech.ling` adds `flange`, `shaft`, `bushing`, `spacer` and `washer`. Parameters accept `:tol 0.1` (or `:tol 0.1mm`) symmetric tolerance metadata, exposed in model `params` and IR JSON.
 
 ## Photo/video → 360° reconstruction
 
@@ -121,9 +121,9 @@ Prebuilt Windows x64 binaries are published on [GitHub Releases](https://github.
 
 ## Examples
 
-| Phone stand | Gear | Enclosure |
-|---|---|---|
-| ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) |
+| Phone stand | Gear | Enclosure | Flange (mech library) |
+|---|---|---|---|
+| ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) | ![flange](docs/assets/flange.png) |
 
 ## Architecture
 
@@ -149,7 +149,7 @@ mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
 - Standalone `loft`/`sweep` currently accept single-loop sections; `sweep` paths are 3D polylines.
 - `thread` is a simplified triangular B-rep internal thread, not an ISO tolerance-certified thread.
 - Topology selection supports direction, normal, nearest point, ID and index; named selection is not implemented.
-- No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), no drawings with tolerances, sketch constraints or multi-colour assemblies.
+- No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), no engineering drawings, sketch constraints or multi-colour assemblies. `:tol` is parameter metadata and is not yet drawn or analysed as a dimension chain.
 - Generics/ADTs, first-class functions/closures, runtime recursion and further bytecode optimizations are still on the roadmap.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and the Chinese [Current limits](./README.md#limits) for details.
@@ -164,6 +164,7 @@ The detailed documentation is primarily in Chinese:
 - [Engine design](docs/ENGINE.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Protocol](docs/PROTOCOL.md)
+- [Mechanical parts library](docs/MECHANICAL.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Changelog](./CHANGELOG.md)
 

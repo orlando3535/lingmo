@@ -45,6 +45,6 @@ cargo build --release
 - `src/model.rs` — `Engine`, metrics, hashes, errors.
 - `src/render.rs`, `src/export.rs` — PNG rendering and STL/OBJ export.
 - `src/server.rs`, `src/mcp.rs` — programmatic interfaces.
-- `lib/std.ling` — standard components.
+- `lib/std.ling` — standard components; `lib/mech.ling` — mechanical parts (flange, shaft, bushing, spacer, washer) with `:tol` metadata.
 - `vendor/cadrum` — patched OCCT bindings.
 - `docs/`, `examples/`, `skills/` — documentation, examples and the reconstruction skill.

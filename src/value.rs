@@ -31,6 +31,7 @@ pub struct ParamRecord {
     pub name: String,
     pub value: Value,
     pub description: Option<String>,
+    pub tolerance: Option<f64>,
     pub scope: &'static str,
     pub component: Option<String>,
 }
@@ -45,6 +46,9 @@ impl ParamRecord {
         });
         if let Some(component) = &self.component {
             obj["component"] = json!(component);
+        }
+        if let Some(tolerance) = self.tolerance {
+            obj["tolerance"] = json!(tolerance);
         }
         obj
     }

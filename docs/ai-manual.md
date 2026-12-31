@@ -32,7 +32,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 
 语句（只在顶层 / part / component 体内使用）：
 ```ling
-(param name default "描述")     ; 可调参数；描述可省略
+(param name default "描述" :tol 0.1) ; 可调参数；描述与 :tol 可省略
 (define name expr)              ; 局部常量/几何
 (component name ...)            ; 定义可复用组件；name 不带引号
 (use "std")                     ; 编译期加载库；路径必须是字符串字面量
@@ -186,7 +186,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
   (param h 42)
   (enclosure :w w :d d :h h :wall 2.4 :floor 2.4 :radius 4))
 ```
-标准库组件：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`。可通过 `ling_examples` 查看完整示例。
+标准库组件：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`。机械零件库：`(use "mech")` 后可用 `flange`、`shaft`、`bushing`、`spacer`、`washer`；参数可写 `:tol 0.1` 表示 ± 工程公差元数据。可通过 `ling_examples` 查看完整示例。
 
 ---
 
@@ -275,6 +275,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 
 - 颜色是**模型级**属性；目前不做多色装配。
 - **装配配合**：`mate` 是单点/单轴刚体对齐，适合把一个零件的某个点/方向摆到目标位置；它不是装配图求解器，不能自动处理多个相互冲突的配合。
+- **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params` 和 IR 中；目前不会自动生成工程图或公差标注。
 - 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter 偏移和 HLR project；普通截面的 2D bevel/square 偏移和 2D hull 仍用 Manifold，原生截面的这些操作暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID 和迭代索引筛选；名称选择尚未实现。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
