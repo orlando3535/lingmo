@@ -151,6 +151,38 @@ fn boolean_and_hole() {
 }
 
 #[test]
+fn hole_feature() {
+    let blind = build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20]))");
+    assert!(
+        (volume(&blind) - 7717.256662).abs() < 2.0,
+        "blind hole volume {}",
+        volume(&blind)
+    );
+    let through = build("(part \"h\" (hole (box [20 20 20]) :r 3 :through true :at [10 10 20]))");
+    assert!(
+        (volume(&through) - 7434.513322).abs() < 3.0,
+        "through hole volume {}",
+        volume(&through)
+    );
+    let cbore =
+        build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20] :cbore [6 3]))");
+    assert!(
+        (volume(&cbore) - 7462.787645).abs() < 3.0,
+        "counterbore volume {}",
+        volume(&cbore)
+    );
+    let side =
+        build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [20 10 10] :axis [1 0 0]))");
+    assert!(
+        (volume(&side) - 7717.256662).abs() < 2.0,
+        "side hole volume {}",
+        volume(&side)
+    );
+    let missing = failure("(part \"h\" (hole (box [20 20 20]) :r 3 :at [10 10 20]))");
+    assert_eq!(error_code(&missing), "ARG_COUNT");
+}
+
+#[test]
 fn extrude_revolve_and_polygon() {
     let circle = build("(part \"c\" (extrude (circle :r 5 :seg 64) :h 10))");
     let v = volume(&circle);

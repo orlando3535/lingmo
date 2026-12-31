@@ -105,6 +105,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         aliases: &[],
     },
     BuiltinDef {
+        name: "hole",
+        group: "feature",
+        sig: "(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth])",
+        desc: "钻孔特征。:at 是开口点，:axis 是指向实体外的表面法线；可指定盲孔深度、通孔或沉孔。",
+        aliases: &[],
+    },
+    BuiltinDef {
         name: "union",
         group: "boolean",
         sig: "(union a b ...)",
@@ -854,6 +861,27 @@ fn path_points_arg(value: &Value, what: &str) -> Result<Vec<[f64; 3]>, LingError
             Ok([v[0], v[1], v[2]])
         })
         .collect()
+}
+
+fn z_axis_euler(target: [f64; 3], what: &str) -> Result<[f64; 3], LingError> {
+    let length = (target[0] * target[0] + target[1] * target[1] + target[2] * target[2]).sqrt();
+    if !length.is_finite() || length <= 1e-12 {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{what} 不能是零向量。"),
+            "请给出非零方向。",
+        ));
+    }
+    let x = target[0] / length;
+    let y = target[1] / length;
+    let z = (target[2] / length).clamp(-1.0, 1.0);
+    let beta = z.acos().to_degrees();
+    let gamma = if x.abs() + y.abs() > 1e-12 {
+        y.atan2(x).to_degrees()
+    } else {
+        0.0
+    };
+    Ok([0.0, beta, gamma])
 }
 
 fn looks_like_point(value: &Value) -> bool {
@@ -1711,6 +1739,139 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                 ));
             }
             Ok(Value::Solid(kernel.sweep_section(section, &path, frame)?))
+        }
+        "hole" => {
+            unknown_kw(
+                &args,
+                &[
+                    "r", "radius", "depth", "h", "at", "axis", "through", "cbore", "seg",
+                ],
+                "hole",
+            )?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "hole 需要 1 个实体作为位置参数。",
+                    "例如 (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20])。",
+                ));
+            }
+            let solid = as_solid(&args.pos[0], "hole 的 solid")?;
+            let r = match pick(&args, &["r", "radius"])? {
+                Some(value) => positive(value, "hole 的 r")?,
+                None => return Err(fail("ARG_COUNT", "hole 缺少半径 :r。", "例如 :r 3。")),
+            };
+            let at = match pick(&args, &["at"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(3), "hole 的 at")?;
+                    [v[0], v[1], v[2]]
+                }
+                None => {
+                    return Err(fail(
+                        "ARG_COUNT",
+                        "hole 缺少开口点 :at。",
+                        "例如 :at [10 10 20]。",
+                    ))
+                }
+            };
+            let axis = match pick(&args, &["axis"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(3), "hole 的 axis")?;
+                    [v[0], v[1], v[2]]
+                }
+                None => [0.0, 0.0, 1.0],
+            };
+            let axis = {
+                let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+                if !len.is_finite() || len <= 1e-12 {
+                    return Err(fail("VALUE_RANGE", "hole 的 axis 不能是零向量。", ""));
+                }
+                [axis[0] / len, axis[1] / len, axis[2] / len]
+            };
+            let through = as_bool_kw(&args, &["through"], false, "hole 的 through")?;
+            let depth = match pick(&args, &["depth", "h"])? {
+                Some(value) => Some(positive(value, "hole 的 depth")?),
+                None => None,
+            };
+            if through && depth.is_some() {
+                return Err(fail(
+                    "DUPLICATE_ARG",
+                    "hole 同时给出了 :through true 和 :depth。",
+                    "通孔不需要深度；盲孔不需要 through。",
+                ));
+            }
+            let depth = if through {
+                None
+            } else {
+                Some(depth.ok_or_else(|| {
+                    fail(
+                        "ARG_COUNT",
+                        "hole 缺少 :depth，或应指定 :through true。",
+                        "",
+                    )
+                })?)
+            };
+            let cbore = match pick(&args, &["cbore"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(2), "hole 的 cbore")?;
+                    if v[0] <= r || v[1] <= 0.0 {
+                        return Err(fail(
+                            "VALUE_RANGE",
+                            "hole 的 cbore 需要 [更大的沉孔半径, 正的深度]。",
+                            "",
+                        ));
+                    }
+                    Some((v[0], v[1]))
+                }
+                None => None,
+            };
+            if let (Some((_, cbore_depth)), Some(depth)) = (cbore, depth) {
+                if cbore_depth >= depth {
+                    return Err(fail(
+                        "VALUE_RANGE",
+                        "hole 的 cbore 深度必须小于孔深度。",
+                        "",
+                    ));
+                }
+            }
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            let hole_len = match depth {
+                Some(depth) => depth,
+                None => match kernel.solid_bounding_box(solid) {
+                    Some((min, max)) => {
+                        let dx = max[0] - min[0];
+                        let dy = max[1] - min[1];
+                        let dz = max[2] - min[2];
+                        (dx * dx + dy * dy + dz * dz).sqrt() * 2.0 + 1.0
+                    }
+                    None => {
+                        return Err(fail(
+                            "GEOMETRY_ERROR",
+                            "hole 无法计算通孔长度：实体边界为空。",
+                            "",
+                        ))
+                    }
+                },
+            };
+            let eps = 1e-3;
+            let base = [
+                at[0] + axis[0] * eps,
+                at[1] + axis[1] * eps,
+                at[2] + axis[2] * eps,
+            ];
+            let euler = z_axis_euler([-axis[0], -axis[1], -axis[2]], "hole 的 inward axis")?;
+            let cutter = |radius: f64, length: f64| {
+                let cylinder = kernel.cylinder_solid(length + eps, radius, radius, seg, false);
+                let rotated = kernel.rotate_solid(&cylinder, euler);
+                kernel.translate_solid(&rotated, base)
+            };
+            let mut shapes = vec![solid];
+            let hole_cutter = cutter(r, hole_len);
+            shapes.push(&hole_cutter);
+            let cbore_cutter = cbore.map(|(radius, length)| cutter(radius, length));
+            if let Some(cutter) = cbore_cutter.as_ref() {
+                shapes.push(cutter);
+            }
+            Ok(Value::Solid(kernel.subtract_solids(&shapes)))
         }
         "union" | "subtract" | "intersect" => {
             let min = if def.name == "union" { 1 } else { 2 };

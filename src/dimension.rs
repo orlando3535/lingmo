@@ -713,6 +713,15 @@ fn infer_op(
             Ok(None)
         }
         "sweep" => Ok(None),
+        "hole" => {
+            require_kws(ctx, kw, &["r", "radius"], Exponents::LENGTH, "hole", loc)?;
+            require_kws(ctx, kw, &["depth", "h"], Exponents::LENGTH, "hole", loc)?;
+            require_kws(ctx, kw, &["at"], Exponents::LENGTH, "hole", loc)?;
+            require_kws(ctx, kw, &["axis"], Exponents::ZERO, "hole", loc)?;
+            require_kws(ctx, kw, &["cbore"], Exponents::LENGTH, "hole", loc)?;
+            require_kws(ctx, kw, &["seg"], Exponents::ZERO, "hole", loc)?;
+            Ok(None)
+        }
         "fillet" => {
             require_pos(ctx, pos, 1, Exponents::LENGTH, "fillet 的 r", loc)?;
             require_kws(ctx, kw, &["r", "radius"], Exponents::LENGTH, "fillet", loc)?;

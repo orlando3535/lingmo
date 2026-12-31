@@ -13,6 +13,7 @@
 0.11.0 加入了基于 OCCT HLR 的 `project` 轮廓投影（预编译 OCCT 不含 TKHLR，vendored cadrum 编译了 OCCT 8.0.2 的 HLR 源码）。  
 0.12.0 加入了独立的 `loft` 语言操作（多截面放样，当前限单轮廓截面）。  
 0.13.0 加入了独立的 `sweep` 语言操作（3D 折线路径扫掠，当前限单轮廓截面）。  
+0.14.0 加入了 `hole` 钻孔特征（盲孔、通孔、沉孔）。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -73,7 +74,7 @@ enum NodeKind {
 
 当前静态检查范围：
 - ✅ 名字/操作/组件参数/重复关键字/路径/组件递归/参数名覆盖
-- ✅ **几何种类推断与检查**：Number/Bool/Str/Vector/Solid/Section/Null/Any；`extrude`/`revolve`/`loft`/`sweep` 要求截面，`shell`/`slice`/`project` 要求实体，`offset` 要求截面，布尔运算不允许混用实体与截面，`part`/最终结果在编译期拒绝确定的非实体
+- ✅ **几何种类推断与检查**：Number/Bool/Str/Vector/Solid/Section/Null/Any；`extrude`/`revolve`/`loft`/`sweep` 要求截面，`shell`/`slice`/`project`/`hole` 要求实体，`offset` 要求截面，布尔运算不允许混用实体与截面，`part`/最终结果在编译期拒绝确定的非实体
 - ✅ **Length/Angle 维度代数**：显式单位后缀保留维度；无单位数字/参数按上下文推断；`+`/`-`/比较要求同维度；`*`/`/` 做维度指数运算；`sin/cos/tan` 要求角度，`rotate/twist/ring :angle` 要求角度，`seg/count/scale/miter` 要求无量纲；向量元素维度随向量一起推断；冲突返回 `UNIT_MISMATCH`
 - ✅ **向量维度**：`[x y z]` 所有数值元素通过同一维度变量统一；`box`/`move`/`pattern :step` 推断长度，`rotate` 推断角度，`scale`/`mirror` 推断无量纲
 - ⏳ 代数数据类型、泛型、用户自定义函数值、闭包作为值：未实现；目前只有参数化组件（编译期内联）
@@ -87,7 +88,7 @@ enum NodeKind {
 - 全局 `NodeCache` 以节点 hash 为 key：
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-14|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-15|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
@@ -151,7 +152,7 @@ pub trait Kernel: Send + Sync {
   - 只有支持 STEP 的内核返回成功；Manifold 返回 `STEP_UNSUPPORTED`。
 - 节点缓存 namespace 包含内核名字和版本。
 - 非均匀实体缩放已通过 vendored cadrum 的 `BRepBuilderAPI_GTransform` 支持；平面/多面体结果精确，曲面结果由 OCCT 转为 B-spline，存在其近似误差。`slice` 通过半空间布尔提取真实平面 Face（保留孔），存入原生 section。原生 section 可 extrude/revolve，也可做原生布尔、变换、倒圆/倒角以及 round/miter `offset`（round=Arc，miter=Intersection）；bevel/square offset 和 2D hull 仍返回 `KERNEL_UNSUPPORTED`。`project` 使用 OCCT HLR 提取可见轮廓（outline，必要时回退 visible sharp edges），对闭合轮廓按面积选择外轮廓，并用垂直射线是否穿过实体区分孔与凸台轮廓；结果存入原生 section。普通截面的 bevel/square 偏移和 2D hull 仍委托 Manifold；简单截面（square/circle/poly）保留精确 OCCT profile。
-- `:twist/:scale/:div` 通过多截面 loft 实现；均匀缩放圆保持解析圆，非均匀缩放圆会离散为多边形。独立 `loft` 通过显式 `:z` 高度放置截面；当前只接受单轮廓截面，带孔、多轮廓或多面截面返回 `KERNEL_UNSUPPORTED`。独立 `sweep` 先把截面法线对齐到路径首段切线，再平移到路径起点，沿折线路径用 `Frame` 扫掠；当前同样只接受单轮廓截面。实体 `hull` 从输入网格顶点计算凸包再缝合为平面 B-rep：多面体输入精确，曲面输入跟随其三角化近似。`fillet`/`chamfer` 的选择器支持方向、法线和最近点，但还不是任意边 ID/名称拾取。
+- `:twist/:scale/:div` 通过多截面 loft 实现；均匀缩放圆保持解析圆，非均匀缩放圆会离散为多边形。独立 `loft` 通过显式 `:z` 高度放置截面；当前只接受单轮廓截面，带孔、多轮廓或多面截面返回 `KERNEL_UNSUPPORTED`。独立 `sweep` 先把截面法线对齐到路径首段切线，再平移到路径起点，沿折线路径用 `Frame` 扫掠；当前同样只接受单轮廓截面。`hole` 通过旋转/平移圆柱或沉孔圆柱后做实体减运算实现，`:at`/`:axis` 定义开口与法线，`:through` 用实体包围盒确定切刀长度，两个内核都支持。实体 `hull` 从输入网格顶点计算凸包再缝合为平面 B-rep：多面体输入精确，曲面输入跟随其三角化近似。`fillet`/`chamfer` 的选择器支持方向、法线和最近点，但还不是任意边 ID/名称拾取。
 
 ## 3.3 几何内核隔离边界
 
@@ -174,7 +175,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：43 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep 测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：45 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole 测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
@@ -182,7 +183,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 - **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
 - **字节码/SSA 后端与优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 功能补齐**：v0.13 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/凸包/方向与最近点选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter 偏移与 HLR `project`，但 bevel/square 原生偏移与 2D hull、按 ID/名称的任意拾取、孔/螺纹、带孔 loft/sweep、曲线路径、装配/工程图/公差仍待实现；
+- **B-rep/OCCT 功能补齐**：v0.14 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/凸包/方向与最近点选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter 偏移与 HLR `project`，但 bevel/square 原生偏移与 2D hull、按 ID/名称的任意拾取、螺纹/倒角特征库、带孔 loft/sweep、曲线路径、装配/工程图/公差仍待实现；
 - **递归组件/一等函数**：目前只有参数化组件内联；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 

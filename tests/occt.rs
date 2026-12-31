@@ -421,6 +421,36 @@ fn occt_sweep_builtin() {
 }
 
 #[test]
+fn occt_hole_feature() {
+    let blind = build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20]))");
+    assert!(
+        (volume(&blind) - 7717.256662).abs() < 1e-2,
+        "blind hole volume {}",
+        volume(&blind)
+    );
+    let through = build("(part \"h\" (hole (box [20 20 20]) :r 3 :through true :at [10 10 20]))");
+    assert!(
+        (volume(&through) - 7434.513322).abs() < 2e-2,
+        "through hole volume {}",
+        volume(&through)
+    );
+    let cbore =
+        build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20] :cbore [6 3]))");
+    assert!(
+        (volume(&cbore) - 7462.787645).abs() < 2e-2,
+        "counterbore volume {}",
+        volume(&cbore)
+    );
+    let side =
+        build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [20 10 10] :axis [1 0 0]))");
+    assert!(
+        (volume(&side) - 7717.256662).abs() < 1e-2,
+        "side hole volume {}",
+        volume(&side)
+    );
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let bevel = failure(
         "(part \"p\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1 :join \"bevel\") :h 1))",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0 — Hole feature
+
+- Added `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth])`.
+- `:at` is the opening point on the surface and `:axis` is the outward surface normal; the hole cuts along `-axis`. Blind holes use `:depth`; `:through true` sizes the cutter from the solid bounding box; `:cbore [r depth]` adds a counterbore.
+- The feature is built from exact cylinder/boolean operations and works on both OCCT and Manifold kernels.
+- Tests: 45 (27 default-engine + 18 OCCT), adding blind, through, counterbore, and side-hole tests on both kernels.
+- Still open: threads, 2D bevel/square offset, 2D hull, per-ID/name selection, curved sweep paths, holed loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.13.0 — Standalone sweep language operation
 
 - Added `(sweep profile :path [[x y z] ...] :frame "fixed" :up [0 0 1])` with OCCT B-rep sweeping.
