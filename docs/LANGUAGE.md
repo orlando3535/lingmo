@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.7.0）
+# Ling 语言规范（Ling 2 / LingMo v0.8.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -131,7 +131,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(revolve profile :angle 360 :seg 64)`
 
 ### 布尔 / 阵列 / 检查
-- `(union a b ...)`
+- `(union a b ...)`（实体或截面；OCCT 截面布尔为原生路径）
 - `(subtract a b ...)`（别名 `difference`、`cut`）
 - `(intersect a b ...)`（别名 `intersection`）
 - `(hull a b ...)` — OCCT 下从网格顶点算凸包并缝合成平面多面体 B-rep；多面体输入精确，曲面输入跟随三角化
@@ -157,7 +157,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
-- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；原生截面的布尔/偏移/倒圆/变换暂不支持。`project` 仍返回 `KERNEL_UNSUPPORTED`；普通截面的 2D 布尔/偏移/倒圆仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线和最近点，不支持按边 ID/名称拾取。
+- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect` 也走原生 OCCT 路径；原生截面的偏移/倒圆/变换暂不支持。`project` 仍返回 `KERNEL_UNSUPPORTED`；普通截面的 2D 偏移/倒圆仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线和最近点，不支持按边 ID/名称拾取。
 
 ### 数学
 - 算术：`+ - * / % ^ pow`

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cadrum::{Boolean, DVec3, Edge, Face, Solid, Step, Surface, SurfaceKind, Tessellation};
-use manifold3d::{CrossSection, JoinType as ManifoldJoin, Manifold, OpType};
+use manifold3d::{CrossSection, JoinType as ManifoldJoin, Manifold};
 
 use crate::kernel::{EdgeSelection, JoinKind, Kernel, KernelError, Mesh, SectionShape, SolidShape};
 
@@ -374,6 +374,110 @@ fn profile_groups(data: &SectionData) -> Result<Vec<Vec<Edge>>, KernelError> {
             })
             .collect(),
     }
+}
+
+const SECTION_PRISM_HEIGHT: f64 = 1.0;
+
+fn native_section_data(faces: Vec<Face>) -> SectionData {
+    SectionData {
+        cross: CrossSection::empty(),
+        exact: None,
+        native: Some(Arc::new(Mutex::new(faces))),
+    }
+}
+
+fn section_prisms(data: &SectionData, height: f64) -> Result<Vec<Solid>, KernelError> {
+    if let Some(native) = data.native.as_ref() {
+        let faces = native
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut solids = Vec::with_capacity(faces.len());
+        for face in faces.iter() {
+            let edges: Vec<&Edge> = face.iter_edge().collect();
+            if edges.is_empty() {
+                continue;
+            }
+            solids.push(Solid::extrude(edges, DVec3::Z * height).map_err(cadrum_error)?);
+        }
+        return Ok(solids);
+    }
+    let groups = profile_groups(data)?;
+    let mut solids = Vec::with_capacity(groups.len());
+    for group in groups {
+        if group.is_empty() {
+            continue;
+        }
+        solids.push(Solid::extrude(group.iter(), DVec3::Z * height).map_err(cadrum_error)?);
+    }
+    Ok(solids)
+}
+
+fn slice_faces(solids: &[Solid], z: f64) -> Result<Vec<Face>, KernelError> {
+    let mut faces = Vec::new();
+    for solid in solids {
+        let [min, max] = solid.bounding_box();
+        if z < min.z - 1e-9 || z > max.z + 1e-9 {
+            continue;
+        }
+        let lower = Solid::half_space(DVec3::new(0.0, 0.0, z), -DVec3::Z);
+        let pieces = match (Boolean::from(solid) * &lower).build_vec() {
+            Ok(pieces) => pieces,
+            Err(cadrum::Error::NotOne(0)) => Vec::new(),
+            Err(error) => return Err(cadrum_error(error)),
+        };
+        for piece in pieces {
+            let piece = piece.translate(DVec3::Z * -z);
+            for face in piece.iter_face() {
+                let Some(surface) = face.surface() else {
+                    continue;
+                };
+                if !matches!(surface.kind, SurfaceKind::Plane) {
+                    continue;
+                }
+                let center = face.center();
+                if center.z.abs() > 1e-5 {
+                    continue;
+                }
+                let (_, outward) = face.project(center);
+                if outward.dot(DVec3::Z) < 1.0 - 1e-4 {
+                    continue;
+                }
+                faces.push(face.shallow());
+            }
+        }
+    }
+    Ok(faces)
+}
+
+fn subtract_prisms(base: &[Solid], cutters: &[Solid]) -> Result<Vec<Solid>, KernelError> {
+    let mut result = Vec::new();
+    for solid in base {
+        let mut expression = Boolean::from(solid);
+        for cutter in cutters {
+            expression = expression - cutter;
+        }
+        match expression.build_vec() {
+            Ok(mut pieces) => result.append(&mut pieces),
+            Err(cadrum::Error::NotOne(0)) => {}
+            Err(error) => return Err(cadrum_error(error)),
+        }
+    }
+    Ok(result)
+}
+
+fn intersect_prisms(base: &[Solid], cutters: &[Solid]) -> Result<Vec<Solid>, KernelError> {
+    let mut result = Vec::new();
+    for solid in base {
+        for cutter in cutters {
+            let expression = Boolean::from(solid) * cutter;
+            match expression.build_vec() {
+                Ok(mut pieces) => result.append(&mut pieces),
+                Err(cadrum::Error::NotOne(0)) => {}
+                Err(error) => return Err(cadrum_error(error)),
+            }
+        }
+    }
+    Ok(result)
 }
 
 fn union_solids_vec(solids: Vec<Solid>) -> Result<Vec<Solid>, KernelError> {
@@ -974,60 +1078,110 @@ impl Kernel for OcctKernel {
     }
 
     fn union_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
-        if let Err(error) = reject_native_section(shapes, "union") {
-            return error_section(error);
+        let _guard = lock_occt();
+        let mut prisms = Vec::new();
+        for shape in shapes {
+            let data = match section_data(shape) {
+                Ok(data) => data,
+                Err(error) => return error_section(error),
+            };
+            let mut part = match section_prisms(&data, SECTION_PRISM_HEIGHT) {
+                Ok(part) => part,
+                Err(error) => return error_section(error),
+            };
+            prisms.append(&mut part);
         }
-        let sections: Vec<CrossSection> = match shapes
-            .iter()
-            .map(|shape| section_data(shape).map(|data| data.cross))
-            .collect::<Result<_, _>>()
-        {
-            Ok(sections) => sections,
+        if prisms.is_empty() {
+            return make_section(native_section_data(Vec::new()));
+        }
+        let solids = match union_solids_vec(prisms) {
+            Ok(solids) => solids,
             Err(error) => return error_section(error),
         };
-        make_section(SectionData {
-            cross: CrossSection::batch_union(&sections),
-            exact: None,
-            native: None,
-        })
+        let faces = match slice_faces(&solids, SECTION_PRISM_HEIGHT / 2.0) {
+            Ok(faces) => faces,
+            Err(error) => return error_section(error),
+        };
+        make_section(native_section_data(faces))
     }
 
     fn subtract_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
-        if let Err(error) = reject_native_section(shapes, "subtract") {
-            return error_section(error);
+        let _guard = lock_occt();
+        if shapes.is_empty() {
+            return make_section(native_section_data(Vec::new()));
         }
-        let sections: Vec<CrossSection> = match shapes
-            .iter()
-            .map(|shape| section_data(shape).map(|data| data.cross))
-            .collect::<Result<_, _>>()
-        {
-            Ok(sections) => sections,
+        let base_data = match section_data(shapes[0]) {
+            Ok(data) => data,
             Err(error) => return error_section(error),
         };
-        make_section(SectionData {
-            cross: CrossSection::batch_boolean(&sections, OpType::Subtract),
-            exact: None,
-            native: None,
-        })
+        let base = match section_prisms(&base_data, SECTION_PRISM_HEIGHT) {
+            Ok(prisms) => prisms,
+            Err(error) => return error_section(error),
+        };
+        let mut cutters = Vec::new();
+        for shape in shapes.iter().skip(1) {
+            let data = match section_data(shape) {
+                Ok(data) => data,
+                Err(error) => return error_section(error),
+            };
+            let mut part = match section_prisms(&data, SECTION_PRISM_HEIGHT) {
+                Ok(part) => part,
+                Err(error) => return error_section(error),
+            };
+            cutters.append(&mut part);
+        }
+        if base.is_empty() {
+            return make_section(native_section_data(Vec::new()));
+        }
+        let solids = match subtract_prisms(&base, &cutters) {
+            Ok(solids) => solids,
+            Err(error) => return error_section(error),
+        };
+        let faces = match slice_faces(&solids, SECTION_PRISM_HEIGHT / 2.0) {
+            Ok(faces) => faces,
+            Err(error) => return error_section(error),
+        };
+        make_section(native_section_data(faces))
     }
 
     fn intersect_sections(&self, shapes: &[&SectionShape]) -> SectionShape {
-        if let Err(error) = reject_native_section(shapes, "intersect") {
-            return error_section(error);
+        let _guard = lock_occt();
+        if shapes.is_empty() {
+            return make_section(native_section_data(Vec::new()));
         }
-        let sections: Vec<CrossSection> = match shapes
-            .iter()
-            .map(|shape| section_data(shape).map(|data| data.cross))
-            .collect::<Result<_, _>>()
-        {
-            Ok(sections) => sections,
+        let first = match section_data(shapes[0]) {
+            Ok(data) => data,
             Err(error) => return error_section(error),
         };
-        make_section(SectionData {
-            cross: CrossSection::batch_boolean(&sections, OpType::Intersect),
-            exact: None,
-            native: None,
-        })
+        let mut current = match section_prisms(&first, SECTION_PRISM_HEIGHT) {
+            Ok(prisms) => prisms,
+            Err(error) => return error_section(error),
+        };
+        for shape in shapes.iter().skip(1) {
+            if current.is_empty() {
+                break;
+            }
+            let data = match section_data(shape) {
+                Ok(data) => data,
+                Err(error) => return error_section(error),
+            };
+            let part = match section_prisms(&data, SECTION_PRISM_HEIGHT) {
+                Ok(prisms) => prisms,
+                Err(error) => return error_section(error),
+            };
+            current = match intersect_prisms(&current, &part) {
+                Ok(solids) => solids,
+                Err(error) => return error_section(error),
+            };
+        }
+        if current.is_empty() {
+            return make_section(native_section_data(Vec::new()));
+        }
+        let faces = match slice_faces(&current, SECTION_PRISM_HEIGHT / 2.0) {
+            Ok(faces) => faces,
+            Err(error) => return error_section(error),
+        };
+        make_section(native_section_data(faces))
     }
 
     fn hull_solids(&self, shapes: &[&SolidShape]) -> SolidShape {
@@ -1242,43 +1396,11 @@ impl Kernel for OcctKernel {
             Ok(solids) => solids,
             Err(error) => return error_section(error),
         };
-        let mut faces = Vec::new();
-        for solid in solids {
-            let [min, max] = solid.bounding_box();
-            if z < min.z - 1e-9 || z > max.z + 1e-9 {
-                continue;
-            }
-            let lower = Solid::half_space(DVec3::new(0.0, 0.0, z), -DVec3::Z);
-            let pieces = match (Boolean::from(&solid) * &lower).build_vec() {
-                Ok(pieces) => pieces,
-                Err(cadrum::Error::NotOne(0)) => Vec::new(),
-                Err(error) => return error_section(cadrum_error(error)),
-            };
-            for piece in pieces {
-                for face in piece.iter_face() {
-                    let Some(surface) = face.surface() else {
-                        continue;
-                    };
-                    if !matches!(surface.kind, SurfaceKind::Plane) {
-                        continue;
-                    }
-                    let center = face.center();
-                    if (center.z - z).abs() > 1e-5 {
-                        continue;
-                    }
-                    let (_, outward) = face.project(center);
-                    if outward.dot(DVec3::Z) < 1.0 - 1e-4 {
-                        continue;
-                    }
-                    faces.push(face.shallow());
-                }
-            }
-        }
-        make_section(SectionData {
-            cross: CrossSection::empty(),
-            exact: None,
-            native: Some(Arc::new(Mutex::new(faces))),
-        })
+        let faces = match slice_faces(&solids, z) {
+            Ok(faces) => faces,
+            Err(error) => return error_section(error),
+        };
+        make_section(native_section_data(faces))
     }
 
     fn project(&self, _solid: &SolidShape) -> SectionShape {

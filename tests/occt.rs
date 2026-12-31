@@ -200,6 +200,27 @@ fn occt_slice_uses_native_faces() {
 }
 
 #[test]
+fn occt_native_section_booleans() {
+    let union =
+        build("(part \"u\" (extrude (union (square [10 10]) (move [5 0] (square [10 10]))) :h 1))");
+    assert!((volume(&union) - 150.0).abs() < 1e-3);
+
+    let subtract =
+        build("(part \"s\" (extrude (subtract (square [20 20]) (move [10 10] (circle 5))) :h 1))");
+    assert!((volume(&subtract) - 321.460184).abs() < 1e-2);
+
+    let intersect = build(
+        "(part \"i\" (extrude (intersect (square [10 10]) (move [5 0] (square [10 10]))) :h 1))",
+    );
+    assert!((volume(&intersect) - 50.0).abs() < 1e-3);
+
+    let chained = build(
+        "(part \"c\" (extrude (subtract (union (square [10 10]) (move [5 0] (square [10 10]))) (move [7 5] (circle 2))) :h 1))",
+    );
+    assert!((volume(&chained) - 137.433629).abs() < 1e-2);
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let projected = failure("(part \"p\" (extrude (project (box [10 10 10])) :h 1))");
     assert_eq!(error_code(&projected), "KERNEL_UNSUPPORTED");

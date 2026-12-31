@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — Native OCCT 2D booleans
+
+- OCCT section `union`/`subtract`/`intersect` now run natively: each section is extruded into a temporary prism, the exact 3D OCCT boolean is performed, and the result is sliced back into native OCCT faces. The resulting section keeps native faces (including holes).
+- Native sections can now be chained through booleans and then `extrude`/`revolve`. Scalar section transforms and `fillet`/`chamfer`/`offset` still use their existing paths for non-native sections and reject native-only sections.
+- Tests: 38 (26 default-engine + 12 OCCT), adding native union/subtract/intersect and a chained union→subtract case.
+- Still open: `project`, native 2D offset/fillet/chamfer and native section transforms, per-ID/name selection, holes/threads, standalone loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.7.0 — Native OCCT slice sections
 
 - `slice` on the OCCT kernel now extracts real cap faces from a half-space intersection; sections are stored as native `Face` handles, including holes. No mesh approximation is involved.

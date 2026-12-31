@@ -7,6 +7,7 @@
 0.6.0 扩展了 vendored cadrum 绑定（GTransform、最优包围盒），支持非均匀实体缩放。  
 0.6.1 为 OCCT fillet/chamfer 增加了按最近点选择边/面的选择器。  
 0.7.0 加入了 OCCT 原生 `slice` 截面（半空间截取的真实 Face，可 extrude/revolve）。  
+0.8.0 加入了原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片为原生 Face）。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -81,7 +82,7 @@ enum NodeKind {
 - 全局 `NodeCache` 以节点 hash 为 key：
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-8|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-9|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
@@ -144,7 +145,7 @@ pub trait Kernel: Send + Sync {
   - 导入：`Kernel::import_step` 与 Ling 内建 `(import-step "part.step")`（别名 `step`）；相对路径按进程工作目录解析。
   - 只有支持 STEP 的内核返回成功；Manifold 返回 `STEP_UNSUPPORTED`。
 - 节点缓存 namespace 包含内核名字和版本。
-- 非均匀实体缩放已通过 vendored cadrum 的 `BRepBuilderAPI_GTransform` 支持；平面/多面体结果精确，曲面结果由 OCCT 转为 B-spline，存在其近似误差。`slice` 通过半空间布尔提取真实平面 Face（保留孔），存入原生 section；目前原生 section 可 extrude/revolve，但布尔/偏移/倒圆/变换/2D hull 会返回 `KERNEL_UNSUPPORTED`。`project` 仍未实现，返回 `KERNEL_UNSUPPORTED`。普通截面的 2D 运算仍委托 Manifold；简单截面（square/circle/poly）和刚体变换保留精确 OCCT profile。
+- 非均匀实体缩放已通过 vendored cadrum 的 `BRepBuilderAPI_GTransform` 支持；平面/多面体结果精确，曲面结果由 OCCT 转为 B-spline，存在其近似误差。`slice` 通过半空间布尔提取真实平面 Face（保留孔），存入原生 section。原生 section 可 extrude/revolve，也可做原生布尔（临时棱柱 → 3D 布尔 → 重新切片为原生 Face）；偏移/倒圆/倒角/变换/2D hull 仍返回 `KERNEL_UNSUPPORTED`。`project` 仍未实现。普通截面的这些 2D 运算仍委托 Manifold；简单截面（square/circle/poly）保留精确 OCCT profile。
 - `:twist/:scale/:div` 通过多截面 loft 实现；均匀缩放圆保持解析圆，非均匀缩放圆会离散为多边形。实体 `hull` 从输入网格顶点计算凸包再缝合为平面 B-rep：多面体输入精确，曲面输入跟随其三角化近似。`fillet`/`chamfer` 的选择器支持方向、法线和最近点，但还不是任意边 ID/名称拾取。
 
 ## 3.3 几何内核隔离边界
@@ -168,7 +169,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：37 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice 测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：38 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
@@ -176,7 +177,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 - **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
 - **字节码/SSA 后端与优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 功能补齐**：v0.7 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/凸包/方向与最近点选择/非均匀缩放/原生 slice，但 `project`、原生截面变换与布尔/偏移/倒圆、按 ID/名称的任意拾取、孔/螺纹/loft/sweep、装配/工程图/公差仍待实现；
+- **B-rep/OCCT 功能补齐**：v0.8 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/凸包/方向与最近点选择/非均匀缩放/原生 slice/原生截面布尔，但 `project`、原生截面偏移/倒圆/变换、按 ID/名称的任意拾取、孔/螺纹/loft/sweep、装配/工程图/公差仍待实现；
 - **递归组件/一等函数**：目前只有参数化组件内联；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 
