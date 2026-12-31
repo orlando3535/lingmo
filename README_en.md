@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.20.0)**: the Ling 2 compiler, feature-graph bytecode VM, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, visible-outline SVG engineering drawings and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.21.0)**: the Ling 2 compiler, feature-graph bytecode VM, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, visible-outline SVG engineering drawings, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -52,7 +52,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 
 | Kernel | Role | Highlights |
 |---|---|---|
-| **OCCT 8.0.2 / B-rep** (default) | Exact solids and STEP delivery | B-rep primitives/booleans, native `slice`, native section booleans/transforms/fillet/chamfer, round/miter `offset`, HLR `project`, `hole`/`thread`, `loft`/`sweep`, ID/index face-edge selection, STEP import/export |
+| **OCCT 8.0.2 / B-rep** (default) | Exact solids and STEP delivery | B-rep primitives/booleans, native `slice`, native section booleans/transforms/fillet/chamfer, round/miter/bevel/square `offset`, HLR `project`, `hole`/`thread`, `loft`/`sweep`, ID/index face-edge selection, STEP import/export |
 | **Manifold / mesh CSG** (`--kernel manifold`) | Fast fallback and no-OCCT builds | Mesh booleans, Minkowski fillet/chamfer/shell, section booleans/offsets/projection, hull; no STEP, HLR, B-rep topology IDs or `thread` |
 
 ## Ling in practice
@@ -151,7 +151,7 @@ mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
 
 ## Current limits and roadmap
 
-- OCCT 2D `bevel`/`square` offsets and native 2D hull are not implemented; `round`/`miter` are native, and `bevel`/`square` fall back to Manifold for primitive sections.
+- Native 2D hull is not implemented. OCCT 2D `offset` supports native round/miter/bevel/square joins; bevel/square are built with `BRepFilletAPI_MakeFillet2d`, which processes line/arc boundaries but not B-spline edges.
 - Standalone `loft`/`sweep` currently accept single-loop sections; `sweep` paths are 3D polylines.
 - `thread` is a simplified triangular B-rep internal thread, not an ISO tolerance-certified thread.
 - Topology selection supports direction, normal, nearest point, ID and index; named selection is not implemented.

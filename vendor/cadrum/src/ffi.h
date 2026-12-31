@@ -49,6 +49,13 @@ std::unique_ptr<TopoDS_Face> project_face(
 // separated by NaN. Unlike project_face this does not require closed wires.
 rust::Vec<double> hlr_paths(
     const TopoDS_Solid& solid);
+std::unique_ptr<TopoDS_Solid> extrude_face(
+    const TopoDS_Face& face, double vx, double vy, double vz);
+std::unique_ptr<TopoDS_Solid> revolve_face(
+    const TopoDS_Face& face,
+    double ox, double oy, double oz,
+    double dx, double dy, double dz,
+    double angle);
 std::unique_ptr<TopoDS_Face> face_offset(
     const TopoDS_Face& face,
     double offset,

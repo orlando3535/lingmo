@@ -102,7 +102,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(subtract a b ...)` | 差集（a 减去后面的） |
 | `(intersect a b ...)` | 交集 |
 | `(hull a b ...)` | 凸包；OCCT 下是网格顶点凸包重建的平面多面体 B-rep |
-| `(slice solid :z 0)` | 水平切片；OCCT 返回原生 B-rep Face 截面（含孔），可继续 `extrude`/`revolve`、原生 2D 布尔、变换、倒圆/倒角、round/miter 偏移；bevel/square 偏移与 2D hull 暂不支持 |
+| `(slice solid :z 0)` | 水平切片；OCCT 返回原生 B-rep Face 截面（含孔），可继续 `extrude`/`revolve`、原生 2D 布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移；2D hull 暂不支持 |
 | `(project solid)` | 沿 Z 向 XY 平面投影；OCCT 用 HLR 可见轮廓返回原生截面（可继续 extrude/revolve/布尔） |
 | `(pattern geometry :count 3 :step [20 0 0])` | 线性阵列后求并 |
 | `(ring geometry :count 6 :radius 20 :angle 360)` | 圆周阵列；副本位于半径 radius 的圆上 |
@@ -125,7 +125,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(chamfer geo :c 1)` | 倒角；同样支持上述全部选择器；截面也可用（无选择器） |
 | `(edge-ids solid)` / `(face-ids solid)` | 返回当前构建内 OCCT 边/面的 TShape ID 向量；仅在同一个构建有效，可用于 `:edge-id` / `:face-id` |
 | `(shell solid :t 2 :seg 24)` | 封闭抽壳（有壁厚，无开口） |
-| `(offset section :d 2 :join "round" :seg 32)` | 仅二维截面偏移；OCCT 下 `"round"`/`"miter"` 走原生路径（`:seg`/`:miter` 不生效），`"bevel"`/`"square"` 对普通截面仍用 Manifold、对原生截面会报 `KERNEL_UNSUPPORTED` |
+| `(offset section :d 2 :join "round" :seg 32)` | 仅二维截面偏移；OCCT 下 `"round"`/`"miter"`/`"bevel"`/`"square"` 都走原生路径（`:seg`/`:miter` 不生效）；bevel/square 使用 BRepFillet2d，B-spline 边界可能失败 |
 
 **性能提示**：在默认 OCCT 内核下，`fillet` / `chamfer` / `shell` 是 B-rep 全边精确操作，`fillet`/`chamfer` 还支持 `:edge-axis` / `:face-normal` / `:edge-point` / `:face-point` 筛选。切换到 Manifold（`--kernel manifold` / `LINGMO_KERNEL=manifold`）时，它们使用形态学运算，对复杂形状可能较慢；形态学法只处理**凸**边/凸角，凹边保持尖锐；带筛选器的调用会返回 `KERNEL_UNSUPPORTED`。
 
@@ -135,7 +135,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export`；工程图用 `--format svg` / `format=svg` |
 
-OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D bevel/square 偏移和 2D hull 仍由 Manifold 计算，原生截面的这些操作暂不支持。选择器支持方向、法线、最近点、ID 和索引；ID 仅在同一构建内有效，名称选择未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
+OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID 和索引；ID 仅在同一构建内有效，名称选择未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
 
 ### 数学
 `(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。
@@ -264,7 +264,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - `EMPTY_MODEL`：布尔运算把模型切空了
 - `ASSERTION_FAILED`：模型里的 `assert` 没通过
 - `GEOMETRY_ERROR`：内核错误（检查最近构造）
-- `KERNEL_UNSUPPORTED`：当前内核暂不支持该操作（例如原生截面的 bevel/square 偏移或 2D hull，或 Manifold 的边/面筛选 fillet）
+- `KERNEL_UNSUPPORTED`：当前内核暂不支持该操作（例如原生截面的 2D hull，或 Manifold 的边/面筛选 fillet）
 - `STEP_UNSUPPORTED`：当前内核不支持 STEP（切换到 OCCT 内核）
 - `UNIT_MISMATCH`：Length/Angle 维度不匹配（编译期错误）
 - `NOT_A_SOLID` / `NO_MODEL`：最后结果不是实体或没有几何
@@ -283,7 +283,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - 颜色是**模型级**属性；目前不做多色装配。
 - **装配配合**：`mate` 是单点/单轴刚体对齐，适合把一个零件的某个点/方向摆到目标位置；它不是装配图求解器，不能自动处理多个相互冲突的配合。
 - **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params`、IR 和工程图参数表中；目前不会自动做尺寸链分析或把公差标注到具体尺寸线上。
-- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter 偏移和 HLR project；普通截面的 2D bevel/square 偏移和 2D hull 仍用 Manifold，原生截面的这些操作暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID 和迭代索引筛选；名称选择尚未实现。
+- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移和 HLR project；普通截面的 2D hull 仍用 Manifold，原生截面的 2D hull 暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID 和迭代索引筛选；名称选择尚未实现。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
 - 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。

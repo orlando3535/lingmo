@@ -295,6 +295,42 @@ fn occt_native_section_offset() {
         "native slice offset volume {}",
         volume(&native)
     );
+
+    let bevel = build("(part \"o\" (extrude (offset (square [20 20]) :d 1 :join \"bevel\") :h 1))");
+    assert!(
+        (volume(&bevel) - 482.0).abs() < 2e-2,
+        "bevel offset volume {}",
+        volume(&bevel)
+    );
+    let square =
+        build("(part \"o\" (extrude (offset (square [20 20]) :d 1 :join \"square\") :h 1))");
+    assert!(
+        (volume(&square) - 483.313708).abs() < 2e-2,
+        "square offset volume {}",
+        volume(&square)
+    );
+    let bevel_hole = build(
+        "(part \"o\" (extrude (offset (subtract (square [20 20]) (move [5 5] (square [10 10]))) :d 1 :join \"bevel\") :h 1))",
+    );
+    assert!(
+        (volume(&bevel_hole) - 418.0).abs() < 2e-2,
+        "bevel offset with hole volume {}",
+        volume(&bevel_hole)
+    );
+    let square_hole = build(
+        "(part \"o\" (extrude (offset (subtract (square [20 20]) (move [5 5] (square [10 10]))) :d -1 :join \"square\") :h 1))",
+    );
+    assert!(
+        (volume(&square_hole) - 180.686292).abs() < 2e-2,
+        "negative square offset with hole volume {}",
+        volume(&square_hole)
+    );
+    let circle = build("(part \"o\" (extrude (offset (circle 10) :d 1 :join \"bevel\") :h 1))");
+    assert!(
+        (volume(&circle) - 380.132711).abs() < 2e-2,
+        "bevel offset on a circle volume {}",
+        volume(&circle)
+    );
 }
 
 #[test]
@@ -527,10 +563,10 @@ fn occt_topology_id_selection() {
 
 #[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
-    let bevel = failure(
-        "(part \"p\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1 :join \"bevel\") :h 1))",
+    let hull = failure(
+        "(part \"p\" (extrude (hull (slice (box [10 10 10]) :z 5) (slice (box [10 10 10]) :z 6)) :h 1))",
     );
-    assert_eq!(error_code(&bevel), "KERNEL_UNSUPPORTED");
+    assert_eq!(error_code(&hull), "KERNEL_UNSUPPORTED");
 }
 
 #[test]

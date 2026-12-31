@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0 — Native OCCT 2D bevel and square offsets
+
+- Extended the vendored OCCT face offset to support bevel (join 3) and square (join 4) joins on planar sections: build the mitered offset face, then chamfer selected contour corners with `BRepFilletAPI_MakeFillet2d`.
+- Corner selection uses the contour turn sign and offset sign (outer convex for positive, outer concave/hole corners for negative) and per-corner bevel/square distances.
+- Native section extrude/revolve now use `BRepPrimAPI_MakePrism`/`BRepPrimAPI_MakeRevol` directly on the Face instead of chaining arbitrary edge maps, which makes native sections with holes and chamfered corners robust.
+- Added OCCT assertions for bevel/square volumes on positive/negative, holes, and a circle (no corners).
+- `occt_remaining_unsupported_operations_fail_cleanly` now checks native 2D hull (still `KERNEL_UNSUPPORTED`).
+- Tests: 54 (31 default-engine + 22 OCCT + 1 bytecode). `BRepFillet2d` handles line/arc boundaries; B-spline outlines are not processed.
+- Still open: native 2D hull, named topology selection, full assembly graph/multi-constraint solver, more mechanical features, language generics/ADT and first-class functions/recursion.
+
 ## 0.20.0 — Engineering drawing SVG export
 
 - Added `src/drawing.rs`: A4 landscape SVG engineering drawing with TOP/FRONT/RIGHT views, visible HLR outlines, a title block, projected overall dimensions and a parameter `:tol` table.

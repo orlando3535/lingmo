@@ -1,6 +1,6 @@
 # LingMo 路线图与当前状态
 
-更新：v0.20.0
+更新：v0.21.0
 
 ## 当前状态
 
@@ -10,7 +10,7 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 - 编译期符号解析、组件内联、几何种类和 Length/Angle 维度检查；
 - OCCT 8.0.2 B-rep 与 Manifold 网格 CSG 双内核；
 - 布尔、变换、阵列、倒圆/倒角、抽壳、STEP 读写、多截面 `loft`、折线路径 `sweep`、`hole` 与简化 `thread`；
-- OCCT 原生 `slice`、截面布尔/变换/倒圆/倒角、round/miter `offset` 与 HLR `project`；
+- OCCT 原生 `slice`、截面布尔/变换/倒圆/倒角、round/miter/bevel/square `offset` 与 HLR `project`；
 - 按方向/法线/最近点/ID/索引选择边面；
 - 单点/单轴 `mate` 装配对齐原语（OCCT 与 Manifold）；
 - 参数 `:tol` ± 长度公差元数据（模型 `params` 与 IR JSON）；
@@ -22,7 +22,7 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 
 ## 下一步优先级
 
-1. **2D 与拓扑**：OCCT 原生 2D bevel/square 偏移、2D hull、按名称的边/面拾取、标准螺纹牙型与倒角特征库。
+1. **2D 与拓扑**：OCCT 原生 2D hull、按名称的边/面拾取、标准螺纹牙型与倒角特征库。
 2. **机械特征**：带孔 loft/sweep、曲线/螺旋路径 sweep、完整装配图/多约束求解（已有单点/单轴 `mate`）、工程图与尺寸链（已有可见轮廓三视图 SVG 和 `:tol` 元数据），补隐藏线/剖视/GD&T；继续扩充 `mech` 库。
 3. **语言**：泛型组件、ADT、一等函数/闭包与递归运行时；在字节码 VM 上增加常量折叠、公共子表达式消除与并行调度。
 4. **产品化**：更多标准组件、装配实例、多色材质、草图约束、MCP 会话持久化。

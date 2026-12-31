@@ -1,5 +1,6 @@
 use super::edge::{wires_from_edges, Edge};
 use super::ffi;
+use super::solid::Solid;
 use crate::common::error::Error;
 use crate::common::surface::{Surface, SurfaceKind};
 use crate::traits::FaceStruct;
@@ -34,10 +35,29 @@ impl Face {
 	}
 
 	/// Offset a planar face's outer and inner wires. `join` is 0 = Arc,
-	/// 1 = Tangent, 2 = Intersection.
+	/// 1 = Tangent, 2 = Intersection, 3 = Bevel, 4 = Square.
 	pub fn offset(&self, distance: f64, join: u32) -> Result<Face, Error> {
 		let inner = ffi::face_offset(&self.inner, distance, join).map_err(|e| Error::Offset(e.what().into()))?;
 		Ok(Face::new(inner))
+	}
+
+	/// Extrude this face into a solid (face may contain holes).
+	pub fn extrude(&self, vector: DVec3) -> Result<Solid, Error> {
+		let inner = ffi::extrude_face(&self.inner, vector.x, vector.y, vector.z)
+			.map_err(|e| Error::Extrude(e.what().into()))?;
+		Ok(Solid::new(inner, std::collections::HashMap::new(), Vec::new()))
+	}
+
+	/// Revolve this face into a solid around an axis.
+	pub fn revolve(&self, axis_origin: DVec3, axis_dir: DVec3, angle: f64) -> Result<Solid, Error> {
+		let inner = ffi::revolve_face(
+			&self.inner,
+			axis_origin.x, axis_origin.y, axis_origin.z,
+			axis_dir.x, axis_dir.y, axis_dir.z,
+			angle,
+		)
+		.map_err(|e| Error::Revolve(e.what().into()))?;
+		Ok(Solid::new(inner, std::collections::HashMap::new(), Vec::new()))
 	}
 }
 

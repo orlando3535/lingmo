@@ -14,9 +14,10 @@ software:
 - **cadrum** (Rust OCCT bindings) — MIT — <https://github.com/lzpel/cadrum>
   - License: `licenses/cadrum-MIT.txt`
   - LingMo vendors a patched 0.9.3 under `vendor/cadrum` to expose
-    `BRepBuilderAPI_GTransform`, `BRepBndLib::AddOptimal`, face offset, HLR
-    projection and raw HLR path helpers; the vendored crate retains its MIT
-    license in `vendor/cadrum/LICENSE`.
+    `BRepBuilderAPI_GTransform`, `BRepBndLib::AddOptimal`, face offset (including
+    bevel/square 2D joins), face-based extrude/revolve, HLR projection and raw
+    HLR path helpers; the vendored crate retains its MIT license in
+    `vendor/cadrum/LICENSE`.
 - Rust crates listed in `Cargo.lock` retain their own licenses.
 
 The `occt` Cargo feature is enabled by default. Builds can exclude it with

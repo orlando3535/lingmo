@@ -81,6 +81,9 @@
 // --- Sweep / pipe / loft ---
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
+#include <BRepFilletAPI_MakeFillet2d.hxx>
+#include <BRepTools_WireExplorer.hxx>
+#include <Geom_Curve.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <HLRBRep_Algo.hxx>
@@ -1937,11 +1940,94 @@ rust::Vec<double> hlr_paths(const TopoDS_Solid& shape) {
     return out;
 }
 
+std::unique_ptr<TopoDS_Solid> extrude_face(
+    const TopoDS_Face& face, double vx, double vy, double vz)
+{
+    BRepPrimAPI_MakePrism prism(face, gp_Vec(vx, vy, vz));
+    prism.Build();
+    if (!prism.IsDone() || prism.Shape().IsNull()) {
+        throw std::runtime_error("extrude_face failed");
+    }
+    TopoDS_Shape shape = prism.Shape();
+    if (shape.ShapeType() != TopAbs_SOLID) {
+        throw std::runtime_error("extrude_face did not produce a solid");
+    }
+    return std::make_unique<TopoDS_Solid>(TopoDS::Solid(shape));
+}
+
+std::unique_ptr<TopoDS_Solid> revolve_face(
+    const TopoDS_Face& face,
+    double ox, double oy, double oz,
+    double dx, double dy, double dz,
+    double angle)
+{
+    BRepPrimAPI_MakeRevol revol(face, gp_Ax1(gp_Pnt(ox, oy, oz), gp_Dir(dx, dy, dz)), angle);
+    revol.Build();
+    if (!revol.IsDone() || revol.Shape().IsNull()) {
+        throw std::runtime_error("revolve_face failed");
+    }
+    TopoDS_Shape shape = revol.Shape();
+    if (shape.ShapeType() != TopAbs_SOLID) {
+        throw std::runtime_error("revolve_face did not produce a solid");
+    }
+    return std::make_unique<TopoDS_Solid>(TopoDS::Solid(shape));
+}
+
+static gp_Vec traversal_tangent(const TopoDS_Edge& edge, bool at_end) {
+    double first, last;
+    Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+    if (curve.IsNull()) return gp_Vec(0.0, 0.0, 0.0);
+    bool reversed = edge.Orientation() == TopAbs_REVERSED;
+    double param = at_end ? (reversed ? first : last) : (reversed ? last : first);
+    gp_Pnt point;
+    gp_Vec tangent;
+    curve->D1(param, point, tangent);
+    if (reversed) tangent.Reverse();
+    return tangent;
+}
+
 std::unique_ptr<TopoDS_Face> face_offset(
     const TopoDS_Face& face,
     double offset,
     uint32_t join)
 {
+    if (join == 3 || join == 4) {
+        std::unique_ptr<TopoDS_Face> base = face_offset(face, offset, 2);
+        BRepAdaptor_Surface surface(*base);
+        if (surface.GetType() != GeomAbs_Plane) {
+            throw std::runtime_error("bevel/square offset requires a planar face");
+        }
+        gp_Dir normal = surface.Plane().Axis().Direction();
+        if (base->Orientation() == TopAbs_REVERSED) normal.Reverse();
+        gp_Vec normal_vec(normal.X(), normal.Y(), normal.Z());
+        BRepFilletAPI_MakeFillet2d fillet(*base);
+        uint32_t added = 0;
+        for (TopExp_Explorer ex(*base, TopAbs_WIRE); ex.More(); ex.Next()) {
+            TopoDS_Wire wire = TopoDS::Wire(ex.Current());
+            std::vector<TopoDS_Edge> edges;
+            for (BRepTools_WireExplorer wx(wire); wx.More(); wx.Next()) {
+                if (!BRep_Tool::Degenerated(wx.Current())) edges.push_back(wx.Current());
+            }
+            if (edges.size() < 2) continue;
+            for (size_t i = 0; i < edges.size(); ++i) {
+                gp_Vec incoming = traversal_tangent(edges[i], true);
+                gp_Vec outgoing = traversal_tangent(edges[(i + 1) % edges.size()], false);
+                if (incoming.SquareMagnitude() < 1e-20 || outgoing.SquareMagnitude() < 1e-20) continue;
+                double turn = std::atan2(incoming.Crossed(outgoing).Dot(normal_vec), incoming.Dot(outgoing));
+                if (turn * offset <= 0.0 || std::abs(turn) < 1e-5 || std::abs(turn) > 3.14159) continue;
+                double half = std::abs(turn) * 0.5;
+                double distance = std::abs(offset) * std::tan(half);
+                if (join == 4) distance /= (1.0 + std::cos(half));
+                if (!std::isfinite(distance) || distance <= 1e-9) continue;
+                fillet.AddChamfer(edges[i], edges[(i + 1) % edges.size()], distance, distance);
+                ++added;
+            }
+        }
+        if (added == 0) return base;
+        fillet.Build();
+        if (!fillet.IsDone()) throw std::runtime_error("2D bevel/square offset failed");
+        return std::make_unique<TopoDS_Face>(TopoDS::Face(fillet.Shape()));
+    }
     GeomAbs_JoinType join_type = GeomAbs_Arc;
     if (join == 1) join_type = GeomAbs_Tangent;
     else if (join == 2) join_type = GeomAbs_Intersection;

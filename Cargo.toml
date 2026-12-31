@@ -1,6 +1,6 @@
 [package]
 name = "lingmo"
-version = "0.20.0"
+version = "0.21.0"
 edition = "2021"
 rust-version = "1.85"
 description = "LingMo (灵模) — an AI-native product modeling engine, written in Rust."

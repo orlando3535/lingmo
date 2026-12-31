@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cadrum::{Boolean, DVec3, Edge, Face, Frame, Solid, Step, Surface, SurfaceKind, Tessellation};
-use manifold3d::{CrossSection, JoinType as ManifoldJoin, Manifold};
+use manifold3d::{CrossSection, Manifold};
 
 use crate::kernel::{
     EdgeSelection, JoinKind, Kernel, KernelError, Mesh, SectionShape, SolidShape, SweepFrame,
@@ -1045,11 +1045,7 @@ impl Kernel for OcctKernel {
             }
             let mut solids = Vec::with_capacity(faces.len());
             for face in faces.iter() {
-                let edges: Vec<&Edge> = face.iter_edge().collect();
-                if edges.is_empty() {
-                    continue;
-                }
-                let mut solid = match Solid::extrude(edges, DVec3::Z * h) {
+                let mut solid = match face.extrude(DVec3::Z * h) {
                     Ok(solid) => solid,
                     Err(error) => return error_solid(cadrum_error(error)),
                 };
@@ -1106,11 +1102,7 @@ impl Kernel for OcctKernel {
             }
             let mut solids = Vec::with_capacity(faces.len());
             for face in faces.iter() {
-                let edges: Vec<&Edge> = face.iter_edge().collect();
-                if edges.is_empty() {
-                    continue;
-                }
-                let solid = match Solid::revolve(edges, DVec3::ZERO, DVec3::Y, radians) {
+                let solid = match face.revolve(DVec3::ZERO, DVec3::Y, radians) {
                     Ok(solid) => solid,
                     Err(error) => return error_solid(cadrum_error(error)),
                 };
@@ -1831,8 +1823,8 @@ impl Kernel for OcctKernel {
         shape: &SectionShape,
         d: f64,
         join: JoinKind,
-        miter: f64,
-        seg: i32,
+        _miter: f64,
+        _seg: i32,
     ) -> Result<SectionShape, KernelError> {
         let _guard = lock_occt();
         let data = section_data(shape)?;
@@ -1840,41 +1832,18 @@ impl Kernel for OcctKernel {
             let faces = native_section_faces(&data)?;
             return Ok(make_section(native_section_data(faces)));
         }
-        match join {
-            JoinKind::Round | JoinKind::Miter => {
-                let join_code = match join {
-                    JoinKind::Round => 0,
-                    JoinKind::Miter => 2,
-                    _ => unreachable!(),
-                };
-                let faces = native_section_faces(&data)?;
-                let mut result = Vec::with_capacity(faces.len());
-                for face in &faces {
-                    result.push(face.offset(d, join_code).map_err(cadrum_error)?);
-                }
-                Ok(make_section(native_section_data(result)))
-            }
-            JoinKind::Bevel | JoinKind::Square => {
-                if data.native.is_some() {
-                    return Err(KernelError::new(
-                        "KERNEL_UNSUPPORTED",
-                        "OCCT 原生截面暂不支持 bevel/square offset。",
-                    )
-                    .with_hint("使用 join \"round\" 或 \"miter\"，或先切换到 Manifold 内核。"));
-                }
-                let join = match join {
-                    JoinKind::Round => ManifoldJoin::Round,
-                    JoinKind::Miter => ManifoldJoin::Miter,
-                    JoinKind::Bevel => ManifoldJoin::Bevel,
-                    JoinKind::Square => ManifoldJoin::Square,
-                };
-                Ok(make_section(SectionData {
-                    cross: data.cross.offset(d, join, miter, seg),
-                    exact: None,
-                    native: None,
-                }))
-            }
+        let join_code = match join {
+            JoinKind::Round => 0,
+            JoinKind::Miter => 2,
+            JoinKind::Bevel => 3,
+            JoinKind::Square => 4,
+        };
+        let faces = native_section_faces(&data)?;
+        let mut result = Vec::with_capacity(faces.len());
+        for face in &faces {
+            result.push(face.offset(d, join_code).map_err(cadrum_error)?);
         }
+        Ok(make_section(native_section_data(result)))
     }
 
     fn status(&self, solid: &SolidShape) -> Result<(), KernelError> {
