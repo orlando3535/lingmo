@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.15.0）
+# Ling 语言规范（Ling 2 / LingMo v0.16.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -143,6 +143,8 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(subtract a b ...)`（别名 `difference`、`cut`）
 - `(intersect a b ...)`（别名 `intersection`）
 - `(hull a b ...)` — OCCT 下从网格顶点算凸包并缝合成平面多面体 B-rep；多面体输入精确，曲面输入跟随三角化
+- `(edge-ids solid)` / `(face-ids solid)` — 返回当前构建中 OCCT 边/面的 TShape ID 向量；ID 仅在同一个构建内有效，不跨进程/重建稳定
+- `(fillet ... :edge-id ids)` / `(chamfer ... :face-index 0)` — 用 ID 或索引选择任意边/面；一次只能给出一个选择器
 - `(slice solid :z 0)` — 水平截面；OCCT 返回原生 Face（含孔），可继续 extrude/revolve
 - `(project solid)` — 沿 Z 向 XY 平面投影；OCCT 返回 HLR 可见轮廓构成的原生截面，可继续 extrude/revolve/布尔
 - `(pattern geometry :count 3 :step [20 0 0])`
@@ -155,8 +157,8 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(mirror [nx ny nz] geometry)`
 
 ### 圆角 / 倒角 / 壳 / 偏移
-- `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）、`:face-normal [0 0 1]`（选外法线方向的面）或 `:edge-point [x y z]` / `:face-point [x y z]`（选最近边/面），再倒其边
-- `(chamfer geometry :c 1)` — 全边倒角；同样支持 `:edge-axis` / `:face-normal` / `:edge-point` / `:face-point`
+- `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）、`:face-normal [0 0 1]`（选外法线方向的面）、`:edge-point [x y z]` / `:face-point [x y z]`（选最近边/面）、`:edge-id` / `:face-id`（用 `edge-ids` / `face-ids` 返回的句柄）或 `:edge-index` / `:face-index`（从 0 开始的迭代索引）选择边/面，再倒其边
+- `(chamfer geometry :c 1)` — 全边倒角；同样支持上述全部选择器
 - `(shell solid :t 2 :seg 24)` — 封闭抽壳
 - `(offset section :d 2 :join "round" :seg 32 :miter 2)` — 仅截面；OCCT 下 round/miter 为原生路径（精确圆弧/交点，`:seg`/`:miter` 不生效），bevel/square 仍走 Manifold（原生截面会拒绝）
 
@@ -165,7 +167,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
-- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。原生截面的 bevel/square 偏移和 2D `hull` 暂不支持；普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线和最近点，不支持按边 ID/名称拾取。
+- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。原生截面的 bevel/square 偏移和 2D `hull` 暂不支持；普通截面的 bevel/square 偏移和 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID 和迭代索引，暂不支持按名称拾取。
 
 ### 数学
 - 算术：`+ - * / % ^ pow`

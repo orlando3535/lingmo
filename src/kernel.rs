@@ -126,8 +126,10 @@ pub enum SweepFrame {
 /// `EdgesParallel` keeps edges whose direction is parallel to a vector.
 /// `FacesNormal` keeps edges of faces whose plane normal (or analytic surface
 /// axis) points in the given direction. `EdgesNear` and `FacesNear` pick the
-/// closest edge/face to a world-space point. Only kernels with B-rep topology
-/// can implement the non-`All` variants.
+/// closest edge/face to a world-space point. `EdgesById`/`FacesById` use
+/// OCCT TShape handles from `edge-ids`/`face-ids`; `EdgesByIndex`/`FacesByIndex`
+/// use deterministic iteration order. Only kernels with B-rep topology can
+/// implement the non-`All` variants.
 #[derive(Clone, Debug)]
 pub enum EdgeSelection {
     All,
@@ -135,6 +137,10 @@ pub enum EdgeSelection {
     FacesNormal([f64; 3]),
     EdgesNear([f64; 3]),
     FacesNear([f64; 3]),
+    EdgesById(Vec<u64>),
+    FacesById(Vec<u64>),
+    EdgesByIndex(Vec<usize>),
+    FacesByIndex(Vec<usize>),
 }
 
 impl JoinKind {
@@ -317,6 +323,24 @@ pub trait Kernel: Send + Sync {
     fn solid_genus(&self, solid: &SolidShape) -> i32;
     fn solid_decompose_count(&self, solid: &SolidShape) -> usize;
     fn solid_mesh(&self, solid: &SolidShape) -> Mesh;
+
+    /// Stable-in-this-build B-rep edge handles, in iteration order.
+    fn edge_ids(&self, solid: &SolidShape) -> Result<Vec<u64>, KernelError> {
+        let _ = solid;
+        Err(
+            KernelError::new("KERNEL_UNSUPPORTED", "当前内核不暴露边 ID。")
+                .with_hint("使用 OCCT 内核进行按边 ID 的拓扑选择。"),
+        )
+    }
+
+    /// Stable-in-this-build B-rep face handles, in iteration order.
+    fn face_ids(&self, solid: &SolidShape) -> Result<Vec<u64>, KernelError> {
+        let _ = solid;
+        Err(
+            KernelError::new("KERNEL_UNSUPPORTED", "当前内核不暴露面 ID。")
+                .with_hint("使用 OCCT 内核进行按面 ID 的拓扑选择。"),
+        )
+    }
 
     /// STEP export is optional; B-rep kernels override these.
     fn supports_step(&self) -> bool {

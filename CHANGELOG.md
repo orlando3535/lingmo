@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0 — Topology ID and index selection
+
+- Added `(edge-ids solid)` and `(face-ids solid)` builtins returning OCCT TShape handles for the current build.
+- Added `:edge-id`, `:face-id`, `:edge-index`, and `:face-index` selectors to `fillet`/`chamfer`; selectors are mutually exclusive with the existing direction/normal/point selectors.
+- `solids_from` now returns shallow copies, preserving TShape IDs across separate builtin calls on the same solid node. IDs remain build-local handles, not persistent names.
+- Added compiler checks for the ID query builtins and dimension handling for their vector results.
+- Tests: 47 (27 default-engine + 20 OCCT), adding one-edge fillet by index, face-index vs face-normal equality, selecting all edges/faces by queried IDs, and out-of-range selection errors.
+- Still open: names for topology, 2D bevel/square offset, 2D hull, curved sweep paths, holed loft/sweep, assemblies/drawings/tolerances/library, generics/ADT, functions/recursion and bytecode.
+
 ## 0.15.0 — Simplified internal thread feature
 
 - Added `(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)`.

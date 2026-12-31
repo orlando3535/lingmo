@@ -302,7 +302,7 @@ impl<'a> Compiler<'a> {
                     self.require_geometry(*id, Some(Type::Section), name, loc)?;
                 }
             }
-            "shell" | "slice" | "project" | "hole" | "thread" => {
+            "shell" | "slice" | "project" | "hole" | "thread" | "edge-ids" | "face-ids" => {
                 if let Some(id) = args.pos.first() {
                     self.require_geometry(*id, Some(Type::Solid), name, loc)?;
                 }
@@ -1097,7 +1097,7 @@ fn infer_op_type(name: &str, pos: &[Type], _kw: &[Type]) -> Type {
             .unwrap_or(Type::Any),
         "shell" => Type::Solid,
         "offset" | "slice" | "project" => Type::Section,
-        "cross" => Type::Vector,
+        "edge-ids" | "face-ids" | "cross" => Type::Vector,
         "dot" => Type::Number,
         "+" | "-" | "*" | "/" => {
             if pos.iter().any(|ty| *ty == Type::Vector) {

@@ -119,6 +119,20 @@ pub const BUILTINS: &[BuiltinDef] = &[
         aliases: &[],
     },
     BuiltinDef {
+        name: "edge-ids",
+        group: "shape",
+        sig: "(edge-ids solid)",
+        desc: "返回当前构建中 OCCT B-rep 的边 TShape ID 向量，供 fillet/chamfer 的 :edge-id 选择。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "face-ids",
+        group: "shape",
+        sig: "(face-ids solid)",
+        desc: "返回当前构建中 OCCT B-rep 的面 TShape ID 向量，供 fillet/chamfer 的 :face-id 选择。",
+        aliases: &[],
+    },
+    BuiltinDef {
         name: "union",
         group: "boolean",
         sig: "(union a b ...)",
@@ -919,6 +933,18 @@ fn through_axis_length(
     Ok(longest)
 }
 
+fn integer_list_arg(value: &Value, what: &str) -> Result<Vec<u64>, LingError> {
+    let items: Vec<&Value> = match value {
+        Value::Number(_) => vec![value],
+        Value::Vector(items) => items.iter().collect(),
+        _ => return Err(type_error(what, value, "整数或整数向量")),
+    };
+    items
+        .iter()
+        .map(|item| Ok(as_int(item, what, 0, i64::MAX)? as u64))
+        .collect()
+}
+
 fn looks_like_point(value: &Value) -> bool {
     matches!(value, Value::Vector(items) if items.len() == 2 && items.iter().all(|v| matches!(v, Value::Number(_))))
 }
@@ -945,11 +971,39 @@ fn selection_arg(args: &Args, op: &str) -> Result<EdgeSelection, LingError> {
         let v = as_f64_vec(value, Some(3), &format!("{op} 的 face-point"))?;
         selections.push(EdgeSelection::FacesNear([v[0], v[1], v[2]]));
     }
+    if let Some(value) = pick(args, &["edge-id"])? {
+        selections.push(EdgeSelection::EdgesById(integer_list_arg(
+            value,
+            &format!("{op} 的 edge-id"),
+        )?));
+    }
+    if let Some(value) = pick(args, &["face-id"])? {
+        selections.push(EdgeSelection::FacesById(integer_list_arg(
+            value,
+            &format!("{op} 的 face-id"),
+        )?));
+    }
+    if let Some(value) = pick(args, &["edge-index"])? {
+        selections.push(EdgeSelection::EdgesByIndex(
+            integer_list_arg(value, &format!("{op} 的 edge-index"))?
+                .into_iter()
+                .map(|index| index as usize)
+                .collect(),
+        ));
+    }
+    if let Some(value) = pick(args, &["face-index"])? {
+        selections.push(EdgeSelection::FacesByIndex(
+            integer_list_arg(value, &format!("{op} 的 face-index"))?
+                .into_iter()
+                .map(|index| index as usize)
+                .collect(),
+        ));
+    }
     if selections.len() > 1 {
         return Err(fail(
             "ARG_CONFLICT",
             format!("{op} 一次只能给出一个选择器。"),
-            "可用 :edge-axis、:face-normal、:edge-point 或 :face-point 中的任意一个。",
+            "可用 :edge-axis、:face-normal、:edge-point、:face-point、:edge-id、:face-id、:edge-index 或 :face-index 中的任意一个。",
         ));
     }
     Ok(selections.into_iter().next().unwrap_or(EdgeSelection::All))
@@ -2041,6 +2095,25 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             let ridge = kernel.sweep_helix(&profile, r, pitch, thread_len, inward, at, x_ref)?;
             Ok(Value::Solid(kernel.union_solids(&[&cut, &ridge])))
         }
+        "edge-ids" | "face-ids" => {
+            no_kw(&args, def.name)?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    format!("{} 需要 1 个三维实体。", def.name),
+                    "",
+                ));
+            }
+            let solid = as_solid(&args.pos[0], &format!("{} 的 solid", def.name))?;
+            let ids = if def.name == "edge-ids" {
+                kernel.edge_ids(solid)?
+            } else {
+                kernel.face_ids(solid)?
+            };
+            Ok(Value::Vector(
+                ids.into_iter().map(|id| Value::Number(id as f64)).collect(),
+            ))
+        }
         "union" | "subtract" | "intersect" => {
             let min = if def.name == "union" { 1 } else { 2 };
             let geos = geometry_list(&args, def.name, min)?;
@@ -2365,6 +2438,10 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                     "face-normal",
                     "edge-point",
                     "face-point",
+                    "edge-id",
+                    "face-id",
+                    "edge-index",
+                    "face-index",
                 ],
                 "fillet",
             )?;
@@ -2424,6 +2501,10 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                     "face-normal",
                     "edge-point",
                     "face-point",
+                    "edge-id",
+                    "face-id",
+                    "edge-index",
+                    "face-index",
                 ],
                 "chamfer",
             )?;

@@ -120,8 +120,9 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 ### 圆角/倒角/薄壳
 | 写法 | 说明 |
 |---|---|
-| `(fillet geo :r 2 :seg 24)` | 倒圆；OCCT 下可加 `:edge-axis [0 0 1]` 选平行边、`:face-normal [0 0 1]` 选外法线面，或 `:edge-point [x y z]` / `:face-point [x y z]` 选最近边/面 |
-| `(chamfer geo :c 1)` | 倒角；同样支持 `:edge-axis` / `:face-normal` / `:edge-point` / `:face-point` 选择器；截面也可用（无选择器） |
+| `(fillet geo :r 2 :seg 24)` | 倒圆；OCCT 下可加 `:edge-axis [0 0 1]` 选平行边、`:face-normal [0 0 1]` 选外法线面、`:edge-point [x y z]` / `:face-point [x y z]` 选最近边/面、`:edge-id` / `:face-id` 或 `:edge-index` / `:face-index`（从 0 开始）选任意边/面 |
+| `(chamfer geo :c 1)` | 倒角；同样支持上述全部选择器；截面也可用（无选择器） |
+| `(edge-ids solid)` / `(face-ids solid)` | 返回当前构建内 OCCT 边/面的 TShape ID 向量；仅在同一个构建有效，可用于 `:edge-id` / `:face-id` |
 | `(shell solid :t 2 :seg 24)` | 封闭抽壳（有壁厚，无开口） |
 | `(offset section :d 2 :join "round" :seg 32)` | 仅二维截面偏移；OCCT 下 `"round"`/`"miter"` 走原生路径（`:seg`/`:miter` 不生效），`"bevel"`/`"square"` 对普通截面仍用 Manifold、对原生截面会报 `KERNEL_UNSUPPORTED` |
 
@@ -133,7 +134,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export` |
 
-OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D bevel/square 偏移和 2D hull 仍由 Manifold 计算，原生截面的这些操作暂不支持。选择器支持方向、法线和最近点。
+OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D bevel/square 偏移和 2D hull 仍由 Manifold 计算，原生截面的这些操作暂不支持。选择器支持方向、法线、最近点、ID 和索引；ID 仅在同一构建内有效，名称选择未实现。
 
 ### 数学
 `(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。

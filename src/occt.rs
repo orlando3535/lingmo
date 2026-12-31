@@ -104,7 +104,9 @@ fn solids_from(shape: &SolidShape) -> Result<Vec<Solid>, KernelError> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     match &*guard {
-        SolidData::Brep(solids) => Ok(solids.clone()),
+        // Shallow clones keep the same TShape ids, so topology ids remain
+        // valid across separate builtin calls on the same solid node.
+        SolidData::Brep(solids) => Ok(solids.iter().map(Solid::shallow).collect()),
         SolidData::Error(error) => Err(error.clone()),
     }
 }
@@ -846,6 +848,38 @@ fn selected_edge_ids(
                     edges.clear();
                 }
                 if distance <= best + 1e-7 {
+                    for edge in face.iter_edge() {
+                        edges.insert(edge.id());
+                    }
+                }
+            }
+        }
+        EdgeSelection::EdgesById(ids) => {
+            for edge in solid.iter_edge() {
+                if ids.contains(&edge.id()) {
+                    edges.insert(edge.id());
+                }
+            }
+        }
+        EdgeSelection::FacesById(ids) => {
+            for face in solid.iter_face() {
+                if ids.contains(&face.id()) {
+                    for edge in face.iter_edge() {
+                        edges.insert(edge.id());
+                    }
+                }
+            }
+        }
+        EdgeSelection::EdgesByIndex(indices) => {
+            for (index, edge) in solid.iter_edge().enumerate() {
+                if indices.contains(&index) {
+                    edges.insert(edge.id());
+                }
+            }
+        }
+        EdgeSelection::FacesByIndex(indices) => {
+            for (index, face) in solid.iter_face().enumerate() {
+                if indices.contains(&index) {
                     for edge in face.iter_edge() {
                         edges.insert(edge.id());
                     }
@@ -1616,7 +1650,7 @@ impl Kernel for OcctKernel {
         if !selected_any {
             return Err(
                 KernelError::new("SELECTION_EMPTY", "fillet 的边/面选择没有选中任何边。")
-                    .with_hint("检查 :edge-axis / :face-normal / :edge-point / :face-point，或省略选择器对全部边操作。"),
+                    .with_hint("检查 :edge-axis / :face-normal / :edge-point / :face-point / :edge-id / :face-id / :edge-index / :face-index，或省略选择器对全部边操作。"),
             );
         }
         Ok(make_solids(out))
@@ -1682,7 +1716,7 @@ impl Kernel for OcctKernel {
         if !selected_any {
             return Err(
                 KernelError::new("SELECTION_EMPTY", "chamfer 的边/面选择没有选中任何边。")
-                    .with_hint("检查 :edge-axis / :face-normal / :edge-point / :face-point，或省略选择器对全部边操作。"),
+                    .with_hint("检查 :edge-axis / :face-normal / :edge-point / :face-point / :edge-id / :face-id / :edge-index / :face-index，或省略选择器对全部边操作。"),
             );
         }
         Ok(make_solids(out))
@@ -1825,6 +1859,30 @@ impl Kernel for OcctKernel {
             });
         }
         bounds
+    }
+
+    fn edge_ids(&self, solid: &SolidShape) -> Result<Vec<u64>, KernelError> {
+        let _guard = lock_occt();
+        let solids = solids_from(solid)?;
+        let mut ids = Vec::new();
+        for solid in &solids {
+            for edge in solid.iter_edge() {
+                ids.push(edge.id());
+            }
+        }
+        Ok(ids)
+    }
+
+    fn face_ids(&self, solid: &SolidShape) -> Result<Vec<u64>, KernelError> {
+        let _guard = lock_occt();
+        let solids = solids_from(solid)?;
+        let mut ids = Vec::new();
+        for solid in &solids {
+            for face in solid.iter_face() {
+                ids.push(face.id());
+            }
+        }
+        Ok(ids)
     }
 
     fn solid_genus(&self, solid: &SolidShape) -> i32 {

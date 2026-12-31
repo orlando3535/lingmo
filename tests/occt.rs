@@ -493,6 +493,38 @@ fn occt_thread_feature() {
 }
 
 #[test]
+fn occt_topology_id_selection() {
+    let one_edge = build("(part \"p\" (fillet (cube [10 10 10]) :r 1 :edge-index 0))");
+    assert!(
+        (volume(&one_edge) - 997.853982).abs() < 2e-2,
+        "one-edge fillet volume {}",
+        volume(&one_edge)
+    );
+    let by_face_index = build("(part \"p\" (fillet (cube [10 10 10]) :r 1 :face-index 0))");
+    let by_face_normal = build("(part \"p\" (fillet (cube [10 10 10]) :r 1 :face-normal [0 0 1]))");
+    assert!(
+        (volume(&by_face_index) - volume(&by_face_normal)).abs() < 1e-4,
+        "face-index volume {} vs face-normal {}",
+        volume(&by_face_index),
+        volume(&by_face_normal)
+    );
+
+    let all_edges = build("(part \"p\" (fillet (cube [10 10 10]) :r 1))");
+    let all_faces = build("(part \"p\" (fillet (cube [10 10 10]) :r 1))");
+    let via_edges = build(
+        "(define c (cube [10 10 10])) (define ids (edge-ids c)) (part \"p\" (fillet c :r 1 :edge-id ids))",
+    );
+    let via_faces = build(
+        "(define c (cube [10 10 10])) (define ids (face-ids c)) (part \"p\" (fillet c :r 1 :face-id ids))",
+    );
+    assert!((volume(&via_edges) - volume(&all_edges)).abs() < 1e-4);
+    assert!((volume(&via_faces) - volume(&all_faces)).abs() < 1e-4);
+
+    let out_of_range = failure("(part \"p\" (fillet (cube [10 10 10]) :r 1 :edge-index 99))");
+    assert_eq!(error_code(&out_of_range), "SELECTION_EMPTY");
+}
+
+#[test]
 fn occt_remaining_unsupported_operations_fail_cleanly() {
     let bevel = failure(
         "(part \"p\" (extrude (offset (slice (box [10 10 10]) :z 5) :d 1 :join \"bevel\") :h 1))",
