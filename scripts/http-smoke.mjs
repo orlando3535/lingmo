@@ -78,7 +78,7 @@ const turntableBytes = new Uint8Array(await turntable.arrayBuffer());
 assert(turntableBytes[0] === 0x89 && turntableBytes.length > 5000, 'turntable png');
 console.log('turntable:', turntableBytes.length, 'bytes');
 
-const custom = await fetch(`${base}/api/model/${id}/render?azimuth=30&elevation=15&transparent=1&material=metal&w=300&h=200`);
+const custom = await fetch(`${base}/api/model/${id}/render?azimuth=30&elevation=15&transparent=1&material=metal&environment=soft&w=300&h=200`);
 const customBytes = new Uint8Array(await custom.arrayBuffer());
 assert(customBytes[0] === 0x89 && customBytes.length > 500, 'custom/transparent/material png');
 console.log('custom transparent metal:', customBytes.length, 'bytes');

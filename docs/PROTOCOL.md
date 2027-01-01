@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.36.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.37.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -89,6 +89,8 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 - `w`、`h`：像素尺寸；默认 900×675（sheet/turntable 为 1400×1050）
 - `color`：覆盖颜色（`#RRGGBB` 或颜色名）
 - `material`：渲染材质，`product`/`plastic`、`matte`、`metal`/`steel`、`chrome`、`rubber`、`glossy`/`gloss`
+- `environment`：环境反射预设，`studio`（默认）、`soft`、`dark`、`none`
+- `gradient`：背景是否使用渐变，默认 `1`；`0` 为纯色背景
 - `shadow`：是否绘制地面投影，默认 `1`；`0` 关闭（透明背景自动跳过）
 - `views`：sheet 的自定义逗号分隔视图列表，例如 `iso,right,top`
 - `azimuth` + `elevation`：自定义相机（度）。azimuth 从 +X 转向 +Y；elevation 为相对 XY 平面的仰角；必须同时提供
@@ -103,7 +105,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 /api/model/<id>/render?view=sheet
 /api/model/<id>/render?azimuth=30&elevation=15&transparent=1
 /api/model/<id>/render?turntable=1&frames=12&elevation=20
-/api/model/<id>/render?view=iso&material=metal&shadow=1
+/api/model/<id>/render?view=iso&material=metal&environment=dark&gradient=0&shadow=1
 ```
 
 ### `GET /api/model/<id>/export?format=stl|obj|step|svg`
@@ -174,12 +176,14 @@ lingmo mcp
   "elevation": null,
   "transparent": false,
   "material": "product",
+  "environment": "studio",
+  "gradient": true,
   "shadow": true
 }
 ```
 - `source` 可选：提供时创建/替换当前模型并重置参数（未给 `params` 则为空）；省略时用当前源码与参数重跑。
 - `params` 可选：参数覆盖。
-- `render` 默认 true；成功时返回文本摘要 + base64 PNG image 内容。可用 `turntable/frames` 生成 360° 拼图，用 `transparent` 透明背景，用 `azimuth/elevation` 指定相机角度，用 `material` 选择 `product/plastic`、`matte`、`metal`、`chrome`、`rubber` 或 `glossy` 材质，用 `shadow` 控制地面投影。
+- `render` 默认 true；成功时返回文本摘要 + base64 PNG image 内容。可用 `turntable/frames` 生成 360° 拼图，用 `transparent` 透明背景，用 `azimuth/elevation` 指定相机角度，用 `material` 选择 `product/plastic`、`matte`、`metal`、`chrome`、`rubber` 或 `glossy` 材质，用 `environment` 选择环境反射预设，用 `gradient` 控制背景渐变，用 `shadow` 控制地面投影。
 - 成功文本摘要：
 ```json
 {"ok":true,"id":"…","model":{...},"kernel":"manifold3d 4.0.0","warnings":[]}
@@ -202,7 +206,7 @@ lingmo mcp
 - 渲染当前模型；`source` 存在时先用它构建（参数重置为传入的 `params` 或空）。
 - `sheet: true` 或 `view: "sheet"` 输出四视图拼图。
 - `turntable: true` + `frames`：输出 360° 拼图；`elevation` 默认 20。
-- `azimuth`/`elevation`：自定义相机角度；`transparent: true`：透明背景；`material`：渲染材质；`shadow: false`：关闭地面投影。
+- `azimuth`/`elevation`：自定义相机角度；`transparent: true`：透明背景；`material`：渲染材质；`environment`：环境预设；`gradient: false`：纯色背景；`shadow: false`：关闭地面投影。
 - 返回文本元数据 + image 内容。
 
 #### `ling_export`
@@ -229,8 +233,8 @@ lingmo mcp
 lingmo --kernel occt run <file> [--set k=v] [--json] [--render out.png]
 lingmo check <file> [--json]
 lingmo ir <file> [--set k=v] [--out ir.json]
-lingmo render <file> [--view iso|sheet] [--sheet] [--width N] [--height N] [--color #RRGGBB] [--material product|matte|metal|chrome|rubber|glossy] [--no-shadow] [--azimuth DEG] [--elevation DEG] [--transparent] [--out png]
-lingmo turntable <file> [--frames 12] [--elevation 20] [--width 1400] [--height 1050] [--material ...] [--no-shadow] [--frames-dir DIR] [--out png]
+lingmo render <file> [--view iso|sheet] [--sheet] [--width N] [--height N] [--color #RRGGBB] [--material product|matte|metal|chrome|rubber|glossy] [--environment studio|soft|dark|none] [--no-gradient] [--no-shadow] [--azimuth DEG] [--elevation DEG] [--transparent] [--out png]
+lingmo turntable <file> [--frames 12] [--elevation 20] [--width 1400] [--height 1050] [--material ...] [--environment ...] [--no-gradient] [--no-shadow] [--frames-dir DIR] [--out png]
 lingmo export <file> [--format stl|obj|step|svg] [--out path]
 # STEP 示例：lingmo --kernel occt export examples\gear.ling --format step --out out\gear.step
 # 工程图示例：lingmo export examples\flange.ling --format svg --out out\flange-drawing.svg

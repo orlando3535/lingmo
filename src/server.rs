@@ -301,6 +301,14 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     .get("material")
                     .cloned()
                     .unwrap_or_else(|| "product".to_string());
+                let environment = params
+                    .get("environment")
+                    .cloned()
+                    .unwrap_or_else(|| "studio".to_string());
+                let gradient = params
+                    .get("gradient")
+                    .map(|v| v != "0" && v != "false")
+                    .unwrap_or(true);
                 let shadow = params
                     .get("shadow")
                     .map(|v| v != "0" && v != "false")
@@ -325,6 +333,8 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     elevation,
                     transparent,
                     material,
+                    environment,
+                    gradient,
                     shadow,
                     ..RenderOptions::default()
                 };

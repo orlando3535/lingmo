@@ -289,6 +289,7 @@ LingMo 的渲染器是三点棚拍光照（主光 + 补光 + 轮廓光），并�
 
 - 这些是程序化 PBR 风格近似（环境反射 + 金属度/粗糙度/Fresnel），不是 HDRI 或路径追踪级 PBR；金属/铬材质的高光按模型颜色染色。
 - 地面投影是屏幕空间投影近似，默认开启；透明背景会自动跳过；没有环境遮蔽/全局光照/景深。
+- 环境反射可用 `environment` 选择 `studio`（默认棚拍）/`soft`（更亮更平）/`dark`（暗环境、强对比）/`none`（关闭环境反射）；背景可用 `background` 指定颜色，并用 `gradient` 开关切换渐变/纯色。
 - 模型仍只有一个整体颜色 + 一个材质；不要承诺多色分件、贴图或 logo 印刷级还原。
 
 ### CLI 出图
@@ -308,6 +309,9 @@ LingMo 的渲染器是三点棚拍光照（主光 + 补光 + 轮廓光），并�
 
 # 关闭地面投影（不需要阴影的版面）
 & $lingmo render model.ling --view front --width 1600 --height 1200 --material product --no-shadow --out renders\front-clean.png
+
+# 暗环境反射 + 纯色深背景（科技感/金属产品）
+& $lingmo render model.ling --view iso --width 1600 --height 1200 --material metal --environment dark --background "#111827" --no-gradient --out renders\hero-dark.png
 ```
 
 ### MCP 出图

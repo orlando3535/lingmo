@@ -144,7 +144,7 @@ try {
 
   const custom = await send('tools/call', {
     name: 'ling_render',
-    arguments: { azimuth: 30, elevation: 15, transparent: true, material: 'metal', width: 400, height: 300 },
+    arguments: { azimuth: 30, elevation: 15, transparent: true, material: 'metal', environment: 'soft', width: 400, height: 300 },
   });
   assert(!custom.isError && custom.content.some((c) => c.type === 'image'), 'custom render');
   console.log('ling_render: custom angle + transparent + metal ok');

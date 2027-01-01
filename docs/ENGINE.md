@@ -36,6 +36,7 @@
 0.34.0 将 `product-360-reconstruct` 技能扩展为文字需求/参考图/照片/视频入口，并加入商业产品渲染流程（材质、地面投影、高分辨率、360° 商拍）。  
 0.35.0 增加纯文字需求的端到端示例 `examples/desk-charger.ling`（配套 `examples/briefs/desk-charger.md` 与商拍图），并在 OCCT/Manifold 两个内核上构建验证。  
 0.36.0 在软件渲染器中加入程序化棚拍环境反射、Fresnel、金属度/粗糙度响应；材质从简单高光升级为 PBR 风格近似。  
+0.37.0 增加环境预设 `studio`/`soft`/`dark`/`none` 和背景渐变开关 `gradient`，并通过 CLI/HTTP/MCP 暴露。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -123,7 +124,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-37|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-38|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
@@ -192,6 +193,7 @@ pub trait Kernel: Send + Sync {
 - 渲染：
   - `src/render.rs` 使用正交相机和软件光栅化；0.32 起用主光/补光/轮廓光三点棚拍光照，并按材质预设调整环境光、漫反射、高光、金属度和轮廓光强度。
   - 0.36 起每个像素按法线/视线计算反射向量，在程序化棚拍环境（天空/地面渐变 + 主/补/轮廓柔光箱）中采样；金属度控制漫反射权重和高光染色，粗糙度把锐利环境反射混入模糊平均，Fresnel 控制掠射反射。
+  - 0.37 的环境预设：`studio`（默认棚拍）、`soft`（更亮更平）、`dark`（暗环境、强对比）、`none`（关闭环境反射）；背景渐变可用 `gradient` 开关关闭为纯色。
   - 材质：`product`/`plastic`、`matte`、`metal`/`steel`、`chrome`、`rubber`、`glossy`/`gloss`；金属/铬材质会用模型颜色给高光染色。
   - 入口：CLI `render/turntable --material`、HTTP `/render?material=`、MCP `ling_run`/`ling_set`/`ling_render` 的 `material`。
   - 地面投影：把网格三角面沿主光投到 z=min_z 的地面，栅格化成遮罩，再做两次（水平/垂直）box blur 并压暗背景；它是屏幕空间投影近似，透明背景跳过；`--no-shadow`/HTTP `shadow=0`/MCP `shadow:false` 可关闭。

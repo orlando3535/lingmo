@@ -470,6 +470,34 @@ fn render_png_and_export() {
         metal_png, chrome_png,
         "chrome and metal should use different material responses"
     );
+    let dark_env = RenderOptions {
+        material: "chrome".to_string(),
+        environment: "dark".to_string(),
+        ..options.clone()
+    };
+    let (dark_env_png, _, _, _) = render_png(&success.mesh, &dark_env, false).unwrap();
+    assert_ne!(
+        chrome_png, dark_env_png,
+        "environment preset should change reflections"
+    );
+    let invalid_env = render_view(
+        &success.mesh,
+        &RenderOptions {
+            environment: "unobtainium".to_string(),
+            ..options.clone()
+        },
+    );
+    assert!(invalid_env.is_err());
+    let flat_background = RenderOptions {
+        gradient: false,
+        ..options.clone()
+    };
+    let (flat_background_png, _, _, _) =
+        render_png(&success.mesh, &flat_background, false).unwrap();
+    assert_ne!(
+        png, flat_background_png,
+        "gradient flag should change the background"
+    );
 
     let (no_shadow, _, _, _) = render_png(
         &success.mesh,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.0 — Environment presets and background gradient control
+
+- Added environment presets `studio` (default), `soft`, `dark` and `none`; they control the procedural reflection environment (sky/floor gradient, key/fill/rim softboxes and gains).
+- Exposed environment selection through CLI `--environment`, HTTP `environment=`, and MCP `environment`.
+- Exposed the existing background-gradient flag through CLI `--no-gradient`, HTTP `gradient=0`, and MCP `gradient:false`.
+- Added render tests for environment changes and invalid environment names.
+- Updated the commercial-render guidance in the `product-360-reconstruct` skill.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: multi-material/per-part colour, HDRI/IBL, ambient occlusion, contact shadows, and an actual Blender comparison benchmark.
+
 ## 0.36.0 — Procedural environment reflections and PBR-style material response
 
 - Added a procedural studio environment used for reflections: sky/floor gradient plus key/fill/rim softbox highlights sampled by the reflection vector.

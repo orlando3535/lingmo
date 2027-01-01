@@ -134,20 +134,84 @@ fn material_preset(name: &str) -> Result<Material, String> {
     Ok(material)
 }
 
+#[derive(Clone, Copy)]
+struct Environment {
+    top: [f64; 3],
+    bottom: [f64; 3],
+    key: [f64; 3],
+    key_gain: f64,
+    fill: [f64; 3],
+    fill_gain: f64,
+    rim: [f64; 3],
+    rim_gain: f64,
+}
+
+fn environment_preset(name: &str) -> Result<Environment, String> {
+    let environment = match name.trim().to_ascii_lowercase().as_str() {
+        "" | "studio" => Environment {
+            top: [0.62, 0.67, 0.75],
+            bottom: [0.30, 0.33, 0.37],
+            key: [1.0, 0.98, 0.94],
+            key_gain: 1.15,
+            fill: [0.80, 0.88, 1.0],
+            fill_gain: 0.42,
+            rim: [1.0, 1.0, 1.0],
+            rim_gain: 0.55,
+        },
+        "soft" | "bright" => Environment {
+            top: [0.78, 0.82, 0.88],
+            bottom: [0.50, 0.53, 0.57],
+            key: [1.0, 0.99, 0.97],
+            key_gain: 0.75,
+            fill: [0.86, 0.92, 1.0],
+            fill_gain: 0.70,
+            rim: [1.0, 1.0, 1.0],
+            rim_gain: 0.30,
+        },
+        "dark" | "dramatic" => Environment {
+            top: [0.16, 0.18, 0.22],
+            bottom: [0.035, 0.04, 0.05],
+            key: [1.0, 0.98, 0.94],
+            key_gain: 1.45,
+            fill: [0.75, 0.82, 1.0],
+            fill_gain: 0.12,
+            rim: [1.0, 1.0, 1.0],
+            rim_gain: 0.65,
+        },
+        "none" | "flat" => Environment {
+            top: [0.0, 0.0, 0.0],
+            bottom: [0.0, 0.0, 0.0],
+            key: [0.0, 0.0, 0.0],
+            key_gain: 0.0,
+            fill: [0.0, 0.0, 0.0],
+            fill_gain: 0.0,
+            rim: [0.0, 0.0, 0.0],
+            rim_gain: 0.0,
+        },
+        other => {
+            return Err(format!(
+                "未知渲染环境 '{other}'；可用 studio、soft、dark、none。"
+            ))
+        }
+    };
+    Ok(environment)
+}
+
 fn studio_environment(
     dir: [f64; 3],
+    environment: Environment,
     key_dir: [f64; 3],
     fill_dir: [f64; 3],
     rim_dir: [f64; 3],
 ) -> [f64; 3] {
     let t = ((dir[2] + 1.0) * 0.5).clamp(0.0, 1.0);
-    let mut color = mix([0.30, 0.33, 0.37], [0.62, 0.67, 0.75], t);
+    let mut color = mix(environment.bottom, environment.top, t);
     let key = dot(dir, key_dir).max(0.0).powf(6.0);
-    color = add(color, mul([1.0, 0.98, 0.94], key * 1.15));
+    color = add(color, mul(environment.key, key * environment.key_gain));
     let fill = dot(dir, fill_dir).max(0.0).powf(5.0);
-    color = add(color, mul([0.80, 0.88, 1.0], fill * 0.42));
+    color = add(color, mul(environment.fill, fill * environment.fill_gain));
     let rim = dot(dir, rim_dir).max(0.0).powf(8.0);
-    color = add(color, mul([1.0, 1.0, 1.0], rim * 0.55));
+    color = add(color, mul(environment.rim, rim * environment.rim_gain));
     [color[0].min(2.4), color[1].min(2.4), color[2].min(2.4)]
 }
 
@@ -163,6 +227,8 @@ pub struct RenderOptions {
     /// Lighting response preset: plastic/product, matte, metal/steel, chrome,
     /// rubber or glossy/gloss.
     pub material: String,
+    /// Procedural environment preset used for reflections: studio, soft, dark or none.
+    pub environment: String,
     pub edges: bool,
     pub edge_angle: f64,
     pub edge_width: f64,
@@ -190,6 +256,7 @@ impl Default for RenderOptions {
             color: DEFAULT_COLOR.to_string(),
             background: DEFAULT_BACKGROUND.to_string(),
             material: "product".to_string(),
+            environment: "studio".to_string(),
             edges: true,
             edge_angle: 25.0,
             edge_width: 1.15,
@@ -839,7 +906,12 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
     let rim_color = mix([255.0, 255.0, 255.0], base_f, 0.35);
     let base_unit = [base_f[0] / 255.0, base_f[1] / 255.0, base_f[2] / 255.0];
     let fresnel0 = mix([0.04, 0.04, 0.04], base_unit, material.metallic);
-    let env_average = [0.38, 0.41, 0.46];
+    let environment = environment_preset(&opts.environment)?;
+    let env_average = [
+        (environment.top[0] + environment.bottom[0]) * 0.5,
+        (environment.top[1] + environment.bottom[1]) * 0.5,
+        (environment.top[2] + environment.bottom[2]) * 0.5,
+    ];
     let mut rgba = vec![0u8; iw * ih * 4];
     if !opts.transparent {
         fill_background(&mut rgba, iw, ih, bg_rgb, opts.gradient);
@@ -1002,8 +1074,13 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
                             + material.diffuse * diffuse_weight * 0.32 * ndl_fill
                             + 0.08 * ndl_rim;
                         let reflection_dir = add(neg(view_dir), mul(n, 2.0 * ndv));
-                        let sharp_env =
-                            studio_environment(reflection_dir, key_dir, fill_dir, rim_dir);
+                        let sharp_env = studio_environment(
+                            reflection_dir,
+                            environment,
+                            key_dir,
+                            fill_dir,
+                            rim_dir,
+                        );
                         let env = mix(sharp_env, env_average, material.roughness * 0.85);
                         let fresnel = [
                             fresnel0[0] + (1.0 - fresnel0[0]) * (1.0 - ndv).powi(5),

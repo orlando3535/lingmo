@@ -242,7 +242,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - `ling_examples` 列出示例或取回某示例源码
 - `ling_run` 构建/修改模型：提供 `source` 新建；`params` 覆盖参数；成功返回指标 + ISO 渲染图；失败返回结构化错误
 - `ling_set` 在当前模型上改参数并重跑（无需重发源码）
-- `ling_render` 渲染当前模型：单视图、`sheet` 四视图、`turntable` 360° 拼图；支持 `frames`、`elevation`、`azimuth`、`transparent`、`material`（product/plastic、matte、metal、chrome、rubber、glossy）、`shadow`（默认 true，地面投影）
+- `ling_render` 渲染当前模型：单视图、`sheet` 四视图、`turntable` 360° 拼图；支持 `frames`、`elevation`、`azimuth`、`transparent`、`material`（product/plastic、matte、metal、chrome、rubber、glossy）、`environment`（studio/soft/dark/none）、`gradient`（背景渐变）、`shadow`（默认 true，地面投影）
 - `ling_export` 导出 STL/OBJ（OCCT 内核下还支持 STEP）或工程图 SVG 到引擎 `out/` 目录
 
 推荐循环：
@@ -256,7 +256,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 ### 360° 与对照渲染
 
 - `ling_render` 传 `{"turntable": true, "frames": 12, "elevation": 20}` 会返回一圈均匀环绕的 360° 拼图；`frames` 3..72。
-- 参考照片不是标准视图时，用 `azimuth`（从 +X 转向 +Y）和 `elevation`（相对 XY 平面上方）指定相机；透明背景用 `transparent: true`，方便叠加；商业产品图可用 `material` 选择塑料/哑光/金属/铬/橡胶/高光材质，用 `shadow: false` 关闭地面投影。
+- 参考照片不是标准视图时，用 `azimuth`（从 +X 转向 +Y）和 `elevation`（相对 XY 平面上方）指定相机；透明背景用 `transparent: true`，方便叠加；商业产品图可用 `material` 选择塑料/哑光/金属/铬/橡胶/高光材质，用 `environment` 选择环境反射预设，用 `gradient: false` 关闭背景渐变，用 `shadow: false` 关闭地面投影。
 
 ### 工程图 SVG
 

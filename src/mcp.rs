@@ -142,6 +142,8 @@ struct RenderRequest {
     render: bool,
     transparent: bool,
     material: String,
+    environment: String,
+    gradient: bool,
     shadow: bool,
     turntable: bool,
     frames: usize,
@@ -159,6 +161,8 @@ impl Default for RenderRequest {
             render: true,
             transparent: false,
             material: "product".to_string(),
+            environment: "studio".to_string(),
+            gradient: true,
             shadow: true,
             turntable: false,
             frames: 12,
@@ -184,6 +188,8 @@ fn render_current(session: &Session, request: &RenderRequest) -> Result<Vec<u8>,
         height: request.height,
         color,
         material: request.material.clone(),
+        environment: request.environment.clone(),
+        gradient: request.gradient,
         shadow: request.shadow,
         transparent: request.transparent,
         azimuth: request.azimuth,
@@ -301,6 +307,15 @@ fn parse_render_args(args: &JsonValue) -> RenderRequest {
         .and_then(|v| v.as_str())
         .unwrap_or("product")
         .to_string();
+    let environment = args
+        .get("environment")
+        .and_then(|v| v.as_str())
+        .unwrap_or("studio")
+        .to_string();
+    let gradient = args
+        .get("gradient")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
     let shadow = args.get("shadow").and_then(|v| v.as_bool()).unwrap_or(true);
     let azimuth = args.get("azimuth").and_then(|v| v.as_f64());
     let elevation = args.get("elevation").and_then(|v| v.as_f64());
@@ -312,6 +327,8 @@ fn parse_render_args(args: &JsonValue) -> RenderRequest {
         render,
         transparent,
         material,
+        environment,
+        gradient,
         shadow,
         turntable,
         frames,
@@ -425,6 +442,8 @@ fn tool_render(session: &mut Session, args: &JsonValue) -> JsonValue {
                 "frames": request.frames,
                 "transparent": request.transparent,
                 "material": request.material,
+                "environment": request.environment,
+                "gradient": request.gradient,
                 "shadow": request.shadow,
                 "azimuth": request.azimuth,
                 "elevation": request.elevation,
@@ -633,6 +652,8 @@ fn tools_list() -> JsonValue {
                         "azimuth": { "type": "number", "description": "自定义相机水平方位角（度）" },
                         "transparent": { "type": "boolean", "description": "透明背景" },
                         "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" },
+                        "environment": { "type": "string", "description": "环境反射预设：studio、soft、dark、none" },
+                        "gradient": { "type": "boolean", "description": "是否绘制背景渐变，默认 true" },
                         "shadow": { "type": "boolean", "description": "是否绘制地面投影，默认 true" }
                     }
                 }
@@ -656,6 +677,8 @@ fn tools_list() -> JsonValue {
                         "azimuth": { "type": "number" },
                         "transparent": { "type": "boolean" },
                         "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" },
+                        "environment": { "type": "string", "description": "环境反射预设：studio、soft、dark、none" },
+                        "gradient": { "type": "boolean", "description": "是否绘制背景渐变，默认 true" },
                         "shadow": { "type": "boolean", "description": "是否绘制地面投影，默认 true" }
                     },
                     "required": ["params"]
@@ -677,6 +700,8 @@ fn tools_list() -> JsonValue {
                         "elevation": { "type": "number", "description": "相机仰角（度）" },
                         "transparent": { "type": "boolean", "description": "透明背景" },
                         "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" },
+                        "environment": { "type": "string", "description": "环境反射预设：studio、soft、dark、none" },
+                        "gradient": { "type": "boolean", "description": "是否绘制背景渐变，默认 true" },
                         "shadow": { "type": "boolean", "description": "是否绘制地面投影，默认 true" },
                         "source": { "type": "string" },
                         "params": { "type": "object", "additionalProperties": true }
