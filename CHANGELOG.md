@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.44.0 — Live parameter panel
+
+- Added a workbench parameter panel that reads `model.params` and renders number, boolean, string and vector inputs.
+- Editing a parameter re-runs the current source with `params` overrides; example loads, clear and AI source generation reset stale overrides.
+- Parameterized `examples/cg-scene.ling` and `examples/cg-scene-glb.ling` with `robot-turn` and `robot-z`, so imported OBJ/GLB characters can be reoriented and raised interactively.
+- Updated website/README/workbench/roadmap docs. This is parameter editing, not a 3D transform gizmo or editable scene hierarchy.
+- Tests: 62 cargo tests; Playwright verifies the parameter panel re-builds the GLB scene with a new model ID.
+- Still open: FBX/external glTF, object transform gizmo, editable scene hierarchy, rigging/animation, UVs and node materials.
+
 ## 0.43.0 — GLB mesh assets with node transforms
 
 - Added `(import-glb "path.glb" ...)` for glTF 2.0 binary assets; supports triangle POSITION/NORMAL/indices, node hierarchy, TRS or matrix transforms and Y-up→Z-up conversion.

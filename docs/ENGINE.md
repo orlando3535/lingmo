@@ -43,6 +43,7 @@
 0.41.0 增加内嵌本地 CG 工作台、`/api/model/<id>/mesh` 的逐顶点颜色/材质字段、URL 查询解码，以及 OpenAI-compatible 的 `/api/ai/chat` 代理；工作台支持 DeepSeek/通义/GLM/Kimi 等国产模型。
 0.42.0 增加 OBJ 网格资产导入：`ColoredPart` 的几何变为 `Solid` 或 `Mesh` 枚举，`ModelSuccess.solid` 变为可选；含网格场景用组合网格计算近似指标并省略 STEP/SVG 链接。
 0.43.0 增加 GLB（glTF 2.0）几何导入：解析 JSON/BIN chunk、accessor、三角形 primitive、节点层级与 TRS/matrix，转换 Y-up 到 Z-up；忽略材质/纹理/UV/骨骼/动画/压缩。
+0.44.0 工作台增加参数面板：读取 `/api/run` 结果中的 `params`，编辑后把当前覆盖参数重新提交给同一构建管线；CG 示例通过参数驱动 OBJ/GLB 角色朝向与高度。
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -130,7 +131,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-44|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-45|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Painted`（带颜色分件；几何可为 CAD `Solid` 或 OBJ `Mesh`）、`Scene`（多材质分件场景）、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 

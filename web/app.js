@@ -12,6 +12,7 @@ const state = {
   showEdges: true,
   autoRotate: false,
   previewUrl: null,
+  paramOverrides: {},
 };
 
 const PROVIDERS = {
@@ -354,6 +355,95 @@ function errorText(data) {
 /* Model inspector                                                            */
 /* -------------------------------------------------------------------------- */
 
+function renderModelParams(params) {
+  const list = $('params-list');
+  list.innerHTML = '';
+  if (!Array.isArray(params) || !params.length) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = '模型没有可调参数。';
+    list.append(note);
+    return;
+  }
+  params.forEach((param) => {
+    const row = document.createElement('div');
+    row.className = 'param-row';
+    const copy = document.createElement('div');
+    copy.className = 'param-copy';
+    const title = document.createElement('strong');
+    title.textContent = param.description || param.name;
+    const meta = document.createElement('span');
+    const scope = [param.scope, param.component].filter(Boolean).join(' / ');
+    meta.textContent = `${param.name}${scope ? ` · ${scope}` : ''}`;
+    copy.append(title, meta);
+    row.append(copy);
+
+    const value = param.value;
+    let input = null;
+    if (typeof value === 'boolean') {
+      input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = value;
+      input.className = 'param-input';
+    } else if (typeof value === 'number') {
+      input = document.createElement('input');
+      input.type = 'number';
+      input.step = 'any';
+      input.value = String(value);
+      input.className = 'param-input';
+    } else if (typeof value === 'string') {
+      input = document.createElement('input');
+      input.type = 'text';
+      input.value = value;
+      input.className = 'param-input';
+    } else if (Array.isArray(value)) {
+      input = document.createElement('input');
+      input.type = 'text';
+      input.value = JSON.stringify(value);
+      input.className = 'param-input';
+      input.title = '向量参数：使用 JSON 数组格式';
+    }
+    if (input) {
+      input.dataset.param = param.name;
+      input.title = `修改 ${param.name} 后会按当前参数重跑模型`;
+      input.addEventListener('change', () => {
+        let next;
+        if (input.type === 'checkbox') {
+          next = input.checked;
+        } else if (input.type === 'number') {
+          next = Number(input.value);
+          if (!Number.isFinite(next)) {
+            showToast(`${param.name} 必须是数字。`, true);
+            return;
+          }
+        } else if (Array.isArray(value)) {
+          try {
+            next = JSON.parse(input.value);
+          } catch {
+            showToast(`${param.name} 必须是合法 JSON 数组。`, true);
+            return;
+          }
+          if (!Array.isArray(next)) {
+            showToast(`${param.name} 必须是 JSON 数组。`, true);
+            return;
+          }
+        } else {
+          next = input.value;
+        }
+        state.paramOverrides[param.name] = next;
+        runSource();
+      });
+      row.append(input);
+    } else {
+      const staticValue = document.createElement('span');
+      staticValue.className = 'param-static';
+      staticValue.textContent = JSON.stringify(value);
+      row.append(staticValue);
+    }
+    list.append(row);
+  });
+}
+
 function updateModelPanel(data) {
   const model = data.model || {};
   const metrics = model.metrics || {};
@@ -432,6 +522,7 @@ function updateModelPanel(data) {
   }
 
   $('render-color').value = normalizeHex(model.color);
+  renderModelParams(model.params);
 }
 
 function showBuildErrors(data) {
@@ -497,6 +588,7 @@ async function loadExamples() {
 async function loadExample(name) {
   try {
     const data = await fetchJson(`/api/examples/${encodeURIComponent(name)}`);
+    state.paramOverrides = {};
     $('source-editor').value = data.source || '';
     document.querySelectorAll('.example-item').forEach((button) => {
       button.classList.toggle('active', button.dataset.example === name);
@@ -522,7 +614,7 @@ async function runSource() {
     const data = await fetchJson('/api/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source }),
+      body: JSON.stringify({ source, params: state.paramOverrides }),
     });
     if (!data.ok) {
       setStatus(errorText(data), 'error');
@@ -764,6 +856,7 @@ async function generateWithAi() {
     }
     const content = stripCodeFence(data.content || '');
     if (!content) throw new Error('模型返回了空内容。');
+    state.paramOverrides = {};
     $('source-editor').value = content;
     status.textContent = `已生成（${data.model || model}）。`;
     status.className = 'inline-status success';
@@ -818,8 +911,12 @@ async function bootstrap() {
   $('run-btn').addEventListener('click', runSource);
   $('run-btn-inline').addEventListener('click', runSource);
   $('clear-btn').addEventListener('click', () => {
+    state.paramOverrides = {};
     $('source-editor').value = '';
     $('source-editor').focus();
+  });
+  $('source-editor').addEventListener('input', () => {
+    state.paramOverrides = {};
   });
   $('toggle-edges').addEventListener('click', (event) => {
     state.showEdges = !state.showEdges;

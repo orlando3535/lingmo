@@ -129,7 +129,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-44|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-45|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -549,7 +549,7 @@ impl Engine {
                 &format!("体积仅 {volume} mm³，请确认单位与尺寸。"),
             ));
         }
-        if bodies > 1 {
+        if solid.is_some() && bodies > 1 {
             warnings.push(warning_json(
                 "MULTI_BODY",
                 &format!("模型包含 {bodies} 个互不相连的实体；如果是有意装配可忽略。"),
@@ -558,7 +558,7 @@ impl Engine {
         if solid.is_none() {
             warnings.push(warning_json(
                 "MESH_ASSET",
-                "场景包含 OBJ 网格资产；体积/表面积是网格近似，STEP/SVG 导出不可用。",
+                "场景包含网格资产（OBJ/GLB）；体积/表面积是网格近似，STEP/SVG 导出不可用。",
             ));
         }
 
@@ -568,7 +568,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.43.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.44.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")

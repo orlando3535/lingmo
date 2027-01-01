@@ -866,6 +866,14 @@ fn mesh_asset_scene_imports_obj_and_keeps_cad_pedestal() {
         .iter()
         .any(|material| material == "glossy"));
     assert!(success.mesh.triangle_count() > 72);
+    let warning_codes: Vec<&str> = success.result["model"]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|warning| warning["code"].as_str())
+        .collect();
+    assert!(warning_codes.contains(&"MESH_ASSET"));
+    assert!(!warning_codes.contains(&"MULTI_BODY"));
     let no_normals = build("(part \"quad\" (import-obj \"examples/assets/quad.obj\"))");
     assert!(no_normals.solid.is_none());
     assert_eq!(no_normals.mesh.triangle_count(), 2);
