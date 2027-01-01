@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value as JsonValue;
 
 use crate::kernel::SolidShape;
-use crate::model::Mesh;
+use crate::model::{Mesh, PartRange};
 use crate::value::ParamRecord;
 
 pub struct ModelEntry {
@@ -13,6 +13,7 @@ pub struct ModelEntry {
     pub mesh: Mesh,
     pub params: Vec<ParamRecord>,
     pub solid: Option<SolidShape>,
+    pub part_ranges: Vec<PartRange>,
 }
 
 struct Inner {

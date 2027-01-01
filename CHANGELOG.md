@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.48.0 — Object tree and selection highlight
+
+- Added per-part combined-mesh ranges (`ModelSuccess.part_ranges` / `ModelEntry.part_ranges`), exposed as `partRanges` by `/api/model/<id>/mesh`.
+- Workbench object/part panel now groups names containing `/` into a collapsible tree (`robot/head`, `robot/torso`, ...).
+- Clicking a part row highlights its exact index range in the Three.js viewport; clicking again clears the selection.
+- The tree is path-based visual grouping and selection, not an editable engine hierarchy or transform tree.
+- HTTP smoke checks `partRanges` coverage; existing OBJ/GLB tests assert ranges align with the combined index buffer.
+- Tests: 63 cargo tests; Playwright adds a part-selection check. Still open: FBX/external glTF, editable tree hierarchy, transform gizmo, rigging/animation, UVs/node materials.
+
 ## 0.47.0 — Workbench asset upload
 
 - Added `POST /api/assets` for local `.glb` / `.obj` uploads:

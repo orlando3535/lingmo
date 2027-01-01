@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.47.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.48.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -95,10 +95,13 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
   "materials": [0, 1, 0, ...] | null,
   "materialPalette": ["matte", "glossy"],
   "vertexCount": 123,
-  "triangleCount": 456
+  "triangleCount": 456,
+  "partRanges": [
+    {"vertexStart": 0, "vertexCount": 72, "indexStart": 0, "indexCount": 216}
+  ]
 }
 ```
-`colors` 是逐顶点 sRGB 颜色（单色模型为 `null`）；`materials` 是逐顶点材质 palette 索引（0 表示继承渲染器全局材质）；`materialPalette` 是分件材质 preset 名列表。
+`colors` 是逐顶点 sRGB 颜色（单色模型为 `null`）；`materials` 是逐顶点材质 palette 索引（0 表示继承渲染器全局材质）；`materialPalette` 是分件材质 preset 名列表；`partRanges` 与 `model.parts[]` 顺序对应，给出每个分件在合并网格中的顶点/索引范围，供工作台选中高亮使用。
 
 ### `GET /api/model/<id>/render`
 查询参数：

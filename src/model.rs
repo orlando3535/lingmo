@@ -31,6 +31,17 @@ pub struct ModelSuccess {
     /// Final B-rep handle, when the scene is representable as CAD solids.
     /// Mesh-asset-only scenes keep this as `None` and use `mesh` for rendering.
     pub solid: Option<SolidShape>,
+    /// Vertex/index ranges of each flattened scene part in `mesh`.
+    pub part_ranges: Vec<PartRange>,
+}
+
+/// A contiguous slice of the combined mesh that belongs to one scene part.
+#[derive(Clone, Copy, Debug)]
+pub struct PartRange {
+    pub vertex_start: usize,
+    pub vertex_count: usize,
+    pub index_start: usize,
+    pub index_count: usize,
 }
 
 #[derive(Debug)]
@@ -129,7 +140,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-48|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-49|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -473,11 +484,13 @@ impl Engine {
         }
 
         let extract_start = Instant::now();
-        let mesh = match &parts {
+        let (mesh, part_ranges) = match &parts {
             Some(parts) => combine_part_meshes(self.kernel.as_ref(), parts),
-            None => self
-                .kernel
-                .solid_mesh(solid.as_ref().expect("solid root has a solid handle")),
+            None => (
+                self.kernel
+                    .solid_mesh(solid.as_ref().expect("solid root has a solid handle")),
+                Vec::new(),
+            ),
         };
         if mesh.indices.is_empty() {
             return Err(failure_with_error(
@@ -568,7 +581,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.47.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.48.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")
@@ -649,6 +662,7 @@ impl Engine {
             mesh,
             params: display_params,
             solid: solid.clone(),
+            part_ranges,
         })
     }
 }
@@ -790,20 +804,24 @@ fn mesh_volume(mesh: &Mesh) -> f64 {
     volume6 / 6.0
 }
 
-fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
+fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> (Mesh, Vec<PartRange>) {
     let mut positions = Vec::new();
     let mut normals = Vec::new();
     let mut indices = Vec::new();
     let mut colors = Vec::new();
     let mut materials = Vec::new();
     let mut material_palette: Vec<String> = Vec::new();
+    let mut ranges = Vec::with_capacity(parts.len());
     let mut all_normals = true;
     for part in parts {
         let mesh = match &part.geometry {
             PartGeometry::Solid(solid) => kernel.solid_mesh(solid),
             PartGeometry::Mesh(mesh) => (**mesh).clone(),
         };
+        let vertex_start = positions.len() / 3;
+        let index_start = indices.len();
         let vertex_count = mesh.positions.len() / 3;
+        let index_count = mesh.indices.len();
         let base_vertex = (positions.len() / 3) as u32;
         positions.extend(mesh.positions);
         if let Some(part_normals) = mesh.normals {
@@ -812,6 +830,12 @@ fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
             all_normals = false;
         }
         indices.extend(mesh.indices.into_iter().map(|index| index + base_vertex));
+        ranges.push(PartRange {
+            vertex_start,
+            vertex_count,
+            index_start,
+            index_count,
+        });
         let rgb = hex_to_rgb(&part.color);
         colors.extend(std::iter::repeat([rgb[0], rgb[1], rgb[2]]).take(vertex_count));
         let material_index = match &part.material {
@@ -829,14 +853,17 @@ fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
         };
         materials.extend(std::iter::repeat(material_index).take(vertex_count));
     }
-    Mesh {
-        positions,
-        normals: if all_normals { Some(normals) } else { None },
-        indices,
-        colors: Some(colors),
-        materials: Some(materials),
-        material_palette,
-    }
+    (
+        Mesh {
+            positions,
+            normals: if all_normals { Some(normals) } else { None },
+            indices,
+            colors: Some(colors),
+            materials: Some(materials),
+            material_palette,
+        },
+        ranges,
+    )
 }
 
 fn hash_mesh(mesh: &Mesh) -> String {

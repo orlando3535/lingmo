@@ -382,6 +382,32 @@ kbd {
   background: var(--panel-soft);
   border: 1px solid var(--border);
   font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.part-row:hover { border-color: var(--accent); }
+.part-row.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-soft));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.part-group { margin: 2px 0; }
+.part-group-title {
+  cursor: pointer;
+  padding: 4px 2px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.part-children {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px dashed var(--border);
 }
 .swatch {
   width: 18px;

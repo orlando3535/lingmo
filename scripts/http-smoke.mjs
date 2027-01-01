@@ -183,7 +183,13 @@ const sceneMesh = await getJson(`/api/model/${sceneRun.id}/mesh`);
 assert(sceneMesh.json.colors.length === sceneMesh.json.positions.length / 3, 'mesh colors');
 assert(sceneMesh.json.materials.length === sceneMesh.json.positions.length / 3, 'mesh materials');
 assert(sceneMesh.json.materialPalette.join(',') === 'matte,glossy', 'material palette');
-console.log('scene mesh: colors + materials');
+assert(sceneMesh.json.partRanges.length === 2, 'scene part ranges');
+assert(
+  sceneMesh.json.partRanges.reduce((sum, range) => sum + range.indexCount, 0) ===
+    sceneMesh.json.indices.length,
+  'scene part ranges should cover the combined index buffer',
+);
+console.log('scene mesh: colors + materials + part ranges');
 
 const blockedAi = await fetch(base + '/api/ai/chat', {
   method: 'POST',

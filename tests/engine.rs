@@ -895,6 +895,15 @@ fn mesh_asset_scene_imports_obj_and_keeps_cad_pedestal() {
     assert_eq!(success.result["model"]["parts"][1]["name"], "robot");
     assert_eq!(success.result["model"]["parts"][1]["geometry"], "mesh");
     assert!(success.mesh.colors.is_some());
+    assert_eq!(success.part_ranges.len(), 2);
+    assert_eq!(
+        success
+            .part_ranges
+            .iter()
+            .map(|range| range.index_count)
+            .sum::<usize>(),
+        success.mesh.indices.len()
+    );
     assert!(success
         .mesh
         .material_palette

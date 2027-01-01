@@ -1,4 +1,4 @@
-# LingMo CG 工作台（v0.47.0）
+# LingMo CG 工作台（v0.48.0）
 
 LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工作台：
 
@@ -17,6 +17,7 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 - 网格资产：`import-obj` / `import-glb` 导入 OBJ/GLB 角色/道具，可与 `paint` 的 CAD 分件组成 `scene`；GLB 支持节点层级与 TRS/matrix 变换；`:split true` 按节点生成带父级路径的命名分件，`scene` 会展开这些分件；界面分件列表显示名称、颜色、材质和 `CAD 实体` / `网格资产` 类型。当前仍是平坦列表，不是可编辑树形层级。
 - 参数面板：列出模型 `param`；修改数值/布尔/字符串/向量后自动带 `params` 重跑。`cg-scene` / `cg-scene-glb` 的 `robot-turn`、`robot-z` 可实时调整角色朝向和高度。当前是参数编辑，不是 3D 变换 gizmo。
 - 导出：模型检查器底部下载 STL / OBJ / GLB；B-rep 场景另可导出 STEP / SVG。GLB 保留法线和逐顶点颜色，Z-up→Y-up，坐标写 mm（`asset.extras.units=mm`），不导出材质 preset/UV/骨骼。导出的 GLB 已用 Blender 5.3.1 重新导入验证（1 个网格对象、268 个三角面）。
+- 对象树与选中高亮：分件名中的 `/`（如 `robot/head`）会显示为可折叠树；点击分件行高亮对应网格范围（来自 `/api/model/<id>/mesh` 的 `partRanges`）。当前是命名路径分组和高亮，不是可编辑的引擎层级。
 - 模型检查器：体积、表面积、三角面数、分件数量/颜色/材质、警告、包围盒。
 - 渲染面板：材质、环境、颜色、背景、地面阴影、背景渐变、宽高；可导出单帧 PNG 或 360° 转台拼图，预览直接显示在右栏。
 - AI 助手：支持 DeepSeek、通义千问（DashScope 兼容模式）、智谱 GLM、Kimi/Moonshot 和自定义 OpenAI-compatible 端点；由本地 `/api/ai/chat` 转发，生成 Ling 源码后可自动运行。
@@ -29,6 +30,8 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 ![参数面板：调整 GLB 角色朝向](assets/workbench-params.png)
 
 ![导入本地 GLB 资产并插入 scene](assets/workbench-upload.png)
+
+![对象树与选中高亮](assets/workbench-selection.png)
 
 ## 国产模型
 

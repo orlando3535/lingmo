@@ -13,7 +13,7 @@ use crate::builtins;
 use crate::examples;
 use crate::export::export_mesh;
 use crate::loader::find_package_root;
-use crate::model::{build_model, BuildOptions, Mesh, ModelSuccess};
+use crate::model::{build_model, BuildOptions, Mesh, ModelSuccess, PartRange};
 use crate::render::{encode_png, render_png, render_turntable, RenderOptions};
 use crate::store::Store;
 use crate::value::Value;
@@ -423,7 +423,7 @@ fn read_manual() -> Option<String> {
     fs::read_to_string(root.join("docs").join("ai-manual.md")).ok()
 }
 
-fn mesh_json(mesh: &Mesh) -> JsonValue {
+fn mesh_json(mesh: &Mesh, part_ranges: &[PartRange]) -> JsonValue {
     json!({
         "positions": mesh.positions,
         "indices": mesh.indices,
@@ -433,6 +433,12 @@ fn mesh_json(mesh: &Mesh) -> JsonValue {
         "materialPalette": mesh.material_palette,
         "vertexCount": mesh.vertex_count(),
         "triangleCount": mesh.triangle_count(),
+        "partRanges": part_ranges.iter().map(|range| json!({
+            "vertexStart": range.vertex_start,
+            "vertexCount": range.vertex_count,
+            "indexStart": range.index_start,
+            "indexCount": range.index_count,
+        })).collect::<Vec<_>>(),
     })
 }
 
@@ -600,7 +606,7 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
         };
         match action {
             "mesh" => {
-                send_json(request, 200, &mesh_json(&entry.mesh));
+                send_json(request, 200, &mesh_json(&entry.mesh, &entry.part_ranges));
             }
             "render" => {
                 let view = params
@@ -835,6 +841,7 @@ fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
         mesh: success.mesh,
         params: success.params.clone(),
         solid: success.solid,
+        part_ranges: success.part_ranges,
     };
     store.insert(entry);
     let mut result = success.result;

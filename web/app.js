@@ -13,6 +13,8 @@ const state = {
   autoRotate: false,
   previewUrl: null,
   paramOverrides: {},
+  partRanges: [],
+  selectedPart: -1,
 };
 
 const PROVIDERS = {
@@ -95,6 +97,7 @@ let groundGroup = null;
 let currentMesh = null;
 let currentEdges = null;
 let currentMaterial = null;
+let currentHighlight = null;
 
 function sampleColor(hex, fallback = 0x5b8def) {
   try {
@@ -217,6 +220,8 @@ function disposeMeshes() {
   currentMesh = null;
   currentEdges = null;
   currentMaterial = null;
+  currentHighlight = null;
+  state.selectedPart = -1;
   for (const child of [...modelGroup.children]) {
     child.geometry?.dispose();
     if (Array.isArray(child.material)) {
@@ -286,6 +291,24 @@ function createMesh(data) {
   );
   currentEdges.visible = state.showEdges;
   modelGroup.add(currentEdges);
+
+  state.partRanges = Array.isArray(data.partRanges) ? data.partRanges : [];
+  const highlightGeometry = geometry.clone();
+  highlightGeometry.setDrawRange(0, 0);
+  currentHighlight = new THREE.Mesh(
+    highlightGeometry,
+    new THREE.MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.42,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  currentHighlight.visible = false;
+  currentHighlight.renderOrder = 10;
+  modelGroup.add(currentHighlight);
 
   const box = new THREE.Box3().setFromObject(turntable);
   updateGround(box);
@@ -444,6 +467,95 @@ function renderModelParams(params) {
   });
 }
 
+function createPartRow(part, index, label) {
+  const row = document.createElement('div');
+  row.className = 'part-row';
+  row.dataset.partIndex = String(index);
+  row.title = part.name || label;
+  if (state.selectedPart === index) row.classList.add('selected');
+  const swatch = document.createElement('span');
+  swatch.className = 'swatch';
+  swatch.style.background = normalizeHex(part.color);
+  const copy = document.createElement('div');
+  copy.className = 'part-copy';
+  const title = document.createElement('strong');
+  title.textContent = label || part.name || `分件 ${index + 1}`;
+  const detail = document.createElement('span');
+  const geometryLabel = part.geometry === 'mesh' ? '网格资产' : 'CAD 实体';
+  detail.textContent = `${geometryLabel} · ${part.color || '—'} · ${part.material || '继承全局材质'}`;
+  copy.append(title, detail);
+  row.append(swatch, copy);
+  row.addEventListener('click', () => {
+    selectPart(state.selectedPart === index ? -1 : index);
+  });
+  return row;
+}
+
+function buildPartTree(parts) {
+  const root = { children: new Map() };
+  parts.forEach((part, index) => {
+    const fullName = String(part.name || `分件 ${index + 1}`);
+    let segments = fullName.split('/').filter((segment) => segment.trim().length > 0);
+    if (!segments.length) segments = [`分件 ${index + 1}`];
+    let node = root;
+    segments.forEach((segment, segmentIndex) => {
+      const key = `${segment}\u0000${segmentIndex === segments.length - 1 && node.children.has(segment) && node.children.get(segment).part ? index : ''}`;
+      if (!node.children.has(key)) {
+        node.children.set(key, {
+          name: segment,
+          children: new Map(),
+          part: null,
+          index: -1,
+          fullName,
+        });
+      }
+      node = node.children.get(key);
+      if (segmentIndex === segments.length - 1) {
+        node.part = part;
+        node.index = index;
+        node.fullName = fullName;
+      }
+    });
+  });
+  return root;
+}
+
+function renderPartTree(root, container) {
+  for (const node of root.children.values()) {
+    if (node.children.size) {
+      const group = document.createElement('details');
+      group.className = 'part-group';
+      group.open = true;
+      const summary = document.createElement('summary');
+      summary.className = 'part-group-title';
+      summary.textContent = node.name;
+      group.append(summary);
+      const children = document.createElement('div');
+      children.className = 'part-children';
+      if (node.part) children.append(createPartRow(node.part, node.index, node.name));
+      renderPartTree(node, children);
+      group.append(children);
+      container.append(group);
+    } else if (node.part) {
+      container.append(createPartRow(node.part, node.index, node.name));
+    }
+  }
+}
+
+function selectPart(index) {
+  state.selectedPart = index;
+  document.querySelectorAll('.part-row').forEach((row) => {
+    row.classList.toggle('selected', Number(row.dataset.partIndex) === index);
+  });
+  const range = index >= 0 ? state.partRanges[index] : null;
+  if (!currentHighlight || !range || !range.indexCount) {
+    if (currentHighlight) currentHighlight.visible = false;
+    return;
+  }
+  currentHighlight.geometry.setDrawRange(range.indexStart, range.indexCount);
+  currentHighlight.visible = true;
+}
+
 function updateModelPanel(data) {
   const model = data.model || {};
   const metrics = model.metrics || {};
@@ -470,23 +582,7 @@ function updateModelPanel(data) {
   const partsList = $('parts-list');
   partsList.innerHTML = '';
   if (parts.length) {
-    parts.forEach((part, index) => {
-      const row = document.createElement('div');
-      row.className = 'part-row';
-      const swatch = document.createElement('span');
-      swatch.className = 'swatch';
-      swatch.style.background = normalizeHex(part.color);
-      const copy = document.createElement('div');
-      copy.className = 'part-copy';
-      const title = document.createElement('strong');
-      title.textContent = part.name || `分件 ${index + 1}`;
-      const detail = document.createElement('span');
-      const geometryLabel = part.geometry === 'mesh' ? '网格资产' : 'CAD 实体';
-      detail.textContent = `${geometryLabel} · ${part.color || '—'} · ${part.material || '继承全局材质'}`;
-      copy.append(title, detail);
-      row.append(swatch, copy);
-      partsList.append(row);
-    });
+    renderPartTree(buildPartTree(parts), partsList);
   } else {
     const row = document.createElement('div');
     row.className = 'part-row';

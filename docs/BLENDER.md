@@ -1,6 +1,6 @@
 # LingMo vs Blender: 诚实差距报告
 
-状态：LingMo v0.47.0。已安装 Blender 5.3.1，并完成一个**同模型、同相机、同输出尺寸的单场景基准**（见下文）。这只是一个可复现的基线，不是全面基准，也**不宣称超越 Blender**。
+状态：LingMo v0.48.0。已安装 Blender 5.3.1，并完成一个**同模型、同相机、同输出尺寸的单场景基准**（见下文）。这只是一个可复现的基线，不是全面基准，也**不宣称超越 Blender**。
 
 ## 当前定位
 
@@ -29,11 +29,11 @@
 - LingMo：`material=metal`, `environment=studio`, `--no-gradient`, `--no-shadow`
 - Blender：Cycles CPU 64 samples + denoise，主/补/轮廓三盏面光；面光方向和棚拍布置是近似值
 
-| | LingMo v0.47.0 | Blender 5.3.1 |
+| | LingMo v0.48.0 | Blender 5.3.1 |
 |---|---|---|
 | 引擎 | 软件光栅化 | Cycles CPU 64 samples + denoise |
 | 分辨率 | 1200×900 | 1200×900 |
-| 进程总耗时（3 次中位数） | **0.639 s**（CLI 构建 + 渲染） | **20.161 s**（17.835 s 渲染 + 启动/导入） |
+| 进程总耗时（3 次中位数） | **0.545 s**（CLI 构建 + 渲染） | **20.161 s**（17.835 s 渲染 + 启动/导入） |
 | 图片 | `docs/assets/benchmark-flange-lingmo.png` | `docs/assets/benchmark-flange-blender.png` |
 
 ![LingMo vs Blender](assets/benchmark-flange-compare.png)

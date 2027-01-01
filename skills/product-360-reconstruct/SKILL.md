@@ -11,7 +11,7 @@ description: Use when the user describes a product in text or gives one or more 
 
 可视化工作台（可选）：运行 `lingmo serve` 后打开 `http://127.0.0.1:4317/`，可编辑源码、查看 3D 视口、调材质/阴影并预览渲染；AI 面板可接 DeepSeek/通义/GLM/Kimi。自动化流程仍优先 MCP/CLI。
 
-CG/角色资产：`import-obj` 可导入 OBJ，`import-glb` 可导入 glTF 2.0 GLB（支持节点层级/TRS）；`import-glb :split true` 可按节点拆成带父级路径的平坦命名分件（如 `robot/head`），再与 `paint` 的 CAD 分件放在同一个 `scene`。工作台的“导入资产”按钮可上传本机 OBJ/GLB 到 `out/uploads/` 并插入 scene。含网格的场景会省略 STEP/SVG；工作台参数面板可修改 `param` 并自动重跑（例如 CG 示例的 `robot-turn` / `robot-z`）；导出支持 STL/OBJ/GLB，GLB 保留法线和逐顶点颜色（mm、Y-up）。目前不支持 FBX、可编辑树形层级、骨骼/蒙皮或从零角色建模。
+CG/角色资产：`import-obj` 可导入 OBJ，`import-glb` 可导入 glTF 2.0 GLB（支持节点层级/TRS）；`import-glb :split true` 可按节点拆成带父级路径的平坦命名分件（如 `robot/head`），再与 `paint` 的 CAD 分件放在同一个 `scene`。工作台的“导入资产”按钮可上传本机 OBJ/GLB 到 `out/uploads/` 并插入 scene；对象/分件区按名称路径显示可折叠树，点击可分件高亮。含网格的场景会省略 STEP/SVG；工作台参数面板可修改 `param` 并自动重跑（例如 CG 示例的 `robot-turn` / `robot-z`）；导出支持 STL/OBJ/GLB，GLB 保留法线和逐顶点颜色（mm、Y-up）。目前不支持 FBX、可编辑树形层级、骨骼/蒙皮或从零角色建模。
 
 ---
 
