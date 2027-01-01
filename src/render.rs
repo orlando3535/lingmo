@@ -900,12 +900,7 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
     let bg = normalize_color(&opts.background).unwrap_or_else(|| DEFAULT_BACKGROUND.to_string());
     let bg_rgb = hex_to_rgb(&bg);
     let base = hex_to_rgb(&opts.color);
-    let base_f = [base[0] as f64, base[1] as f64, base[2] as f64];
     let material = material_preset(&opts.material)?;
-    let spec_color = mix([255.0, 255.0, 255.0], base_f, material.metallic);
-    let rim_color = mix([255.0, 255.0, 255.0], base_f, 0.35);
-    let base_unit = [base_f[0] / 255.0, base_f[1] / 255.0, base_f[2] / 255.0];
-    let fresnel0 = mix([0.04, 0.04, 0.04], base_unit, material.metallic);
     let environment = environment_preset(&opts.environment)?;
     let env_average = [
         (environment.top[0] + environment.bottom[0]) * 0.5,
@@ -1010,6 +1005,22 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
         if length(n2) < 1e-9 {
             n2 = [fnx * flip, fny * flip, fnz * flip];
         }
+
+        let triangle_color = mesh
+            .colors
+            .as_deref()
+            .and_then(|colors| colors.get(ia))
+            .copied()
+            .unwrap_or(base);
+        let base_f = [
+            triangle_color[0] as f64,
+            triangle_color[1] as f64,
+            triangle_color[2] as f64,
+        ];
+        let spec_color = mix([255.0, 255.0, 255.0], base_f, material.metallic);
+        let rim_color = mix([255.0, 255.0, 255.0], base_f, 0.35);
+        let base_unit = [base_f[0] / 255.0, base_f[1] / 255.0, base_f[2] / 255.0];
+        let fresnel0 = mix([0.04, 0.04, 0.04], base_unit, material.metallic);
 
         let e0a = -(y1 - y0);
         let e0b = x1 - x0;

@@ -127,6 +127,7 @@ fn occt_standard_library_examples_build() {
         "(use \"mech\") (part \"n\" (hex-nut :af 10 :thickness 4 :bore 5))",
         "(use \"mech\") (part \"k\" (keyed-shaft :d 20 :length 60 :key-w 6 :key-depth 3))",
         include_str!("../examples/desk-charger.ling"),
+        include_str!("../examples/two-tone.ling"),
     ] {
         let success = build(source);
         assert!(volume(&success) > 0.0, "source: {source}");

@@ -93,6 +93,8 @@ pub struct Mesh {
     pub positions: Vec<f64>,
     pub normals: Option<Vec<f64>>,
     pub indices: Vec<u32>,
+    /// Optional per-vertex render colors (one RGB triple per vertex).
+    pub colors: Option<Vec<[u8; 3]>>,
 }
 
 impl Mesh {
@@ -718,6 +720,7 @@ impl Kernel for ManifoldKernel {
                 positions: Vec::new(),
                 normals: None,
                 indices: Vec::new(),
+                colors: None,
             };
         }
         let vertex_count = props.len() / n_props;
@@ -743,6 +746,7 @@ impl Kernel for ManifoldKernel {
             positions,
             normals,
             indices,
+            colors: None,
         }
     }
 }

@@ -9,7 +9,7 @@ use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
 use crate::bytecode::BytecodeEvaluator;
-use crate::color::{normalize_color, DEFAULT_COLOR};
+use crate::color::{hex_to_rgb, normalize_color, DEFAULT_COLOR};
 use crate::compiler::Compiler;
 use crate::error::{snippet_for, LingError};
 use crate::evaluator::NodeCache;
@@ -17,7 +17,7 @@ use crate::ir::ParamBinding;
 use crate::kernel::{self, Kernel, KernelError, SolidShape};
 use crate::loader::{find_package_root, hash_text, Loader, MAX_SOURCE_BYTES};
 use crate::parser::parse;
-use crate::value::{ParamRecord, Value};
+use crate::value::{ColoredPart, ParamRecord, Value};
 
 pub use crate::kernel::Mesh;
 
@@ -128,7 +128,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-38|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-39|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -387,8 +387,30 @@ impl Engine {
         let evaluated_nodes = evaluator.evaluated_nodes;
         let evaluate_ms = eval_start.elapsed().as_secs_f64() * 1000.0;
 
-        let solid = match root_value {
-            Value::Solid(solid) => solid,
+        let (solid, parts) = match root_value {
+            Value::Solid(solid) => (solid, None),
+            Value::Painted(part) => {
+                let part = (*part).clone();
+                (part.solid.clone(), Some(vec![part]))
+            }
+            Value::Scene(parts) => {
+                let parts = (*parts).clone();
+                if parts.is_empty() {
+                    return Err(failure_with_error(
+                        LingError::new("EMPTY_SCENE", "scene 没有分件。"),
+                        Some(&source),
+                        &root_file,
+                        Some(&loader),
+                    ));
+                }
+                let solid = if parts.len() == 1 {
+                    parts[0].solid.clone()
+                } else {
+                    let solids: Vec<&SolidShape> = parts.iter().map(|part| &part.solid).collect();
+                    self.kernel.union_solids(&solids)
+                };
+                (solid, Some(parts))
+            }
             other => {
                 return Err(failure_with_error(
                     LingError::new(
@@ -402,6 +424,11 @@ impl Engine {
                 ))
             }
         };
+        let color = parts
+            .as_ref()
+            .and_then(|parts| parts.first())
+            .map(|part| part.color.clone())
+            .unwrap_or(color);
 
         if let Err(err) = self.kernel.status(&solid) {
             return Err(failure_with_error(
@@ -423,7 +450,10 @@ impl Engine {
         }
 
         let extract_start = Instant::now();
-        let mesh = self.kernel.solid_mesh(&solid);
+        let mesh = match &parts {
+            Some(parts) => combine_part_meshes(self.kernel.as_ref(), parts),
+            None => self.kernel.solid_mesh(&solid),
+        };
         if mesh.indices.is_empty() {
             return Err(failure_with_error(
                 LingError::new("EMPTY_MODEL", "最终几何体没有网格数据。")
@@ -492,7 +522,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.37.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.38.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")
@@ -519,9 +549,18 @@ impl Engine {
             "genus": round_to(self.kernel.solid_genus(&solid) as f64, 6),
             "units": { "length": "mm", "area": "mm^2", "volume": "mm^3" },
         });
+        let parts_json = match &parts {
+            Some(parts) => json!(parts
+                .iter()
+                .map(|part| json!({ "color": part.color }))
+                .collect::<Vec<_>>()),
+            None => JsonValue::Null,
+        };
         let model = json!({
             "name": name,
             "color": color,
+            "parts": parts_json,
+            "multiColor": parts.is_some(),
             "params": display_params.iter().map(|p| p.to_json()).collect::<Vec<_>>(),
             "metrics": metrics,
             "dependencies": used.iter().map(|(file, hash)| json!({
@@ -636,6 +675,34 @@ fn compute_centroid(positions: &[f64], indices: &[u32]) -> Option<[f64; 3]> {
         return None;
     }
     Some([cx / (4.0 * v6), cy / (4.0 * v6), cz / (4.0 * v6)])
+}
+
+fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut indices = Vec::new();
+    let mut colors = Vec::new();
+    let mut all_normals = true;
+    for part in parts {
+        let mesh = kernel.solid_mesh(&part.solid);
+        let vertex_count = mesh.positions.len() / 3;
+        let base_vertex = (positions.len() / 3) as u32;
+        positions.extend(mesh.positions);
+        if let Some(part_normals) = mesh.normals {
+            normals.extend(part_normals);
+        } else {
+            all_normals = false;
+        }
+        indices.extend(mesh.indices.into_iter().map(|index| index + base_vertex));
+        let rgb = hex_to_rgb(&part.color);
+        colors.extend(std::iter::repeat([rgb[0], rgb[1], rgb[2]]).take(vertex_count));
+    }
+    Mesh {
+        positions,
+        normals: if all_normals { Some(normals) } else { None },
+        indices,
+        colors: Some(colors),
+    }
 }
 
 fn hash_mesh(mesh: &Mesh) -> String {

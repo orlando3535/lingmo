@@ -2030,6 +2030,7 @@ fn empty_mesh() -> Mesh {
         positions: Vec::new(),
         normals: None,
         indices: Vec::new(),
+        colors: None,
     }
 }
 
@@ -2044,6 +2045,7 @@ fn cadrum_mesh_to_mesh(mesh: &cadrum::Mesh) -> Mesh {
         positions,
         normals,
         indices: mesh.indices.iter().map(|i| *i as u32).collect(),
+        colors: None,
     }
 }
 

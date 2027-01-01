@@ -1,7 +1,16 @@
+use std::sync::Arc;
+
 use serde_json::{json, Value as JsonValue};
 
 use crate::error::LingError;
 use crate::kernel::{SectionShape, SolidShape};
+
+/// One colored solid part of a multi-color render scene.
+#[derive(Clone)]
+pub struct ColoredPart {
+    pub solid: SolidShape,
+    pub color: String,
+}
 
 /// Runtime values of Ling 2.
 ///
@@ -17,6 +26,10 @@ pub enum Value {
     Vector(Vec<Value>),
     Solid(SolidShape),
     Section(SectionShape),
+    /// A solid with an explicit render color, built by `paint`.
+    Painted(Arc<ColoredPart>),
+    /// A multi-color render scene, built by `scene`.
+    Scene(Arc<Vec<ColoredPart>>),
     /// A first-class function/closure value: function ID plus captured values.
     Function {
         function: usize,
@@ -83,6 +96,10 @@ impl Value {
             Value::Vector(items) => JsonValue::Array(items.iter().map(|v| v.to_json()).collect()),
             Value::Solid(_) => json!("<solid>"),
             Value::Section(_) => json!("<section>"),
+            Value::Painted(part) => json!({ "painted": part.color }),
+            Value::Scene(parts) => {
+                json!({ "scene": parts.iter().map(|part| part.color.clone()).collect::<Vec<_>>() })
+            }
             Value::Function { .. } => json!("<function>"),
             Value::Null => JsonValue::Null,
         }
@@ -132,6 +149,8 @@ impl Value {
             }
             Value::Solid(_) => "三维实体".to_string(),
             Value::Section(_) => "二维截面".to_string(),
+            Value::Painted(part) => format!("带颜色实体 ({})", part.color),
+            Value::Scene(parts) => format!("多材质场景（{} 个分件）", parts.len()),
             Value::Function { function, captures } => {
                 if captures.is_empty() {
                     format!("函数 @{function}")
@@ -151,6 +170,8 @@ impl Value {
             Value::Vector(_) => "向量",
             Value::Solid(_) => "三维实体",
             Value::Section(_) => "二维截面",
+            Value::Painted(_) => "带颜色实体",
+            Value::Scene(_) => "多材质场景",
             Value::Function { .. } => "函数",
             Value::Null => "空值",
         }
@@ -176,7 +197,11 @@ impl Value {
     pub fn is_primitive(&self) -> bool {
         !matches!(
             self,
-            Value::Solid(_) | Value::Section(_) | Value::Function { .. }
+            Value::Solid(_)
+                | Value::Section(_)
+                | Value::Painted(_)
+                | Value::Scene(_)
+                | Value::Function { .. }
         )
     }
 }

@@ -1,11 +1,13 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glam::{DMat3, DQuat, DVec3};
 use serde_json::{json, Value as JsonValue};
 
+use crate::color::normalize_color;
 use crate::error::LingError;
 use crate::kernel::{EdgeSelection, JoinKind, Kernel, SectionShape, SolidShape, SweepFrame};
-use crate::value::Value;
+use crate::value::{ColoredPart, Value};
 
 pub struct Args {
     pub pos: Vec<Value>,
@@ -131,6 +133,20 @@ pub const BUILTINS: &[BuiltinDef] = &[
         group: "feature",
         sig: "(mate solid :from [x y z] :axis [0 0 1] :to [x y z] :to-axis [0 0 1] :roll 0 :flip false)",
         desc: "装配配合：将实体上的点/轴刚体对齐到目标点/轴，返回变换后的实体。:roll 绕目标轴旋转，:flip 反向目标轴（用于面法线相对）。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "paint",
+        group: "scene",
+        sig: "(paint \"#RRGGBB\" solid)",
+        desc: "给实体设置渲染颜色，供 scene 多材质分件使用；不改变几何，metrics/STEP 对 scene 使用分件并集。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "scene",
+        group: "scene",
+        sig: "(scene (paint color solid) ...)",
+        desc: "把多个带颜色的实体组合成多材质渲染场景；渲染使用各分件颜色，metrics/STEP/体积使用并集。",
         aliases: &[],
     },
     BuiltinDef {
@@ -2455,6 +2471,54 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                 kernel.translate_solid(&rotated, at)
             };
             Ok(Value::Solid(kernel.intersect_solids(&[&raw, &blank])))
+        }
+        "paint" => {
+            no_kw(&args, "paint")?;
+            if args.pos.len() != 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "paint 需要颜色和实体两个位置参数。",
+                    "例如 (paint \"#4b5563\" (box [20 20 10]))。",
+                ));
+            }
+            let raw = as_string(&args.pos[0], "paint 的颜色")?;
+            let Some(color) = normalize_color(raw) else {
+                return Err(fail(
+                    "INVALID_COLOR",
+                    format!("无法识别 paint 颜色 '{raw}'。"),
+                    "使用 #RGB/#RRGGBB 或常用颜色名。",
+                ));
+            };
+            let solid = as_solid(&args.pos[1], "paint 的 solid")?.clone();
+            Ok(Value::Painted(Arc::new(ColoredPart { solid, color })))
+        }
+        "scene" => {
+            no_kw(&args, "scene")?;
+            if args.pos.is_empty() {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "scene 至少需要一个 (paint 颜色 实体) 分件。",
+                    "例如 (scene (paint \"#111\" body) (paint \"#f00\" accent))。",
+                ));
+            }
+            let mut parts = Vec::with_capacity(args.pos.len());
+            for (index, value) in args.pos.iter().enumerate() {
+                match value {
+                    Value::Painted(part) => parts.push((**part).clone()),
+                    other => {
+                        return Err(fail(
+                            "TYPE_ERROR",
+                            format!(
+                                "scene 第 {} 个参数必须是 (paint 颜色 实体)，得到{}。",
+                                index + 1,
+                                other.describe()
+                            ),
+                            "scene 只接受 paint 产生的带颜色实体；先对每个分件调用 paint。",
+                        ))
+                    }
+                }
+            }
+            Ok(Value::Scene(Arc::new(parts)))
         }
         "edge-ids" | "face-ids" => {
             no_kw(&args, def.name)?;

@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.37.0）
+# Ling 语言规范（Ling 2 / LingMo v0.38.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -56,6 +56,8 @@ Ling 2 是**编译型功能图语言**：源码先编译为惰性、内容寻址
 (defun 名称 (参数...) 函数体...)       ; 顶层/part 函数；支持递归和函数值
 (use "路径")                    ; 编译期加载库；路径必须是字符串字面量
 (color 颜色)                     ; 设置模型级颜色
+(paint 颜色 实体)                 ; 给分件设置渲染颜色（不改变几何）
+(scene (paint 颜色 实体) ...)      ; 多材质分件场景
 (assert 条件 ["说明"])           ; 自检
 ```
 
@@ -139,6 +141,21 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 函数值/闭包依赖当前编译程序中的函数表；含函数值/闭包/函数调用的节点不会进入跨构建节点缓存。
 - 函数值和闭包不能序列化到参数/文件。
 
+### 3.2.3 分件颜色与 scene
+
+```ling
+(part "two-tone"
+  (scene
+    (paint "#4b5563" (box [80 50 20]))
+    (paint "#fb923c" (move [25 15 20] (box [30 20 5])))))
+```
+
+- `(paint 颜色 实体)` 返回带渲染颜色的分件；颜色用 `#RGB`/`#RRGGBB` 或常用颜色名，不改变几何。
+- `(scene (paint 颜色 实体) ...)` 把多个分件组合成多材质场景；最终结果可以是 `scene` 或单个 `paint`。
+- 渲染时每个分件的颜色写入顶点色（见 `mesh.colors`），最终 `model.parts` 列出分件颜色；`metrics`、体积、STEP 使用分件并集。
+- 当前材质仍是一个整体预设，不能按分件指定不同材质；`scene` 只处理渲染颜色，几何布尔仍应在 `paint` 之前完成。
+- `paint`/`scene` 不能用于布尔/变换等几何操作；它们是顶层渲染分组，不是新几何类型。
+
 ### 3.3 use 与路径
 
 - `(use "std")` 加载内置 `lib/std.ling`；`(use "mech")` 加载 `lib/mech.ling` 机械零件库；路径必须是字符串字面量（编译期库加载）。
@@ -221,6 +238,10 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
 - 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化，不含剖视或 GD&T。
 - OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与圆柱/锥形沉孔；`thread` 提供简化三角牙型内螺纹孔；`thread-rod` 提供简化外螺纹圆杆。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，以及中文上面/底面/前面/后面/左面/右面）；用户自定义命名尚未支持。
+
+### 分件颜色 / scene
+- `(paint 颜色 实体)` — 给分件设置渲染颜色
+- `(scene (paint 颜色 实体) ...)` — 多材质分件场景；渲染使用各分件颜色，metrics/STEP 使用并集
 
 ### ADT / 数据
 - `(variant "tag" field ...)` — 低层构造带标签的变体值；`datatype` 构造器调用会生成同样的值
@@ -317,7 +338,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 
 当前版本（Rust + Manifold 三角网格内核）：
 - 输出可制造性：STL/OBJ/工程图 SVG；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
-- 无多色装配；颜色是模型级。
+- 支持 `paint`/`scene` 分件颜色，但没有装配实例/多色装配树；材质仍是一个整体预设，不能按分件指定不同材质或贴图。
 - 无文字实体、无草图约束求解；装配层只有单点/单轴 `mate` 刚体对齐，没有装配图、零件实例引用和多约束求解器。
 - 参数 `:tol` 是 ± 长度元数据，写入 IR/模型 `params` 并在工程图参数表中展示；还不参与尺寸链分析或自动尺寸标注。
 - 精度为网格近似；圆/球用分段近似。

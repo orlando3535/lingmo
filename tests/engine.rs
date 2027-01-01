@@ -510,6 +510,50 @@ fn render_png_and_export() {
     .unwrap();
     assert_ne!(png, no_shadow, "ground shadow should alter the render");
 
+    let scene = build(
+        "\
+(part \"two-tone\"
+  (scene
+    (paint \"#ff0000\" (box [10 10 10]))
+    (paint \"#0000ff\" (move [20 0 0] (box [10 10 10])))))",
+    );
+    assert_eq!(scene.result["model"]["multiColor"], true);
+    assert_eq!(scene.result["model"]["parts"].as_array().unwrap().len(), 2);
+    let scene_image = render_view(
+        &scene.mesh,
+        &RenderOptions {
+            view: "iso".to_string(),
+            width: 320,
+            height: 240,
+            ..RenderOptions::default()
+        },
+    )
+    .unwrap();
+    let red_pixels = scene_image
+        .rgba
+        .chunks_exact(4)
+        .filter(|pixel| {
+            pixel[3] == 255
+                && pixel[0] as i32 > pixel[1] as i32 + 25
+                && pixel[0] as i32 > pixel[2] as i32 + 25
+        })
+        .count();
+    let blue_pixels = scene_image
+        .rgba
+        .chunks_exact(4)
+        .filter(|pixel| {
+            pixel[3] == 255
+                && pixel[2] as i32 > pixel[0] as i32 + 25
+                && pixel[2] as i32 > pixel[1] as i32 + 25
+        })
+        .count();
+    assert!(
+        red_pixels > 20 && blue_pixels > 20,
+        "scene should render both red and blue parts (red={red_pixels}, blue={blue_pixels})"
+    );
+    let bad_scene = failure("(part \"bad\" (scene (box [10 10 10])))");
+    assert_eq!(error_code(&bad_scene), "TYPE_ERROR");
+
     let stl = lingmo::export::export_mesh(&success.mesh, "stl", "p").unwrap();
     assert_eq!(stl.data.len(), 84 + success.mesh.triangle_count() * 50);
     let obj = lingmo::export::export_mesh(&success.mesh, "obj", "p").unwrap();

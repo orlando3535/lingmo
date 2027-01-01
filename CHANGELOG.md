@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.38.0 — Per-part colors with paint/scene
+
+- Added `(paint color solid)` and `(scene (paint color solid) ...)` for per-part render colors.
+- `Value` gains `Painted` and `Scene`; `scene` builds a multi-color render scene while metrics/STEP use the union of the part solids.
+- `Mesh` gains optional per-vertex colors; the model concatenates part meshes into a colored render mesh and records `model.parts` / `model.multiColor`.
+- The renderer selects base color per triangle from vertex colors (material preset remains global).
+- Added `examples/two-tone.ling`; extended render tests to verify both colors appear and invalid scene input is rejected; OCCT builds the example.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: per-part material presets (not just color), textures/UV, HDRI/IBL, and an actual Blender comparison benchmark.
+
 ## 0.37.0 — Environment presets and background gradient control
 
 - Added environment presets `studio` (default), `soft`, `dark` and `none`; they control the procedural reflection environment (sky/floor gradient, key/fill/rim softboxes and gains).

@@ -40,6 +40,8 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 (use "std")                     ; 编译期加载库；路径必须是字符串字面量
 (part "model-name" ... )        ; 命名模型；最后一条几何表达式为结果
 (color "#ffaa00")               ; 设置模型颜色；也支持 orange、silver 等常用名
+(paint "#ffaa00" solid)         ; 给分件设置渲染颜色（不改变几何）
+(scene (paint "#111" body) (paint "#f00" accent)) ; 多材质分件场景
 (assert cond "失败说明")         ; 自检；失败时返回 ASSERTION_FAILED
 ```
 
@@ -154,6 +156,14 @@ ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export`；工程图用 `--format svg` / `format=svg` |
 
 OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔、圆柱沉孔和锥形沉孔；`thread` 提供简化三角牙型内螺纹孔，`thread-rod` 提供简化外螺纹圆杆（均仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID、索引和语义名称（top/bottom/front/back/left/right，x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；ID 仅在同一构建内有效，用户自定义命名未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
+
+### 分件颜色 / scene
+| 写法 | 说明 |
+|---|---|
+| `(paint "#4b5563" solid)` | 给分件设置渲染颜色；颜色用 `#RGB/#RRGGBB` 或常用颜色名，不改变几何 |
+| `(scene (paint "#111" body) (paint "#f00" accent))` | 多材质分件场景；渲染使用各分件颜色，metrics/STEP 使用分件并集 |
+
+当前材质仍是一个整体预设，不能按分件指定不同材质；几何布尔应在 `paint` 之前完成。`paint`/`scene` 不是新的几何类型，不能传给布尔/变换操作。
 
 ### ADT / 数据
 | 写法 | 说明 |
@@ -327,7 +337,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 
 ## 7. 约定与限制
 
-- 颜色是**模型级**属性；目前不做多色装配。
+- 颜色支持模型级 `color` 和分件级 `paint`/`scene`；但没有装配实例/多色装配树，材质仍是一个整体预设。
 - **装配配合**：`mate` 是单点/单轴刚体对齐，适合把一个零件的某个点/方向摆到目标位置；它不是装配图求解器，不能自动处理多个相互冲突的配合。
 - **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params`、IR 和工程图参数表中；目前不会自动做尺寸链分析或把公差标注到具体尺寸线上。
 - 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、thread-rod、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移和 HLR project；普通截面的 2D hull 仍用 Manifold，原生截面的 2D hull 暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名与中文方向别名）；用户自定义命名尚未实现。

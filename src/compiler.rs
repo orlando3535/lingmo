@@ -233,7 +233,10 @@ impl<'a> Compiler<'a> {
                 .unwrap_or(true)
         };
         match kind {
-            NodeKind::Const(value) => !matches!(value, Value::Function { .. }),
+            NodeKind::Const(value) => !matches!(
+                value,
+                Value::Function { .. } | Value::Painted(_) | Value::Scene(_)
+            ),
             NodeKind::Param(_)
             | NodeKind::FunctionRef(_)
             | NodeKind::Closure { .. }
@@ -409,7 +412,7 @@ impl<'a> Compiler<'a> {
                 Value::Bool(_) => Type::Bool,
                 Value::Str(_) => Type::Str,
                 Value::Vector(_) => Type::Vector,
-                Value::Solid(_) => Type::Solid,
+                Value::Solid(_) | Value::Painted(_) | Value::Scene(_) => Type::Solid,
                 Value::Section(_) => Type::Section,
                 Value::Function { .. } => Type::Any,
                 Value::Null => Type::Null,
@@ -1915,7 +1918,9 @@ fn homogeneous_geometry_type(types: &[Type]) -> Type {
 fn infer_op_type(name: &str, pos: &[Type], _kw: &[Type]) -> Type {
     match name {
         "box" | "cube" | "cylinder" | "cone" | "sphere" | "torus" | "extrude" | "revolve"
-        | "loft" | "sweep" | "hole" | "thread" | "thread-rod" | "mate" => Type::Solid,
+        | "loft" | "sweep" | "hole" | "thread" | "thread-rod" | "mate" | "paint" | "scene" => {
+            Type::Solid
+        }
         "square" | "circle" | "poly" | "polygon" => Type::Section,
         "import-step" | "step" => Type::Solid,
         "union" | "subtract" | "difference" | "cut" | "intersect" | "intersection" | "hull" => {
