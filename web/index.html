@@ -49,6 +49,8 @@
           </div>
           <textarea id="source-editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="在这里输入 Ling 2 源码…"></textarea>
           <div class="editor-actions">
+            <button id="import-asset-btn" class="ghost" type="button" title="上传 OBJ/GLB 并插入到第一个 scene">导入资产</button>
+            <input id="asset-file" type="file" accept=".obj,.glb" hidden />
             <button id="clear-btn" class="ghost" type="button">清空</button>
             <button id="run-btn-inline" class="secondary" type="button">运行当前源码</button>
           </div>

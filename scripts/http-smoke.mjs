@@ -1,6 +1,7 @@
 // HTTP smoke test for a running LingMo server.
 // Usage: node scripts/http-smoke.mjs [baseUrl]
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 
 const base = (process.argv[2] || 'http://127.0.0.1:4317').replace(/\/$/, '');
 
@@ -238,6 +239,47 @@ assert(
   'GLB mesh scene with split nodes',
 );
 console.log('mesh scene:', glbRun.model.parts.length, 'parts (CAD + split GLB)');
+
+const noHeader = await fetch(`${base}/api/assets`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: '{}',
+});
+assert(noHeader.status === 403, 'asset upload should require the workbench header');
+
+const badType = await fetch(`${base}/api/assets`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-LingMo-UI': '1' },
+  body: JSON.stringify({ name: 'notes.txt', data: 'aGVsbG8=' }),
+});
+assert(badType.status === 400, 'asset upload should reject unsupported extensions');
+
+const upload = await fetch(`${base}/api/assets`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-LingMo-UI': '1' },
+  body: JSON.stringify({
+    name: 'node-transform.glb',
+    data: readFileSync('examples/assets/node-transform.glb').toString('base64'),
+  }),
+});
+const uploadJson = await upload.json();
+assert(
+  upload.ok && uploadJson.ok && uploadJson.path.startsWith('out/uploads/') && uploadJson.kind === 'glb',
+  'asset upload',
+);
+const uploadedRun = await fetch(`${base}/api/run`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    source: `(part "uploaded" (import-glb "${uploadJson.path}" :split true))`,
+  }),
+});
+const uploadedRunJson = await uploadedRun.json();
+assert(
+  uploadedRunJson.ok && uploadedRunJson.model.parts.length === 2,
+  'uploaded GLB should run and split',
+);
+console.log('upload:', uploadJson.path, uploadJson.bytes, 'bytes; split parts', uploadedRunJson.model.parts.length);
 
 const mock = createServer((request, response) => {
   let body = '';

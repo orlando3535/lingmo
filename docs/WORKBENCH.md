@@ -1,4 +1,4 @@
-# LingMo CG 工作台（v0.46.0）
+# LingMo CG 工作台（v0.47.0）
 
 LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工作台：
 
@@ -12,6 +12,7 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 
 - 示例项目列表：从 `/api/examples` 读取 14 个示例，点击后加载源码并运行；其中 `cg-scene` 演示 OBJ 角色 + 参数化底座，`cg-scene-glb` 演示 `:split true` 的 GLB 角色对象 + 参数化底座。
 - Ling 源码编辑：可编辑完整 `.ling` 文件，`Ctrl+Enter` 或“运行”按钮构建模型。
+- 本地资产上传：点击“导入资产”选择 `.glb`/`.obj`；上传到 `out/uploads/` 后自动把 import 片段插入第一个 `scene` 并重跑。服务端要求 `X-LingMo-UI: 1` 头，单文件上限 32 MB，文件名会被清洗；源码没有 `scene` 时片段复制到剪贴板。
 - 3D 视口：Three.js 轨道控制、ISO/前/顶/右视图、网格、边线、转台旋转、选中分件颜色（逐顶点颜色）。
 - 网格资产：`import-obj` / `import-glb` 导入 OBJ/GLB 角色/道具，可与 `paint` 的 CAD 分件组成 `scene`；GLB 支持节点层级与 TRS/matrix 变换；`:split true` 按节点生成带父级路径的命名分件，`scene` 会展开这些分件；界面分件列表显示名称、颜色、材质和 `CAD 实体` / `网格资产` 类型。当前仍是平坦列表，不是可编辑树形层级。
 - 参数面板：列出模型 `param`；修改数值/布尔/字符串/向量后自动带 `params` 重跑。`cg-scene` / `cg-scene-glb` 的 `robot-turn`、`robot-z` 可实时调整角色朝向和高度。当前是参数编辑，不是 3D 变换 gizmo。
@@ -19,13 +20,15 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 - 模型检查器：体积、表面积、三角面数、分件数量/颜色/材质、警告、包围盒。
 - 渲染面板：材质、环境、颜色、背景、地面阴影、背景渐变、宽高；可导出单帧 PNG 或 360° 转台拼图，预览直接显示在右栏。
 - AI 助手：支持 DeepSeek、通义千问（DashScope 兼容模式）、智谱 GLM、Kimi/Moonshot 和自定义 OpenAI-compatible 端点；由本地 `/api/ai/chat` 转发，生成 Ling 源码后可自动运行。
-- 文件安全：UI 资源由二进制内嵌，不依赖外部 CDN；AI Key 由浏览器 localStorage 保存，使用共享电脑时请自行清理。
+- 文件安全：UI 资源由二进制内嵌，不依赖外部 CDN；AI Key 由浏览器 localStorage 保存，使用共享电脑时请自行清理；上传资产写入 `out/uploads/`，扩展名限制为 `.glb`/`.obj` 并校验工作台请求头。
 
 ![CG 场景：OBJ 角色 + 参数化底座](assets/workbench-cg.png)
 
 ![CG 场景：GLB 角色 + 参数化底座](assets/workbench-glb.png)
 
 ![参数面板：调整 GLB 角色朝向](assets/workbench-params.png)
+
+![导入本地 GLB 资产并插入 scene](assets/workbench-upload.png)
 
 ## 国产模型
 

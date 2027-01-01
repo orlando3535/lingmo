@@ -1,6 +1,6 @@
 # LingMo 路线图与当前状态
 
-更新：v0.46.0
+更新：v0.47.0
 
 ## 当前状态
 
@@ -25,7 +25,8 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 - v0.43 GLB 网格资产导入：`import-glb` 支持 glTF 2.0 节点层级、TRS/matrix、Y-up→Z-up 和三角形索引；忽略材质/纹理/UV/骨骼/动画/压缩；
 - v0.44 工作台参数面板：读取模型 `param`，修改数值/布尔/字符串/向量后自动带 `params` 重跑；CG 示例提供可调的角色朝向与高度；
 - v0.45 GLB 导出：单节点 glTF 2.0 二进制，带法线/逐顶点颜色，Z-up→Y-up，mm 单位写入 extras；CLI/HTTP/MCP/工作台下载统一支持；
-- v0.46 GLB 节点拆分：`import-glb :split true` 按节点返回带父级路径的平坦命名分件，`scene` 可展开拆分场景；机器人资产拆成 head/torso/arms/legs。
+- v0.46 GLB 节点拆分：`import-glb :split true` 按节点返回带父级路径的平坦命名分件，`scene` 可展开拆分场景；机器人资产拆成 head/torso/arms/legs；
+- v0.47 工作台资产上传：`POST /api/assets` 接受本机 OBJ/GLB base64，写入 `out/uploads/`；UI 把 import 片段插入第一个 `scene` 并重跑。
 
 当前不是完整替代 SolidWorks 的高端 CAD，也没有通用雕刻/动画能力。精确/近似边界见 README 的“当前限制”。
 

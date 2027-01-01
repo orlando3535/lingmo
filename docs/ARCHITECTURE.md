@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.46.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.47.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -168,7 +168,7 @@ enum Value {
 - 输出 A4 横向 420×297 mm SVG：图框、标题栏、总体投影尺寸、参数 `:tol` 表；OCCT 隐藏线以虚线绘制，曲线离散化，不含剖面线/GD&T。
 
 ### 服务端（可选）
-- `server.rs`：`tiny_http` 服务端，每个请求一个线程；`Store`（Mutex + LRU 32）。同时提供 `/api/*` 和 `/` 的本地 CG 工作台。工作台由 `web/` 源码通过 `include_str!` 内嵌进二进制，不依赖外部 CDN。
+- `server.rs`：`tiny_http` 服务端，每个请求一个线程；`Store`（Mutex + LRU 32）。同时提供 `/api/*` 和 `/` 的本地 CG 工作台；`POST /api/assets` 接受带 `X-LingMo-UI` 头的 base64 OBJ/GLB 上传，写入 `out/uploads/`。工作台由 `web/` 源码通过 `include_str!` 内嵌进二进制，不依赖外部 CDN。
 - 本地 CG 工作台：左侧示例/源码编辑，中间 Three.js 3D 视口，右侧参数/模型/渲染/AI 检查器；参数面板把编辑后的 `params` 重新提交 `/api/run`；AI 面板通过 `/api/ai/chat` 转发 OpenAI-compatible 请求。
 - `server.rs` 对父进程传入的 AI Base URL 和 Key 做最小校验；Key 不写入磁盘/日志。
 - `mcp.rs`：stdio 行分隔 JSON-RPC；有会话状态（源码、参数、上次成功模型）。

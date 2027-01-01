@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use base64::Engine as _;
 use serde_json::{json, Value as JsonValue};
 use tiny_http::{Header, Request, Response, Server, StatusCode};
 
@@ -112,16 +114,157 @@ fn chat_content(value: &JsonValue) -> String {
     String::new()
 }
 
-fn handle_ai_chat(mut request: Request) {
-    let from_workbench = request.headers().iter().any(|header| {
+fn from_workbench(request: &Request) -> bool {
+    request.headers().iter().any(|header| {
         header
             .field
             .as_str()
             .as_str()
             .eq_ignore_ascii_case("x-lingmo-ui")
             && header.value.as_str() == "1"
-    });
-    if !from_workbench {
+    })
+}
+
+fn handle_asset_upload(mut request: Request) {
+    const MAX_ASSET_BYTES: usize = 32 * 1024 * 1024;
+    if !from_workbench(&request) {
+        send_json(
+            request,
+            403,
+            &json!({ "ok": false, "error": "资产上传只接受本地工作台请求（缺少 X-LingMo-UI 头）。" }),
+        );
+        return;
+    }
+    let parsed = match read_json_body(&mut request, 48_000_000) {
+        Ok(value) => value,
+        Err(message) => {
+            send_json(request, 400, &json!({ "ok": false, "error": message }));
+            return;
+        }
+    };
+    let raw_name = parsed["name"].as_str().unwrap_or("asset");
+    let Some(encoded) = parsed["data"].as_str() else {
+        send_json(
+            request,
+            400,
+            &json!({ "ok": false, "error": "缺少 base64 编码的 data 字段。" }),
+        );
+        return;
+    };
+    let bytes = match base64::engine::general_purpose::STANDARD.decode(encoded) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            send_json(
+                request,
+                400,
+                &json!({ "ok": false, "error": format!("资产数据不是合法 base64：{error}") }),
+            );
+            return;
+        }
+    };
+    if bytes.is_empty() {
+        send_json(
+            request,
+            400,
+            &json!({ "ok": false, "error": "资产文件为空。" }),
+        );
+        return;
+    }
+    if bytes.len() > MAX_ASSET_BYTES {
+        send_json(
+            request,
+            413,
+            &json!({ "ok": false, "error": "资产文件超过 32 MB 上限。" }),
+        );
+        return;
+    }
+    let (stem, extension) = match safe_asset_name(raw_name) {
+        Ok(value) => value,
+        Err(message) => {
+            send_json(request, 400, &json!({ "ok": false, "error": message }));
+            return;
+        }
+    };
+    let uploads = find_package_root().join("out").join("uploads");
+    if let Err(error) = fs::create_dir_all(&uploads) {
+        send_json(
+            request,
+            500,
+            &json!({ "ok": false, "error": format!("无法创建上传目录：{error}") }),
+        );
+        return;
+    }
+    let mut candidate = uploads.join(format!("{stem}.{extension}"));
+    let mut suffix = 2u32;
+    while candidate.exists() {
+        candidate = uploads.join(format!("{stem}-{suffix}.{extension}"));
+        suffix += 1;
+    }
+    if let Err(error) = fs::write(&candidate, &bytes) {
+        send_json(
+            request,
+            500,
+            &json!({ "ok": false, "error": format!("写入资产失败：{error}") }),
+        );
+        return;
+    }
+    let stored_name = candidate
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("asset");
+    send_json(
+        request,
+        200,
+        &json!({
+            "ok": true,
+            "name": stored_name,
+            "path": format!("out/uploads/{stored_name}"),
+            "kind": extension,
+            "bytes": bytes.len()
+        }),
+    );
+}
+
+fn safe_asset_name(raw: &str) -> Result<(String, String), String> {
+    let file_name = raw
+        .rsplit(|character| character == '/' || character == '\\')
+        .next()
+        .unwrap_or(raw);
+    let path = Path::new(file_name);
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if extension != "glb" && extension != "obj" {
+        return Err("工作台只支持上传 .glb 或 .obj 网格资产。".to_string());
+    }
+    let safe_stem: String = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("asset")
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut safe_stem = if safe_stem.trim_matches('_').is_empty() {
+        "asset".to_string()
+    } else {
+        safe_stem
+    };
+    if safe_stem.len() > 80 {
+        safe_stem.truncate(80);
+    }
+    Ok((safe_stem, extension))
+}
+
+fn handle_ai_chat(mut request: Request) {
+    if !from_workbench(&request) {
         send_json(
             request,
             403,
@@ -369,6 +512,11 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
             ),
             None => send_error(request, 404, "NO_EXAMPLE", "找不到这个示例。"),
         }
+        return;
+    }
+
+    if method == "POST" && path == "/api/assets" {
+        handle_asset_upload(request);
         return;
     }
 

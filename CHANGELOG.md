@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.47.0 — Workbench asset upload
+
+- Added `POST /api/assets` for local `.glb` / `.obj` uploads:
+  - JSON body with `name` and base64 `data`;
+  - requires `X-LingMo-UI: 1` (same local-workbench guard as `/api/ai/chat`);
+  - 32 MB decoded / 48 MB body limits;
+  - extension allowlist, filename sanitization, collision suffixes and writes under `out/uploads/`;
+  - returns a relative `out/uploads/...` path usable by `import-glb` / `import-obj`.
+- Workbench source panel now has an “导入资产 / Import asset” button:
+  - uploads the selected file and inserts an import form into the first `(scene ...)`;
+  - if the source is empty, creates an asset scene; if there is no scene, copies the snippet to the clipboard instead of corrupting the source;
+  - re-runs the model after insertion.
+- HTTP smoke now checks the workbench header guard, extension rejection, upload, and running an uploaded split GLB.
+- Tests: 63 cargo tests; server smoke and Playwright updated. Still open: FBX/external glTF, editable tree hierarchy, transform gizmo, rigging/animation, UVs/node materials.
+
 ## 0.46.0 — GLB node splitting
 
 - Added `(import-glb "model.glb" :split true)`: returns a `Scene` of named parts, one per glTF node with geometry; names include the parent path (for example `robot/head`).

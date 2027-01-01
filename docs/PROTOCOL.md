@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.46.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.47.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -42,6 +42,19 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/examples/<name>`
 返回 `{"ok":true,"name":...,"title":...,"source":"..."}`。
+
+### `POST /api/assets`
+
+本地上传 `.glb`/`.obj` 网格资产，供后续 `import-glb` / `import-obj` 使用。必须带 `X-LingMo-UI: 1`（与 `/api/ai/chat` 相同的本机工作台校验），否则 403。请求体是 JSON：
+
+```json
+{"name": "character.glb", "data": "<base64>"}
+```
+
+- `data` 是文件内容的 base64；解码后上限 32 MB，请求体上限 48 MB。
+- 扩展名只接受 `.glb`/`.obj`；文件名只保留安全字符，保存到 `<包根>/out/uploads/<name>[-N].<ext>`，不覆盖已有文件。
+- 成功返回相对路径和字节数，例如 `{"ok":true,"name":"character.glb","path":"out/uploads/character.glb","kind":"glb","bytes":12345}`。
+- 该相对路径可由 `import-glb` / `import-obj` 解析；HTTP 不直接暴露任意文件下载。
 
 ### `POST /api/run`
 请求：

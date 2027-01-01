@@ -670,6 +670,139 @@ async function runSource() {
   }
 }
 
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('读取资产文件失败。'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function findSceneClose(source) {
+  let index = 0;
+  let inString = false;
+  let inComment = false;
+  let depth = 0;
+  let sceneDepth = 0;
+  while (index < source.length) {
+    const character = source[index];
+    if (inComment) {
+      if (character === '\n') inComment = false;
+      index += 1;
+      continue;
+    }
+    if (inString) {
+      if (character === '\\') {
+        index += 2;
+        continue;
+      }
+      if (character === '"') inString = false;
+      index += 1;
+      continue;
+    }
+    if (character === ';') {
+      inComment = true;
+      index += 1;
+      continue;
+    }
+    if (character === '"') {
+      inString = true;
+      index += 1;
+      continue;
+    }
+    if (character === '(') {
+      depth += 1;
+      if (sceneDepth === 0 && source.startsWith('scene', index + 1)) {
+        const next = source[index + 6] || '';
+        if (!/[A-Za-z0-9_-]/.test(next)) sceneDepth = depth;
+      }
+      index += 1;
+      continue;
+    }
+    if (character === ')') {
+      if (sceneDepth > 0 && depth === sceneDepth) return index;
+      depth -= 1;
+      index += 1;
+      continue;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+function insertSceneChild(source, snippet) {
+  const close = findSceneClose(source);
+  if (close < 0) return null;
+  const lineStart = source.lastIndexOf('\n', close - 1) + 1;
+  const indentMatch = source.slice(lineStart, close).match(/^\s*/);
+  const indent = indentMatch ? indentMatch[0] : '';
+  const before = source.slice(0, close).replace(/\s*$/, '');
+  return `${before}\n${indent}  ${snippet}\n${indent}${source.slice(close)}`;
+}
+
+async function uploadAssetFile(file) {
+  const MAX_BYTES = 32 * 1024 * 1024;
+  if (!file) return;
+  if (!/\.(obj|glb)$/i.test(file.name)) {
+    showToast('只支持上传 .obj 或 .glb 网格资产。', true);
+    return;
+  }
+  if (file.size > MAX_BYTES) {
+    showToast('资产文件超过 32 MB 上限。', true);
+    return;
+  }
+  setStatus('正在上传资产…');
+  try {
+    const base64 = await readFileAsBase64(file);
+    const data = await fetchJson('/api/assets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-LingMo-UI': '1' },
+      body: JSON.stringify({ name: file.name, data: base64 }),
+    });
+    if (!data.ok) throw new Error(data.error || data.errors?.[0]?.message || '上传资产失败。');
+    const stem = data.name.replace(/\.[^.]+$/, '');
+    const importFunction = data.kind === 'obj' ? 'import-obj' : 'import-glb';
+    const snippet = `(${importFunction} "${data.path}" :name "${stem}" :color "#60a5fa" :material "glossy")`;
+    const editor = $('source-editor');
+    let nextSource = insertSceneChild(editor.value, snippet);
+    if (nextSource === null && !editor.value.trim()) {
+      nextSource = `(part "asset-scene"\n  (scene\n    ${snippet}))`;
+    }
+    if (nextSource !== null) {
+      state.paramOverrides = {};
+      editor.value = nextSource;
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+      showToast(`已上传 ${data.name}，并插入到第一个 scene。`);
+      await runSource();
+    } else {
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(snippet);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+      showToast(
+        copied
+          ? `已上传 ${data.name}；当前源码没有 (scene ...)，import 片段已复制到剪贴板。`
+          : `已上传 ${data.name}；当前源码没有 (scene ...)，请手动添加 import 片段。`,
+        true,
+      );
+      setStatus(`资产已上传：${data.path}`, 'ok');
+    }
+  } catch (error) {
+    showToast(`上传资产失败：${error.message}`, true);
+    setStatus('资产上传失败', 'error');
+  } finally {
+    $('asset-file').value = '';
+  }
+}
+
 function setStatusRight(data) {
   const metrics = data.model?.metrics;
   if (!metrics) return;
@@ -939,6 +1072,11 @@ async function bootstrap() {
 
   $('run-btn').addEventListener('click', runSource);
   $('run-btn-inline').addEventListener('click', runSource);
+  $('import-asset-btn').addEventListener('click', () => $('asset-file').click());
+  $('asset-file').addEventListener('change', () => {
+    const file = $('asset-file').files?.[0];
+    if (file) uploadAssetFile(file);
+  });
   $('clear-btn').addEventListener('click', () => {
     state.paramOverrides = {};
     $('source-editor').value = '';
