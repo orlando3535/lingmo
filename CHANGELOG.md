@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.29.0 — Countersunk holes and more mechanical parts
+
+- Added tapered countersink support to `hole`: `:csink [opening-radius depth]` (alias `:countersink`); it is mutually exclusive with `:cbore`.
+- The countersink cutter is a cone frustum from the opening radius down to the hole radius, subtracted using the same OCCT/Manifold solid path as `:cbore`; both kernels support it.
+- Added `hex-nut` (regular hexagonal prism with through bore) and `keyed-shaft` (round shaft with a rectangular through keyway) to `lib/mech.ling`, with `assert` checks and `:tol` metadata.
+- Extended hole tests on both kernels and added the new mechanical components to engine and OCCT libraries tests.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: generics/static type parameters, 2D hull, user-defined topology names, full assembly solver, sections/GD&T, standard/external threads.
+
 ## 0.28.0 — Semantic topology-name selection
 
 - `fillet` and `chamfer` now accept `:face-name` and `:edge-name` selectors in addition to direction/normal/point/ID/index selectors.

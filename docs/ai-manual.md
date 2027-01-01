@@ -109,7 +109,7 @@ ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
 | `(revolve profile :angle 360 :seg 64)` | 绕 Y 轴旋转，结果 Z 为高度；截面 x=半径、y=高度 |
 | `(loft sec0 sec1 ... :z [z0 z1 ...] :ruled false)` | 多截面放样；当前 OCCT 仅支持单轮廓截面，带孔/多轮廓返回 `KERNEL_UNSUPPORTED` |
 | `(sweep profile :path [[x y z] ...] :frame "fixed" :up [0 0 1])` | 沿三维折线路径扫掠；当前限单轮廓截面，`:frame` 支持 fixed/torsion/up |
-| `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth])` | 钻孔；`:at` 开口点，`:axis` 外法线；支持盲孔、通孔、沉孔 |
+| `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth] :csink [r depth])` | 钻孔；`:at` 开口点，`:axis` 外法线；支持盲孔、通孔、圆柱沉孔 `:cbore` 与锥形沉孔 `:csink`（二选一） |
 | `(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)` | 简化三角牙型内螺纹孔；仅 OCCT；不是 ISO 公差认证螺纹 |
 
 ### 布尔
@@ -152,7 +152,7 @@ ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export`；工程图用 `--format svg` / `format=svg` |
 
-OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID、索引和语义名称（top/bottom/front/back/left/right，x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；ID 仅在同一构建内有效，用户自定义命名未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
+OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔、圆柱沉孔和锥形沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID、索引和语义名称（top/bottom/front/back/left/right，x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；ID 仅在同一构建内有效，用户自定义命名未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
 
 ### ADT / 数据
 | 写法 | 说明 |
@@ -229,7 +229,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
   (param h 42)
   (enclosure :w w :d d :h h :wall 2.4 :floor 2.4 :radius 4))
 ```
-标准库组件：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`。机械零件库：`(use "mech")` 后可用 `flange`、`shaft`、`bushing`、`spacer`、`washer`；参数可写 `:tol 0.1` 表示 ± 工程公差元数据。可通过 `ling_examples` 查看完整示例。
+标准库组件：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`。机械零件库：`(use "mech")` 后可用 `flange`、`shaft`、`bushing`、`spacer`、`washer`、`hex-nut`、`keyed-shaft`；参数可写 `:tol 0.1` 表示 ± 工程公差元数据。可通过 `ling_examples` 查看完整示例。
 
 ---
 

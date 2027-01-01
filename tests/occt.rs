@@ -124,6 +124,8 @@ fn occt_standard_library_examples_build() {
         "(use \"std\") (part \"g\" (gear :teeth 12 :r 25 :tooth-h 6 :tooth-w 5 :t 6 :bore 8))",
         "(use \"std\") (part \"b\" (bracket :w 80 :d 60 :h 70 :t 6 :hole-d 6 :hole-inset 14 :radius 0))",
         "(use \"mech\") (part \"f\" (flange :od 80 :bore 30 :thickness 8 :bolt-circle 60 :bolt-count 6 :bolt-d 8))",
+        "(use \"mech\") (part \"n\" (hex-nut :af 10 :thickness 4 :bore 5))",
+        "(use \"mech\") (part \"k\" (keyed-shaft :d 20 :length 60 :key-w 6 :key-depth 3))",
     ] {
         let success = build(source);
         assert!(volume(&success) > 0.0, "source: {source}");
@@ -487,6 +489,13 @@ fn occt_hole_feature() {
         (volume(&cbore) - 7462.787645).abs() < 2e-2,
         "counterbore volume {}",
         volume(&cbore)
+    );
+    let csink =
+        build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20] :csink [6 3]))");
+    assert!(
+        (volume(&csink) - 7604.159327).abs() < 0.1,
+        "countersink volume {}",
+        volume(&csink)
     );
     let side =
         build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [20 10 10] :axis [1 0 0]))");

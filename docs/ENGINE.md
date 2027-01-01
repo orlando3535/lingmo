@@ -28,6 +28,7 @@
 0.26.0 支持块内函数前向引用/互递归：编译顶层/part 块时先扫描 `defun` 并在函数表注册占位，随后按顺序编译函数体；`compiled_functions` 防止重复定义。  
 0.27.0 加入真正的闭包：函数/lambda 体拥有独立 `frame_id`；lambda 编译时把当前帧可见的局部绑定分配为捕获参数槽，生成 `Closure` 节点按值捕获实际用到的源节点。函数调用帧 = 显式参数 + 捕获值，支持返回闭包和嵌套 lambda。  
 0.28.0 加入语义名称选择：`fillet`/`chamfer` 支持 `:face-name` 与 `:edge-name`；名称解析为法线或轴向并复用既有 `FacesNormal`/`EdgesParallel` 选择器，不改变内核 ABI。  
+0.29.0 加入锥形沉孔 `:csink`（与 `:cbore` 互斥），并在 `lib/mech.ling` 增加 `hex-nut` 与 `keyed-shaft` 参数化零件。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -115,7 +116,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-29|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-30|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 

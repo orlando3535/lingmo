@@ -1,6 +1,6 @@
 # LingMo 路线图与当前状态
 
-更新：v0.28.0
+更新：v0.29.0
 
 ## 当前状态
 
@@ -16,7 +16,7 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 - 按方向/法线/最近点/ID/索引以及语义名称（top/bottom/front/back/left/right 等）选择边面；
 - 单点/单轴 `mate` 装配对齐原语（OCCT 与 Manifold）；
 - 参数 `:tol` ± 长度公差元数据（模型 `params` 与 IR JSON）；
-- `lib/mech.ling` 机械零件库（法兰、阶梯轴、带法兰套筒、隔套、垫圈）；
+- `lib/mech.ling` 机械零件库（法兰、阶梯轴、带法兰套筒、隔套、垫圈、六角螺母、键槽轴）；
 - 三视图工程图 SVG（TOP/FRONT/RIGHT、A4 图框、标题栏、尺寸、参数公差表；OCCT 含虚线隐藏线）；
 - 无头渲染、360° 转台、MCP/HTTP/CLI、照片/视频重建技能与标准组件库。
 

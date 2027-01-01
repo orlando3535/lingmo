@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.28.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.29.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -77,7 +77,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
     (union slab lip back)))
 ```
 
-The standard library in `lib/std.ling` includes `enclosure`, `phone-stand`, `bracket`, `cup` and `gear`; `lib/mech.ling` adds `flange`, `shaft`, `bushing`, `spacer` and `washer`. Parameters accept `:tol 0.1` (or `:tol 0.1mm`) symmetric tolerance metadata, exposed in model `params` and IR JSON.
+The standard library in `lib/std.ling` includes `enclosure`, `phone-stand`, `bracket`, `cup` and `gear`; `lib/mech.ling` adds `flange`, `shaft`, `bushing`, `spacer`, `washer`, `hex-nut` and `keyed-shaft`. Parameters accept `:tol 0.1` (or `:tol 0.1mm`) symmetric tolerance metadata, exposed in model `params` and IR JSON.
 
 ## Photo/video → 360° reconstruction
 

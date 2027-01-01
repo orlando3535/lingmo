@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.28.0）
+# Ling 语言规范（Ling 2 / LingMo v0.29.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -143,7 +143,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 
 - `(use "std")` 加载内置 `lib/std.ling`；`(use "mech")` 加载 `lib/mech.ling` 机械零件库；路径必须是字符串字面量（编译期库加载）。
 - 相对路径相对于当前文件；裸名称先查找 `lib/<name>.ling`，再查找模型目录 / 包目录。
-- 内置组件：`std` 提供 `enclosure`、`phone-stand`、`bracket`、`cup`、`gear`；`mech` 提供 `flange`、`shaft`、`bushing`、`spacer`、`washer`。
+- 内置组件：`std` 提供 `enclosure`、`phone-stand`、`bracket`、`cup`、`gear`；`mech` 提供 `flange`、`shaft`、`bushing`、`spacer`、`washer`、`hex-nut`、`keyed-shaft`。
 - 只能读取允许的根目录：包根、模型目录、模块目录；越界返回 `LOAD_FORBIDDEN`。
 - 循环引用返回 `USE_CYCLE`。
 - 单文件上限 2 MB；依赖文件数上限 64。
@@ -162,7 +162,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `revolve` 绕 Y 轴旋转，输出以 Z 为高度轴：截面 x 是半径，y 是高度；轮廓必须在 x ≥ 0 一侧。
 - `loft` 依次用 `:z` 中的高度放置截面；截面先按二维坐标放在 z=0，再平移到各自高度。当前只支持单轮廓截面，带孔或多轮廓会报 `KERNEL_UNSUPPORTED`。
 - `sweep` 的二维截面先把法线对齐到路径首段切线，再平移到路径起点；`:path` 是三维折线，不能包含连续重复点。当前只支持单轮廓截面。`:frame` 为 `"fixed"`（默认，不旋转截面）、`"torsion"`（随曲率旋转）或 `"up"`（保持 `:up` 方向）。
-- `hole` 的 `:at` 是开口表面上的点，`:axis` 是指向实体外的表面法线；孔沿 `-axis` 进入材料。`:through true` 会按实体包围盒自动贯穿；盲孔使用 `:depth`；`:cbore [半径 深度]` 在开口处增加沉孔。
+- `hole` 的 `:at` 是开口表面上的点，`:axis` 是指向实体外的表面法线；孔沿 `-axis` 进入材料。`:through true` 会按实体包围盒自动贯穿；盲孔使用 `:depth`；`:cbore [半径 深度]` 在开口处增加圆柱沉孔，`:csink [开口半径 深度]` 增加锥形沉孔；两者不能同时使用。
 - `thread` 创建简化三角牙型的内螺纹孔：先切大径孔，再沿螺旋线并合三角牙型脊。`:r` 是大径，`:pitch` 是螺距，`:tooth` 是牙高（默认 `0.6 × pitch`）；`:at`/`:axis`/`:depth`/`:through` 与 `hole` 同义。它不是带公差的 ISO 认证螺纹；目前仅 OCCT 内核支持。
 - `mirror` 的向量是平面法线，镜像平面过原点。
 - `pattern` 的 `:step` 是相邻副本的平移；`ring` 的副本中心位于半径 `:radius` 的圆上，角度均分，默认 360°。
@@ -184,7 +184,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(revolve profile :angle 360 :seg 64)`
 - `(loft sec0 sec1 ... :z [z0 z1 ...] :ruled false)` — 至少 2 个单轮廓截面；`OCCT` 下构造 B-rep 放样实体
 - `(sweep profile :path [[x y z] ...] :frame "fixed" :up [0 0 1])` — 沿 3D 折线扫掠单轮廓截面；`OCCT` 下构造 B-rep 实体
-- `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth])` — 钻孔特征，支持盲孔、通孔与沉孔；OCCT 和 Manifold 均可用
+- `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth] :csink [r depth])` — 钻孔特征，支持盲孔、通孔、圆柱沉孔（`:cbore`）与锥形沉孔（`:csink`）；OCCT 和 Manifold 均可用
 - `(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)` — 简化内螺纹孔特征；仅 OCCT 内核可用
 
 ### 布尔 / 阵列 / 检查

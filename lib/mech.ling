@@ -85,3 +85,36 @@
   (subtract
     (cylinder :h thickness :r (/ od 2) :center true :seg seg)
     (cylinder :h (+ thickness 2) :r (/ id 2) :center true :seg seg)))
+
+(component hex-nut
+  (param af 10 "对边宽度" :tol 0.1)
+  (param thickness 4 "厚度" :tol 0.1)
+  (param bore 5 "中心孔径" :tol 0.05)
+  (param seg 64 "圆周分段")
+  (assert (> af 0) "hex-nut: 对边宽度必须大于 0")
+  (assert (> thickness 0) "hex-nut: 厚度必须大于 0")
+  (assert (> bore 0) "hex-nut: 中心孔径必须大于 0")
+  (assert (< bore af) "hex-nut: 中心孔径必须小于对边宽度")
+  (define r (/ af (sqrt 3)))
+  (define a (/ af 2))
+  (define profile
+    (poly [[r 0] [(/ r 2) a] [(/ (- r) 2) a] [(- r) 0] [(/ (- r) 2) (- a)] [(/ r 2) (- a)]]))
+  (hole (extrude profile :h thickness) :r (/ bore 2) :through true :at [0 0 thickness] :seg seg))
+
+(component keyed-shaft
+  (param d 20 "轴径" :tol 0.05)
+  (param length 60 "轴长" :tol 0.1)
+  (param key-w 6 "键槽宽度" :tol 0.05)
+  (param key-depth 3 "键槽深度" :tol 0.05)
+  (param seg 64 "圆周分段")
+  (assert (> d 0) "keyed-shaft: 轴径必须大于 0")
+  (assert (> length 0) "keyed-shaft: 轴长必须大于 0")
+  (assert (> key-w 0) "keyed-shaft: 键槽宽度必须大于 0")
+  (assert (> key-depth 0) "keyed-shaft: 键槽深度必须大于 0")
+  (assert (< key-w d) "keyed-shaft: 键槽宽度必须小于轴径")
+  (assert (< key-depth (/ d 2)) "keyed-shaft: 键槽深度必须小于半径")
+  (define r (/ d 2))
+  (define body (cylinder :h length :r r :center true :seg seg))
+  (define slot (box [(+ key-depth 2) key-w length]))
+  (define cutter (move [(- r key-depth) (- (/ key-w 2)) (- (/ length 2))] slot))
+  (subtract body cutter))

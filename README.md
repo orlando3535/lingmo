@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.28.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合、带虚线隐藏线的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.29.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、圆柱/锥形沉孔、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库（含六角螺母、键槽轴）、单点/单轴 `mate` 装配配合、带虚线隐藏线的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
 
 ---
 
@@ -66,7 +66,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 | **字节码执行层** | 功能图 IR 编译为按节点调用的字节码 VM；共享节点按内容哈希缓存，支持增量重算 |
 | **OCCT B-rep 内核** | 精确图元、布尔、倒圆/倒角、抽壳、原生截面、HLR 投影、STEP 读写、凸包和机械特征 |
 | **Manifold 回退内核** | 网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移；无需 OCCT 链接即可工作 |
-| **机械特征** | `hole` 盲孔/通孔/沉孔、简化 `thread`、独立 `loft`、3D 折线路径 `sweep`、`pattern`/`ring`，以及单点/单轴 `mate` 装配对齐 |
+| **机械特征** | `hole` 盲孔/通孔/圆柱沉孔/锥形沉孔、简化 `thread`、独立 `loft`、3D 折线路径 `sweep`、`pattern`/`ring`，以及单点/单轴 `mate` 装配对齐 |
 | **计算机辅助反馈** | 纯 Rust 软件光栅化、四视图 `sheet`、360° 转台、透明背景渲染；不需要浏览器或 GPU |
 | **工程图导出** | 基于内核 HLR 的 TOP/FRONT/RIGHT 三视图 SVG：A4 横向图框、标题栏、投影尺寸、参数公差表；OCCT 同时输出虚线隐藏线，曲线在 SVG 中离散化 |
 | **产品重建技能** | `product-360-reconstruct`：照片/视频抽帧、尺度判断、Ling 建模、对照视角、转台导出 |
@@ -99,7 +99,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - 函数：顶层/part `defun`、匿名 `lambda`、闭包、位置参数、函数名作为一等值、`(apply f ...)`、绑定调用 `(f ...)`、直接自递归、块内前向引用/互递归；函数体内的 lambda 捕获函数帧局部值，嵌套 lambda 可用
   - 实体：box/cube、cylinder、cone、sphere、torus
   - 截面：square、circle、poly，`extrude`（OCCT 下支持 `:twist/:scale/:div`）、`revolve`、`loft`、`sweep`、`slice`（OCCT 原生 Face 截面）
-  - 机械特征：`hole` 盲孔/通孔/沉孔（`:at` 开口点、`:axis` 外法线、`:cbore [r depth]`）；`thread` 简化三角牙型内螺纹孔（`:r`、`:pitch`、`:depth`/`:through`、`:tooth`）
+  - 机械特征：`hole` 盲孔/通孔/圆柱沉孔/锥形沉孔（`:at` 开口点、`:axis` 外法线、`:cbore [r depth]`、`:csink [r depth]`）；`thread` 简化三角牙型内螺纹孔（`:r`、`:pitch`、`:depth`/`:through`、`:tooth`）
   - 布尔：union、subtract、intersect、hull，2D/3D 同构
   - 变换：move、rotate、scale、mirror
   - 装配：`mate` 单点/单轴刚体对齐（`:from`/`:axis`/`:to`/`:to-axis`/`:roll`/`:flip`）
@@ -109,7 +109,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - 数学：向量/标量运算、三角函数、比较
   - 单位：mm/cm/m/in/ft/um；角度 deg/rad；编译期 Length/Angle 维度代数、向量元素维度推断、几何/角度/无量纲参数校验
   - STEP 导入：`(import-step "part.step")`（别名 `step`），需要 OCCT 内核
-- **标准库** `lib/std.ling`：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`；`lib/mech.ling`：`flange`、`shaft`、`bushing`、`spacer`、`washer`
+- **标准库** `lib/std.ling`：`enclosure`、`phone-stand`、`bracket`、`cup`、`gear`；`lib/mech.ling`：`flange`、`shaft`、`bushing`、`spacer`、`washer`、`hex-nut`、`keyed-shaft`
 - **工程公差元数据**：`param`/组件参数支持 `:tol 0.1` 或 `:tol 0.1mm`（± 长度），输出到模型 `params` 与 IR JSON；工程图 SVG 以参数公差表形式展示
 - **AI 工具**
   - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
@@ -286,7 +286,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.28.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.28.0/lingmo-v0.28.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.29.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.29.0/lingmo-v0.29.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
@@ -414,7 +414,7 @@ Ling 源码 / params
 - `src/mcp.rs`：MCP stdio 服务器与会话状态
 - `src/store.rs`：HTTP 模型 LRU 缓存
 - `lib/std.ling`：标准组件库
-- `lib/mech.ling`：机械零件库（法兰、阶梯轴、带法兰套筒、隔套、垫圈，参数带 `:tol`）
+- `lib/mech.ling`：机械零件库（法兰、阶梯轴、带法兰套筒、隔套、垫圈、六角螺母、键槽轴，参数带 `:tol`）
 - `docs/`：语言规范、AI 手册、协议、架构
 
 详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/ENGINE.md](docs/ENGINE.md)；语言规范见 [docs/LANGUAGE.md](docs/LANGUAGE.md)；变更见 [CHANGELOG.md](CHANGELOG.md)。
@@ -425,7 +425,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.28.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.29.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔与 `thread` 内螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread` 是简化三角牙型 B-rep 内螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。
@@ -447,7 +447,7 @@ v0.28.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 按当前优先级：
 
 1. **B-rep 功能对齐**：OCCT 原生 2D hull、自定义拓扑命名、倒角特征库、抽壳开口、带孔 loft/sweep 与曲线路径。
-2. **机械特征库**：已新增 `lib/mech.ling`（法兰、阶梯轴、带法兰套筒、隔套、垫圈）；继续补键槽、轴承位、卡簧、倒角标注等参数化特征（优先在 OCCT 后端实现精确特征）。
+2. **机械特征库**：已新增 `lib/mech.ling`（法兰、阶梯轴、带法兰套筒、隔套、垫圈、六角螺母、键槽轴）；继续补轴承位、卡簧、倒角标注等参数化特征（优先在 OCCT 后端实现精确特征）。
 3. **泛型/静态 ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件与静态类型参数；运行时 ADT 变体/`match` 已实现。
 4. **函数运行时**：顶层一等函数值、匿名 `lambda`、闭包、`apply`、直接递归与块内前向引用/互递归已实现；继续补类型系统和更多字节码优化。
 5. 完整装配图、实例、多约束求解、多色材质、尺寸链与剖视/GD&T 工程图（已有 `mate` 对齐原语和带隐藏线的三视图 SVG）。

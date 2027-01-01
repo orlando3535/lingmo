@@ -108,8 +108,8 @@ pub const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         name: "hole",
         group: "feature",
-        sig: "(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth])",
-        desc: "钻孔特征。:at 是开口点，:axis 是指向实体外的表面法线；可指定盲孔深度、通孔或沉孔。",
+        sig: "(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth] :csink [r depth])",
+        desc: "钻孔特征。:at 是开口点，:axis 是指向实体外的表面法线；可指定盲孔深度、通孔、圆柱沉孔 :cbore 或锥形沉孔 :csink。",
         aliases: &[],
     },
     BuiltinDef {
@@ -2042,7 +2042,17 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             unknown_kw(
                 &args,
                 &[
-                    "r", "radius", "depth", "h", "at", "axis", "through", "cbore", "seg",
+                    "r",
+                    "radius",
+                    "depth",
+                    "h",
+                    "at",
+                    "axis",
+                    "through",
+                    "cbore",
+                    "csink",
+                    "countersink",
+                    "seg",
                 ],
                 "hole",
             )?;
@@ -2131,6 +2141,36 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                     ));
                 }
             }
+            let csink = match pick(&args, &["csink", "countersink"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(2), "hole 的 csink")?;
+                    if v[0] <= r || v[1] <= 0.0 {
+                        return Err(fail(
+                            "VALUE_RANGE",
+                            "hole 的 csink 需要 [更大的开口半径, 正的深度]。",
+                            "",
+                        ));
+                    }
+                    Some((v[0], v[1]))
+                }
+                None => None,
+            };
+            if cbore.is_some() && csink.is_some() {
+                return Err(fail(
+                    "ARG_CONFLICT",
+                    "hole 不能同时使用 :cbore 和 :csink。",
+                    "只保留一种沉孔形式。",
+                ));
+            }
+            if let (Some((_, csink_depth)), Some(depth)) = (csink, depth) {
+                if csink_depth >= depth {
+                    return Err(fail(
+                        "VALUE_RANGE",
+                        "hole 的 csink 深度必须小于孔深度。",
+                        "",
+                    ));
+                }
+            }
             let seg = seg_arg(&args, 64, 3, 512)?;
             let hole_len = match depth {
                 Some(depth) => depth,
@@ -2150,6 +2190,15 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                     }
                 },
             };
+            if let Some((_, csink_depth)) = csink {
+                if csink_depth >= hole_len {
+                    return Err(fail(
+                        "VALUE_RANGE",
+                        "hole 的 csink 深度必须小于整个孔深度。",
+                        "",
+                    ));
+                }
+            }
             let eps = 1e-3;
             let base = [
                 at[0] + axis[0] * eps,
@@ -2167,6 +2216,14 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             shapes.push(&hole_cutter);
             let cbore_cutter = cbore.map(|(radius, length)| cutter(radius, length));
             if let Some(cutter) = cbore_cutter.as_ref() {
+                shapes.push(cutter);
+            }
+            let csink_cutter = csink.map(|(radius, length)| {
+                let cone = kernel.cylinder_solid(length + eps, radius, r, seg, false);
+                let rotated = kernel.rotate_solid(&cone, euler);
+                kernel.translate_solid(&rotated, base)
+            });
+            if let Some(cutter) = csink_cutter.as_ref() {
                 shapes.push(cutter);
             }
             Ok(Value::Solid(kernel.subtract_solids(&shapes)))

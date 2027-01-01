@@ -189,6 +189,17 @@ fn hole_feature() {
         "counterbore volume {}",
         volume(&cbore)
     );
+    let csink =
+        build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20] :csink [6 3]))");
+    assert!(
+        (volume(&csink) - 7604.159327).abs() < 3.0,
+        "countersink volume {}",
+        volume(&csink)
+    );
+    let csink_conflict = failure(
+        "(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [10 10 20] :cbore [6 3] :csink [6 3]))",
+    );
+    assert_eq!(error_code(&csink_conflict), "ARG_CONFLICT");
     let side =
         build("(part \"h\" (hole (box [20 20 20]) :r 3 :depth 10 :at [20 10 10] :axis [1 0 0]))");
     assert!(
@@ -289,6 +300,11 @@ fn mechanical_library_components() {
         ),
         ("spacer", "(spacer :od 20 :id 10 :length 15)"),
         ("washer", "(washer :od 20 :id 10 :thickness 2)"),
+        ("hex-nut", "(hex-nut :af 10 :thickness 4 :bore 5)"),
+        (
+            "keyed-shaft",
+            "(keyed-shaft :d 20 :length 60 :key-w 6 :key-depth 3)",
+        ),
     ] {
         let success = build(&format!("(use \"mech\")\n(part \"{name}\" {call})"));
         assert!(volume(&success) > 0.0, "{name} produced no volume");

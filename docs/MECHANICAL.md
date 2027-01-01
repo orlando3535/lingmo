@@ -26,11 +26,14 @@
 | `bushing` | `od/id/length` 套筒尺寸，`flange-d/flange-t` 法兰尺寸，`seg` 分段 | 带底部法兰的衬套；贯穿内孔 |
 | `spacer` | `od/id/length`，`seg` | 空心隔套 |
 | `washer` | `od/id/thickness`，`seg` | 平垫圈 |
+| `hex-nut` | `af` 对边宽度，`thickness`，`bore` 中心孔径，`seg` | 正六角螺母；六边形拉伸体切除通孔 |
+| `keyed-shaft` | `d` 轴径，`length`，`key-w` 键槽宽，`key-depth` 键槽深，`seg` | 圆轴 + 沿 +X 方向的直通矩形键槽（用精确 B-rep 布尔切除，非圆角键槽） |
 
 ## 约束与边界
 
 - 每个组件都用 `assert` 检查关键尺寸关系，例如法兰螺栓孔不能与中心孔相交、不能超出外圆。
 - `flange` 的螺栓孔阵列由 `ring` 生成，数量由 `bolt-count` 控制；它不是标准螺栓孔表，也不做螺栓/螺母配合。
+- `hex-nut` 是几何外形，不是带标准螺纹的螺母；`keyed-shaft` 的键槽为矩形直槽，不含圆角或标准键配合。
 - 这些零件是 Ling 参数化几何示例，不是 ISO/DIN 标准件认证目录。公差是声明性元数据，不会自动改变几何或参与装配约束求解。
 - 需要精确 B-rep 和 STEP 时使用默认 OCCT 内核；需要快速回退或 Minkowski 特征时使用 `--kernel manifold`。
 
