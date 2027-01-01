@@ -2031,6 +2031,8 @@ fn empty_mesh() -> Mesh {
         normals: None,
         indices: Vec::new(),
         colors: None,
+        materials: None,
+        material_palette: Vec::new(),
     }
 }
 
@@ -2046,6 +2048,8 @@ fn cadrum_mesh_to_mesh(mesh: &cadrum::Mesh) -> Mesh {
         normals,
         indices: mesh.indices.iter().map(|i| *i as u32).collect(),
         colors: None,
+        materials: None,
+        material_palette: Vec::new(),
     }
 }
 

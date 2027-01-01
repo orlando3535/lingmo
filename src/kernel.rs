@@ -95,6 +95,10 @@ pub struct Mesh {
     pub indices: Vec<u32>,
     /// Optional per-vertex render colors (one RGB triple per vertex).
     pub colors: Option<Vec<[u8; 3]>>,
+    /// Per-vertex material palette index; 0 means the caller's default material.
+    pub materials: Option<Vec<u16>>,
+    /// Material preset names referenced by `materials` (index 1 maps to entry 0).
+    pub material_palette: Vec<String>,
 }
 
 impl Mesh {
@@ -721,6 +725,8 @@ impl Kernel for ManifoldKernel {
                 normals: None,
                 indices: Vec::new(),
                 colors: None,
+                materials: None,
+                material_palette: Vec::new(),
             };
         }
         let vertex_count = props.len() / n_props;
@@ -747,6 +753,8 @@ impl Kernel for ManifoldKernel {
             normals,
             indices,
             colors: None,
+            materials: None,
+            material_palette: Vec::new(),
         }
     }
 }

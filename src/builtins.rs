@@ -7,6 +7,7 @@ use serde_json::{json, Value as JsonValue};
 use crate::color::normalize_color;
 use crate::error::LingError;
 use crate::kernel::{EdgeSelection, JoinKind, Kernel, SectionShape, SolidShape, SweepFrame};
+use crate::render::validate_material;
 use crate::value::{ColoredPart, Value};
 
 pub struct Args {
@@ -138,8 +139,8 @@ pub const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         name: "paint",
         group: "scene",
-        sig: "(paint \"#RRGGBB\" solid)",
-        desc: "给实体设置渲染颜色，供 scene 多材质分件使用；不改变几何，metrics/STEP 对 scene 使用分件并集。",
+        sig: "(paint \"#RRGGBB\" solid [:material product|matte|metal|chrome|rubber|glossy])",
+        desc: "给实体设置渲染颜色和可选的分件材质，供 scene 多材质分件使用；不改变几何，metrics/STEP 对 scene 使用分件并集。",
         aliases: &[],
     },
     BuiltinDef {
@@ -2473,7 +2474,7 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             Ok(Value::Solid(kernel.intersect_solids(&[&raw, &blank])))
         }
         "paint" => {
-            no_kw(&args, "paint")?;
+            unknown_kw(&args, &["material"], "paint")?;
             if args.pos.len() != 2 {
                 return Err(fail(
                     "ARG_COUNT",
@@ -2489,8 +2490,20 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                     "使用 #RGB/#RRGGBB 或常用颜色名。",
                 ));
             };
+            let material = match pick(&args, &["material"])? {
+                Some(value) => {
+                    let name = as_string(value, "paint 的 material")?.to_string();
+                    validate_material(&name).map_err(|message| fail("VALUE_RANGE", message, ""))?;
+                    Some(name)
+                }
+                None => None,
+            };
             let solid = as_solid(&args.pos[1], "paint 的 solid")?.clone();
-            Ok(Value::Painted(Arc::new(ColoredPart { solid, color })))
+            Ok(Value::Painted(Arc::new(ColoredPart {
+                solid,
+                color,
+                material,
+            })))
         }
         "scene" => {
             no_kw(&args, "scene")?;

@@ -41,6 +41,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 (part "model-name" ... )        ; 命名模型；最后一条几何表达式为结果
 (color "#ffaa00")               ; 设置模型颜色；也支持 orange、silver 等常用名
 (paint "#ffaa00" solid)         ; 给分件设置渲染颜色（不改变几何）
+(paint "#c8ccd2" solid :material "chrome") ; 给分件设置渲染颜色 + 分件材质
 (scene (paint "#111" body) (paint "#f00" accent)) ; 多材质分件场景
 (assert cond "失败说明")         ; 自检；失败时返回 ASSERTION_FAILED
 ```
@@ -160,10 +161,10 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 ### 分件颜色 / scene
 | 写法 | 说明 |
 |---|---|
-| `(paint "#4b5563" solid)` | 给分件设置渲染颜色；颜色用 `#RGB/#RRGGBB` 或常用颜色名，不改变几何 |
-| `(scene (paint "#111" body) (paint "#f00" accent))` | 多材质分件场景；渲染使用各分件颜色，metrics/STEP 使用分件并集 |
+| `(paint "#4b5563" solid [:material "metal"])` | 给分件设置渲染颜色和可选分件材质；颜色用 `#RGB/#RRGGBB` 或常用颜色名，不改变几何 |
+| `(scene (paint "#111" body) (paint "#f00" accent))` | 多材质分件场景；渲染使用各分件颜色/材质，metrics/STEP 使用分件并集 |
 
-当前材质仍是一个整体预设，不能按分件指定不同材质；几何布尔应在 `paint` 之前完成。`paint`/`scene` 不是新的几何类型，不能传给布尔/变换操作。
+未指定 `:material` 的分件继承渲染器的全局 `material`；没有贴图/UV 或每面材质。几何布尔应在 `paint` 之前完成。`paint`/`scene` 不是新的几何类型，不能传给布尔/变换操作。
 
 ### ADT / 数据
 | 写法 | 说明 |
@@ -337,7 +338,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 
 ## 7. 约定与限制
 
-- 颜色支持模型级 `color` 和分件级 `paint`/`scene`；但没有装配实例/多色装配树，材质仍是一个整体预设。
+- 颜色支持模型级 `color` 和分件级 `paint`/`scene`；分件也能指定材质 preset；但没有装配实例/多色装配树、贴图/UV 或每面材质。
 - **装配配合**：`mate` 是单点/单轴刚体对齐，适合把一个零件的某个点/方向摆到目标位置；它不是装配图求解器，不能自动处理多个相互冲突的配合。
 - **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params`、IR 和工程图参数表中；目前不会自动做尺寸链分析或把公差标注到具体尺寸线上。
 - 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、thread-rod、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移和 HLR project；普通截面的 2D hull 仍用 Manifold，原生截面的 2D hull 暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名与中文方向别名）；用户自定义命名尚未实现。

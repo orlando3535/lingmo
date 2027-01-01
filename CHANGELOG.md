@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.39.0 — Per-part material presets
+
+- `paint` now accepts `:material "matte"|"glossy"|"metal"|...`; omitted material inherits the renderer's global material.
+- `ColoredPart` records an optional material; `model.parts` exposes per-part color and material.
+- `Mesh` gains `materials` (per-vertex palette index, 0 = global) and `material_palette`.
+- The renderer resolves per-triangle material presets and applies each part's metallic/roughness/Fresnel/reflection response; color remains per-part.
+- Added invalid-material validation and per-part material assertions to the render test; `examples/two-tone.ling` now uses matte + glossy parts.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: textures/UV, per-face materials, HDRI/IBL, and a real Blender comparison benchmark.
+
 ## 0.38.0 — Per-part colors with paint/scene
 
 - Added `(paint color solid)` and `(scene (paint color solid) ...)` for per-part render colors.

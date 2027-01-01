@@ -63,6 +63,10 @@ struct Material {
     rim: f64,
 }
 
+pub fn validate_material(name: &str) -> Result<(), String> {
+    material_preset(name).map(|_| ())
+}
+
 fn material_preset(name: &str) -> Result<Material, String> {
     let material = match name.trim().to_ascii_lowercase().as_str() {
         "" | "plastic" | "product" => Material {
@@ -900,7 +904,12 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
     let bg = normalize_color(&opts.background).unwrap_or_else(|| DEFAULT_BACKGROUND.to_string());
     let bg_rgb = hex_to_rgb(&bg);
     let base = hex_to_rgb(&opts.color);
-    let material = material_preset(&opts.material)?;
+    let default_material = material_preset(&opts.material)?;
+    let part_materials: Vec<Material> = mesh
+        .material_palette
+        .iter()
+        .map(|name| material_preset(name))
+        .collect::<Result<_, _>>()?;
     let environment = environment_preset(&opts.environment)?;
     let env_average = [
         (environment.top[0] + environment.bottom[0]) * 0.5,
@@ -1006,6 +1015,22 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
             n2 = [fnx * flip, fny * flip, fnz * flip];
         }
 
+        let material = mesh
+            .materials
+            .as_deref()
+            .and_then(|materials| materials.get(ia))
+            .copied()
+            .map(|index| {
+                if index == 0 {
+                    default_material
+                } else {
+                    part_materials
+                        .get((index - 1) as usize)
+                        .copied()
+                        .unwrap_or(default_material)
+                }
+            })
+            .unwrap_or(default_material);
         let triangle_color = mesh
             .colors
             .as_deref()

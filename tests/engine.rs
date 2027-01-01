@@ -514,10 +514,12 @@ fn render_png_and_export() {
         "\
 (part \"two-tone\"
   (scene
-    (paint \"#ff0000\" (box [10 10 10]))
-    (paint \"#0000ff\" (move [20 0 0] (box [10 10 10])))))",
+    (paint \"#ff0000\" (box [10 10 10]) :material \"matte\")
+    (paint \"#0000ff\" (move [20 0 0] (box [10 10 10])) :material \"chrome\")))",
     );
     assert_eq!(scene.result["model"]["multiColor"], true);
+    assert_eq!(scene.result["model"]["parts"][0]["material"], "matte");
+    assert_eq!(scene.result["model"]["parts"][1]["material"], "chrome");
     assert_eq!(scene.result["model"]["parts"].as_array().unwrap().len(), 2);
     let scene_image = render_view(
         &scene.mesh,
@@ -553,6 +555,9 @@ fn render_png_and_export() {
     );
     let bad_scene = failure("(part \"bad\" (scene (box [10 10 10])))");
     assert_eq!(error_code(&bad_scene), "TYPE_ERROR");
+    let bad_paint_material =
+        failure("(part \"bad\" (paint \"#ffffff\" (box [1 1 1]) :material \"unobtainium\"))");
+    assert_eq!(error_code(&bad_paint_material), "VALUE_RANGE");
 
     let stl = lingmo::export::export_mesh(&success.mesh, "stl", "p").unwrap();
     assert_eq!(stl.data.len(), 84 + success.mesh.triangle_count() * 50);

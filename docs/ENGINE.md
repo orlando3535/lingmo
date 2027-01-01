@@ -38,6 +38,7 @@
 0.36.0 在软件渲染器中加入程序化棚拍环境反射、Fresnel、金属度/粗糙度响应；材质从简单高光升级为 PBR 风格近似。  
 0.37.0 增加环境预设 `studio`/`soft`/`dark`/`none` 和背景渐变开关 `gradient`，并通过 CLI/HTTP/MCP 暴露。  
 0.38.0 加入 `paint`/`scene` 分件颜色：`Mesh.colors` 保存逐顶点颜色，模型把各分件网格合并为带色渲染网格；metrics/STEP 使用分件并集。  
+0.39.0 为 `paint` 增加可选 `:material`：`Mesh.materials` 保存逐顶点材质索引，`material_palette` 保存材质 preset；渲染器按分件材质切换响应。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -125,7 +126,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-39|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-40|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Painted`（带颜色分件）、`Scene`（多材质分件场景）、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
@@ -178,7 +179,7 @@ pub trait Kernel: Send + Sync {
 }
 ```
 
-`Mesh.colors` 是可选的逐顶点 RGB 数组；单色模型为 `None`。`scene` 的渲染网格由各分件网格拼接而成，并写入对应颜色。
+`Mesh.colors` 是可选的逐顶点 RGB 数组；单色模型为 `None`。`scene` 的渲染网格由各分件网格拼接而成，写入颜色；`Mesh.materials` 保存逐顶点材质索引（0 = 全局材质），`material_palette` 保存分件材质 preset 名。
 
 - `ManifoldKernel` 是第一个实现，包含网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移、度量与网格化。
 - `OcctKernel` 是第二个实现（`src/occt.rs`），通过 vendored cadrum 链接 OpenCASCADE 8.0.2：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`、独立 `sweep`、`hole`/`thread`/`thread-rod` 机械特征、凸包、全边及按 `:edge-axis`/`:face-normal`/`:edge-name`/`:face-name`/`:edge-point`/`:face-point`/`:edge-id`/`:face-id`/`:edge-index`/`:face-index` 选择的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、原生截面 `slice`、度量/网格化与 STEP 读写；支持多实体 compound（如 `pattern`/`ring` 产生的离散实体）。

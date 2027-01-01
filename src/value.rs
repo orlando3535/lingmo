@@ -10,6 +10,8 @@ use crate::kernel::{SectionShape, SolidShape};
 pub struct ColoredPart {
     pub solid: SolidShape,
     pub color: String,
+    /// Optional per-part render material preset; None inherits the scene material.
+    pub material: Option<String>,
 }
 
 /// Runtime values of Ling 2.
@@ -96,9 +98,15 @@ impl Value {
             Value::Vector(items) => JsonValue::Array(items.iter().map(|v| v.to_json()).collect()),
             Value::Solid(_) => json!("<solid>"),
             Value::Section(_) => json!("<section>"),
-            Value::Painted(part) => json!({ "painted": part.color }),
+            Value::Painted(part) => json!({
+                "painted": part.color,
+                "material": part.material,
+            }),
             Value::Scene(parts) => {
-                json!({ "scene": parts.iter().map(|part| part.color.clone()).collect::<Vec<_>>() })
+                json!({ "scene": parts.iter().map(|part| json!({
+                    "color": part.color,
+                    "material": part.material,
+                })).collect::<Vec<_>>() })
             }
             Value::Function { .. } => json!("<function>"),
             Value::Null => JsonValue::Null,

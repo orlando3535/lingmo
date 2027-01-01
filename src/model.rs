@@ -128,7 +128,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-39|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-40|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -522,7 +522,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.38.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.39.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")
@@ -552,7 +552,10 @@ impl Engine {
         let parts_json = match &parts {
             Some(parts) => json!(parts
                 .iter()
-                .map(|part| json!({ "color": part.color }))
+                .map(|part| json!({
+                    "color": part.color,
+                    "material": part.material,
+                }))
                 .collect::<Vec<_>>()),
             None => JsonValue::Null,
         };
@@ -682,6 +685,8 @@ fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
     let mut normals = Vec::new();
     let mut indices = Vec::new();
     let mut colors = Vec::new();
+    let mut materials = Vec::new();
+    let mut material_palette: Vec<String> = Vec::new();
     let mut all_normals = true;
     for part in parts {
         let mesh = kernel.solid_mesh(&part.solid);
@@ -696,12 +701,28 @@ fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
         indices.extend(mesh.indices.into_iter().map(|index| index + base_vertex));
         let rgb = hex_to_rgb(&part.color);
         colors.extend(std::iter::repeat([rgb[0], rgb[1], rgb[2]]).take(vertex_count));
+        let material_index = match &part.material {
+            Some(name) => match material_palette
+                .iter()
+                .position(|existing| existing == name)
+            {
+                Some(index) => (index + 1) as u16,
+                None => {
+                    material_palette.push(name.clone());
+                    material_palette.len() as u16
+                }
+            },
+            None => 0,
+        };
+        materials.extend(std::iter::repeat(material_index).take(vertex_count));
     }
     Mesh {
         positions,
         normals: if all_normals { Some(normals) } else { None },
         indices,
         colors: Some(colors),
+        materials: Some(materials),
+        material_palette,
     }
 }
 
