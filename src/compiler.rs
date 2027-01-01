@@ -141,6 +141,8 @@ pub struct Compiler<'a> {
     /// First-class top-level functions and their compiled bodies.
     functions: Vec<FunctionDef>,
     function_names: HashMap<String, usize>,
+    /// Function IDs whose bodies have actually been compiled.
+    compiled_functions: HashSet<usize>,
     /// Non-zero while compiling a defun/lambda body; nested lambdas would
     /// need a closure environment, which this VM does not have yet.
     function_body_depth: usize,
@@ -165,6 +167,7 @@ impl<'a> Compiler<'a> {
             constructors: HashMap::new(),
             functions: Vec::new(),
             function_names: HashMap::new(),
+            compiled_functions: HashSet::new(),
             function_body_depth: 0,
         };
         compiler.file_stack.push(root_file.to_path_buf());
@@ -474,6 +477,13 @@ impl<'a> Compiler<'a> {
     ) -> Result<BlockResult, LingError> {
         let mut last = None;
         let mut asserts = Vec::new();
+        if matches!(scope.borrow().kind, ScopeKind::Root | ScopeKind::Part) {
+            for form in forms {
+                if head_symbol(form) == Some("defun") {
+                    self.predeclare_function(form, scope)?;
+                }
+            }
+        }
         for form in forms {
             match head_symbol(form) {
                 Some("param") => {
@@ -921,7 +931,7 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    fn compile_defun(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
+    fn predeclare_function(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
         let items = node.list().unwrap_or(&[]);
         if items.len() < 4 {
             return Err(LingError::new(
@@ -1005,10 +1015,119 @@ impl<'a> Compiler<'a> {
         let function_id = self.functions.len();
         self.functions.push(FunctionDef {
             name: name.to_string(),
-            params: params.clone(),
+            params,
             body: NodeId(0),
         });
         self.function_names.insert(name.to_string(), function_id);
+        Ok(())
+    }
+
+    fn compile_defun(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 4 {
+            return Err(LingError::new(
+                "DEFUN_SYNTAX",
+                "defun 的写法是 (defun 名称 (参数...) 函数体...)，至少需要一个函数体表达式。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        let Some(name) = items[1].symbol() else {
+            return Err(LingError::new("DEFUN_SYNTAX", "defun 的函数名必须是符号。")
+                .with_loc(items[1].loc.clone()));
+        };
+        let scope_kind = scope.borrow().kind;
+        if scope_kind == ScopeKind::Component {
+            return Err(LingError::new(
+                "DEFUN_SCOPE",
+                "defun 只能在顶层或 part 中定义，不能在 component 内定义。",
+            )
+            .with_hint("把函数定义移到文件顶层或 part 的语句区。")
+            .with_loc(node.loc.clone()));
+        }
+        let reserved = matches!(
+            name,
+            "if" | "match"
+                | "apply"
+                | "lambda"
+                | "part"
+                | "param"
+                | "define"
+                | "component"
+                | "use"
+                | "color"
+                | "assert"
+                | "datatype"
+                | "defun"
+        );
+        if reserved
+            || builtins::resolve(name).is_some()
+            || self.constructors.contains_key(name)
+            || scope_lookup(scope, name).is_some()
+        {
+            return Err(LingError::new(
+                "FUNCTION_NAME",
+                format!("函数名 '{name}' 与已有操作、构造器或绑定冲突。"),
+            )
+            .with_hint("换一个函数名，或先删除同名的 param/define/component。")
+            .with_loc(items[1].loc.clone()));
+        }
+        let Some(param_nodes) = items[2].list() else {
+            return Err(
+                LingError::new("DEFUN_SYNTAX", "defun 的参数表必须是 (参数...) 列表。")
+                    .with_loc(items[2].loc.clone()),
+            );
+        };
+        let mut params = Vec::with_capacity(param_nodes.len());
+        let mut seen = HashSet::new();
+        for param in param_nodes {
+            let Some(param_name) = param.symbol() else {
+                return Err(LingError::new("DEFUN_SYNTAX", "defun 的参数名必须是符号。")
+                    .with_loc(param.loc.clone()));
+            };
+            if !seen.insert(param_name.to_string()) {
+                return Err(LingError::new(
+                    "DUPLICATE_PARAM",
+                    format!("函数 {name} 重复定义了参数 '{param_name}'。"),
+                )
+                .with_loc(param.loc.clone()));
+            }
+            self.reject_constructor_name(param_name, "函数参数", &param.loc)?;
+            if param_name == name {
+                return Err(
+                    LingError::new("FUNCTION_NAME", "函数参数名不能与函数名相同。")
+                        .with_hint("递归时直接用函数名，参数换一个名字。")
+                        .with_loc(param.loc.clone()),
+                );
+            }
+            self.reject_function_name(param_name, "函数参数", &param.loc)?;
+            params.push(param_name.to_string());
+        }
+        let function_id = if let Some(id) = self.function_names.get(name).copied() {
+            if self.compiled_functions.contains(&id) {
+                return Err(
+                    LingError::new("FUNCTION_NAME", format!("函数 '{name}' 被重复定义。"))
+                        .with_hint("每个函数名只能定义一个函数体。")
+                        .with_loc(items[1].loc.clone()),
+                );
+            }
+            if self.functions[id].params != params {
+                return Err(LingError::new(
+                    "FUNCTION_NAME",
+                    format!("函数 '{name}' 的参数数量在声明和定义之间不一致。"),
+                )
+                .with_loc(items[1].loc.clone()));
+            }
+            id
+        } else {
+            let id = self.functions.len();
+            self.functions.push(FunctionDef {
+                name: name.to_string(),
+                params: params.clone(),
+                body: NodeId(0),
+            });
+            self.function_names.insert(name.to_string(), id);
+            id
+        };
         let child = new_scope(Some(scope.clone()), ScopeKind::Component);
         for (index, param_name) in params.iter().enumerate() {
             let node = self.add_node(NodeKind::Param(index), &param_nodes[index].loc);
@@ -1026,6 +1145,7 @@ impl<'a> Compiler<'a> {
         };
         let value = self.wrap_asserts(value, &block.asserts);
         self.functions[function_id].body = value;
+        self.compiled_functions.insert(function_id);
         Ok(())
     }
 

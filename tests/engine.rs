@@ -915,3 +915,22 @@ fn anonymous_lambdas_and_closure_limit() {
     );
     assert_eq!(error_code(&closure), "CLOSURE_UNSUPPORTED");
 }
+
+#[test]
+fn function_forward_references_and_mutual_recursion() {
+    let forward = build(
+        "\
+(part \"forward\" (box [(later 5) 1 1]))
+(defun later (x) x)",
+    );
+    assert!((volume(&forward) - 5.0).abs() < 1e-6);
+
+    let mutual = build(
+        "\
+(defun even (n) (if (== n 0) true (odd (- n 1))))
+(defun odd (n) (if (== n 0) false (even (- n 1))))
+(part \"mutual\"
+  (if (even 10) (box [20 1 1]) (box [10 1 1])))",
+    );
+    assert!((volume(&mutual) - 20.0).abs() < 1e-6);
+}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.0 — Function predeclaration, forward references and mutual recursion
+
+- `compile_block` now predeclares all `defun` forms at the start of a root/part block, so calls can refer to functions defined later in the same block and mutually recursive functions work.
+- Added `FunctionDef` placeholders and a `compiled_functions` set; duplicate definitions and declaration/definition arity mismatches are rejected.
+- Function bodies still compile in declaration order, preserving capture visibility (a body can use only the top-level/part nodes compiled before it).
+- Added engine tests for a call to a function declared later and for even/odd mutual recursion.
+- Tests: 59 (35 default-engine + 22 OCCT + 2 bytecode).
+- Still open: generics/static type parameters, arbitrary-depth closures, plus 2D hull, named topology selection, full assembly solver, sections/GD&T, more mechanical features.
+
 ## 0.25.0 — Anonymous lambda functions
 
 - Added `(lambda (params...) body...)` at top-level, in `part`, and in `component` scopes; it compiles to an anonymous function-table entry and evaluates to a first-class `FunctionRef` value.
