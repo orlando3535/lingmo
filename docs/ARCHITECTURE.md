@@ -105,7 +105,7 @@ enum Value {
 ### `occt.rs`
 - `OcctKernel` 通过 vendored cadrum 调用 OpenCASCADE 8.0.2；B-rep 实体、布尔、刚体变换、多截面 loft 挤出与独立 `loft`、凸包、全边及按方向/法线/最近点选择的倒圆倒角、抽壳、度量、网格和 STEP 读写。
 - 使用 `Mutex`/全局 OCCT 锁保护非 `Sync` 的 OCCT 句柄；支持多实体 compound 结果（阵列、环阵）。
-- v0.33 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter/bevel/square 偏移（bevel/square 用 `BRepFilletAPI_MakeFillet2d`）、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread`/`thread-rod` 机械特征（含 `:csink`）以及按 ID/索引/语义名称的边面选择；执行层有字节码 VM；跨内核的单点/单轴 `mate` 装配对齐原语；参数 `:tol` 公差元数据；`lib/mech.ling` 机械零件库（含 `hex-nut`/`keyed-shaft`）；`drawing.rs` 基于 HLR 可见/隐藏轮廓生成三视图 SVG 工程图，并对中面进行半空间切除后投影出 `SECTION A-A` 剖视；无头渲染加入三点棚拍光照、材质预设与屏幕空间地面投影（vendored `hlr_paths`/`hlr_hidden_paths` 支持开放轮廓，不要求闭合线框）；语言层有运行时标签化 ADT（`datatype` 构造器、`match`、`variant-*`）和顶层一等函数值/匿名 `lambda`/闭包/直接递归/块内互递归（`defun`/`lambda`/`apply`/`FunctionRef`/`Closure`/`Call`/`Apply`/`Param`）。2D hull 仍未实现，仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
+- v0.35 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter/bevel/square 偏移（bevel/square 用 `BRepFilletAPI_MakeFillet2d`）、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread`/`thread-rod` 机械特征（含 `:csink`）以及按 ID/索引/语义名称的边面选择；执行层有字节码 VM；跨内核的单点/单轴 `mate` 装配对齐原语；参数 `:tol` 公差元数据；`lib/mech.ling` 机械零件库（含 `hex-nut`/`keyed-shaft`）；`drawing.rs` 基于 HLR 可见/隐藏轮廓生成三视图 SVG 工程图，并对中面进行半空间切除后投影出 `SECTION A-A` 剖视；无头渲染加入三点棚拍光照、材质预设与屏幕空间地面投影（vendored `hlr_paths`/`hlr_hidden_paths` 支持开放轮廓，不要求闭合线框）；语言层有运行时标签化 ADT（`datatype` 构造器、`match`、`variant-*`）和顶层一等函数值/匿名 `lambda`/闭包/直接递归/块内互递归（`defun`/`lambda`/`apply`/`FunctionRef`/`Closure`/`Call`/`Apply`/`Param`）。2D hull 仍未实现，仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
 
 ### `builtins.rs`
 - `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.34.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.35.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -229,6 +229,7 @@ pub struct LingError {
 - **商业渲染**：用 `material`（product/plastic、matte、metal、chrome、rubber、glossy）与 `shadow` 出 1600×1200 商拍主图，支持透明底和 360° 商拍拼图。
 - **360°**：`ling_render`/`lingmo turntable` 生成 12–24 帧 360° 拼图，技能脚本再合成 GIF。
 - **交付**：`brief.md`、`.ling`（可复现）、STL/OBJ（OCCT 内核另可导出 STEP）、商拍图、360° 图/GIF、工程图 SVG（三视图 + 中面剖视，OCCT 含虚线隐藏线）、`report.md`（假设、证据、置信度）。
+- **示例**：`examples/briefs/desk-charger.md` → `examples/desk-charger.ling` → `docs/assets/desk-charger-hero.png`，覆盖纯文字需求到商拍图的完整路径。
 
 这是“AI 理解/视觉推理 + 参数化建模”的闭环，不是摄影测量或摄影测量级扫描：可见结构由参考视图约束，背面/内部必须推断并标记。技能会把这一边界写进报告；引擎只提供建模、渲染、比对和 360° 能力。
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.35.0 — Worked text-prompt modeling example
+
+- Added `examples/briefs/desk-charger.md`, a text-only design brief with explicit assumptions and an uncalibrated-scale statement.
+- Added `examples/desk-charger.ling`, a text-derived parametric desk wireless charger model (rounded base, backrest, front lip, charging disc, simplified rear port).
+- Added `docs/assets/desk-charger-hero.png`, a commercial-style render (matte, 1600×1200, ground shadow).
+- Extended the OCCT library test to build the example on the OCCT kernel; the existing example sweep covers Manifold.
+- Linked the worked example from the README (Chinese/English) and from the `product-360-reconstruct` skill.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: PBR/HDRI/multi-material rendering, and automated evaluation of free-form text-to-model quality.
+
 ## 0.34.0 — Text/reference-image AI modeling workflow and commercial renders
 
 - Extended the `product-360-reconstruct` skill to accept pure text briefs, reference images, photos, videos and mixed inputs.

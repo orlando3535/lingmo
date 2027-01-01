@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.34.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、圆柱/锥形沉孔、外螺纹圆杆、MCP/HTTP/CLI、带头部/补光/轮廓光、材质预设和地面投影的无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库（含六角螺母、键槽轴）、单点/单轴 `mate` 装配配合、带虚线隐藏线和中面剖视的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移，以及文字/参考图/照片/视频驱动的建模与商业渲染技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.35.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、圆柱/锥形沉孔、外螺纹圆杆、MCP/HTTP/CLI、带头部/补光/轮廓光、材质预设和地面投影的无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库（含六角螺母、键槽轴）、单点/单轴 `mate` 装配配合、带虚线隐藏线和中面剖视的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移，以及带可复现文字示例的文字/参考图/照片/视频建模与商业渲染技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
 
 ---
 
@@ -163,6 +163,10 @@ LingMo 不附带 Web UI。引擎由四部分组成：
 
 > 用 `product-360-reconstruct` 技能，把这些参考图里的产品重建成 3D 模型，并生成 360° 展示图。
 
+一个可复现的纯文字示例见 [examples/briefs/desk-charger.md](examples/briefs/desk-charger.md) 与 [examples/desk-charger.ling](examples/desk-charger.ling)；它由文字简报生成，并按商拍流程渲染：
+
+![文字需求生成的桌面无线充电支架](docs/assets/desk-charger-hero.png)
+
 技能文件：[skills/product-360-reconstruct/SKILL.md](skills/product-360-reconstruct/SKILL.md)  
 辅助脚本：[scripts/product360.py](skills/product-360-reconstruct/scripts/product360.py)（抽帧、拼图、网格、参考对比、GIF）
 
@@ -290,7 +294,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.34.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.34.0/lingmo-v0.34.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.35.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.35.0/lingmo-v0.35.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
@@ -357,6 +361,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 | [functions.ling](examples/functions.ling) | `defun`、递归、函数值作为参数、`apply` 调用 |
 | [lambdas.ling](examples/lambdas.ling) | 匿名 `lambda`、函数值作为参数 |
 | [closures.ling](examples/closures.ling) | 函数返回闭包、捕获函数参数 |
+| [desk-charger.ling](examples/desk-charger.ling) | 文字需求示例：圆角底座、靠背、充电盘、简化接口（简报见 [briefs/desk-charger.md](examples/briefs/desk-charger.md)） |
 | [flange-drawing.svg](docs/assets/flange-drawing.svg) | 工程图导出示例：TOP/FRONT/RIGHT 三视图与中面 SECTION A-A 剖视、虚线隐藏线、总体尺寸、参数公差表 |
 
 渲染图在 `docs/assets/` 下：
@@ -429,7 +434,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.34.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.35.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔、`thread` 内螺纹和 `thread-rod` 外螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread`/`thread-rod` 是简化三角牙型 B-rep 内外螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。

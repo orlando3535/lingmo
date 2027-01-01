@@ -1,0 +1,43 @@
+; title: 桌面无线充电支架（Text-prompt example）
+; 由文字简报 examples/briefs/desk-charger.md 生成。
+; 假设尺寸：宽 100、深 90、靠背高 85（mm）；绝对尺度未校准。
+(part "desk-charger"
+  (param width 100 "整体宽度")
+  (param depth 90 "底座深度")
+  (param base-t 10 "底座厚度")
+  (param back-h 85 "靠背高度")
+  (param back-t 8 "靠背厚度")
+  (param lip-h 18 "前挡边高度")
+  (param lip-t 8 "前挡边厚度")
+  (param pad-d 50 "无线充电盘直径")
+  (param pad-t 4 "无线充电盘厚度")
+  (param port-r 3 "充电接口半径")
+  (param corner-r 4 "底座圆角")
+  (color "#4b5563")
+  (assert (> width 0) "width 必须大于 0")
+  (assert (> depth 0) "depth 必须大于 0")
+  (assert (> base-t 0) "base-t 必须大于 0")
+  (assert (> back-h 0) "back-h 必须大于 0")
+  (assert (> back-t 0) "back-t 必须大于 0")
+  (assert (> lip-h 0) "lip-h 必须大于 0")
+  (assert (> lip-t 0) "lip-t 必须大于 0")
+  (assert (> pad-d 0) "pad-d 必须大于 0")
+  (assert (> pad-t 0) "pad-t 必须大于 0")
+  (assert (> port-r 0) "port-r 必须大于 0")
+  (assert (> corner-r 0) "corner-r 必须大于 0")
+  (assert (< pad-d width) "充电盘不能宽于底座")
+  (assert (< pad-t back-h) "充电盘不能厚于靠背")
+  (define base (fillet (box [width depth base-t]) :r corner-r))
+  (define back
+    (move [0 (- depth back-t) base-t] (box [width back-t back-h])))
+  (define lip (move [0 0 base-t] (box [width lip-t lip-h])))
+  (define pad
+    (move [(/ width 2) (- (- depth back-t) (/ pad-t 2)) (+ base-t 50)]
+      (rotate [90 0 0]
+        (cylinder :h pad-t :r (/ pad-d 2) :center true :seg 64))))
+  (define body (union base back lip pad))
+  (define port
+    (move [(/ width 2) (- depth 3) (+ base-t 18)]
+      (rotate [90 0 0]
+        (cylinder :h 8 :r port-r :center true :seg 32))))
+  (subtract body port))

@@ -34,6 +34,7 @@
 0.32.0 在无头渲染中加入三点棚拍光照与材质预设：`product/plastic`、`matte`、`metal`、`chrome`、`rubber`、`glossy`，并通过 `--material`/HTTP/MCP 暴露。  
 0.33.0 加入屏幕空间柔和地面投影：把网格沿主光投到地面 z=min_z，栅格化后模糊并压暗背景；透明背景跳过阴影，`--no-shadow`/`shadow=false` 可关闭。  
 0.34.0 将 `product-360-reconstruct` 技能扩展为文字需求/参考图/照片/视频入口，并加入商业产品渲染流程（材质、地面投影、高分辨率、360° 商拍）。  
+0.35.0 增加纯文字需求的端到端示例 `examples/desk-charger.ling`（配套 `examples/briefs/desk-charger.md` 与商拍图），并在 OCCT/Manifold 两个内核上构建验证。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -121,7 +122,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-35|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-36|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 

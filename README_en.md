@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.34.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, material presets and a soft ground shadow, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets, and the text/reference-image/photo/video modeling and commercial-rendering skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.35.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, material presets and a soft ground shadow, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets, and the text/reference-image/photo/video modeling and commercial-rendering skill (with a worked text example) are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -93,6 +93,10 @@ text brief / reference images / photos / video
 ```
 
 It refuses to pretend that a text brief or a single image determines hidden geometry or absolute scale. Without a reference dimension, it delivers a proportion model marked "scale uncalibrated".
+
+A worked text-only example: [examples/briefs/desk-charger.md](examples/briefs/desk-charger.md) (brief) and [examples/desk-charger.ling](examples/desk-charger.ling) (model), rendered as a commercial product shot:
+
+![Text-prompt desk charger](docs/assets/desk-charger-hero.png)
 
 ## Quick start
 
