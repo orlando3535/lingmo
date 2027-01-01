@@ -141,6 +141,9 @@ pub struct Compiler<'a> {
     /// First-class top-level functions and their compiled bodies.
     functions: Vec<FunctionDef>,
     function_names: HashMap<String, usize>,
+    /// Non-zero while compiling a defun/lambda body; nested lambdas would
+    /// need a closure environment, which this VM does not have yet.
+    function_body_depth: usize,
 }
 
 impl<'a> Compiler<'a> {
@@ -162,6 +165,7 @@ impl<'a> Compiler<'a> {
             constructors: HashMap::new(),
             functions: Vec::new(),
             function_names: HashMap::new(),
+            function_body_depth: 0,
         };
         compiler.file_stack.push(root_file.to_path_buf());
         let root_scope = new_scope(None, ScopeKind::Root);
@@ -680,6 +684,7 @@ impl<'a> Compiler<'a> {
             "if" => return self.compile_if(node, scope),
             "match" => return self.compile_match(node, scope),
             "apply" => return self.compile_apply(node, scope),
+            "lambda" => return self.compile_lambda(node, scope),
             "part" => return self.compile_part(node, scope),
             "param" | "define" | "component" | "use" | "color" | "assert" | "datatype"
             | "defun" => {
@@ -825,6 +830,73 @@ impl<'a> Compiler<'a> {
         Ok(self.add_node(NodeKind::Apply { callee, args }, &node.loc))
     }
 
+    fn compile_lambda(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 3 {
+            return Err(LingError::new(
+                "LAMBDA_SYNTAX",
+                "lambda 的写法是 (lambda (参数...) 函数体...)，至少需要一个函数体表达式。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        if self.function_body_depth > 0 {
+            return Err(LingError::new(
+                "CLOSURE_UNSUPPORTED",
+                "函数体内不能定义 lambda（当前运行时还没有闭包环境）。",
+            )
+            .with_hint("把 lambda 定义在顶层/part，或改用命名函数并显式传入所需值。")
+            .with_loc(node.loc.clone()));
+        }
+        let Some(param_nodes) = items[1].list() else {
+            return Err(
+                LingError::new("LAMBDA_SYNTAX", "lambda 的参数表必须是 (参数...) 列表。")
+                    .with_loc(items[1].loc.clone()),
+            );
+        };
+        let mut params = Vec::with_capacity(param_nodes.len());
+        let mut seen = HashSet::new();
+        for param in param_nodes {
+            let Some(param_name) = param.symbol() else {
+                return Err(
+                    LingError::new("LAMBDA_SYNTAX", "lambda 的参数名必须是符号。")
+                        .with_loc(param.loc.clone()),
+                );
+            };
+            if !seen.insert(param_name.to_string()) {
+                return Err(LingError::new(
+                    "DUPLICATE_PARAM",
+                    format!("lambda 重复定义了参数 '{param_name}'。"),
+                )
+                .with_loc(param.loc.clone()));
+            }
+            self.reject_constructor_name(param_name, "lambda 参数", &param.loc)?;
+            self.reject_function_name(param_name, "lambda 参数", &param.loc)?;
+            params.push(param_name.to_string());
+        }
+        let function_id = self.functions.len();
+        self.functions.push(FunctionDef {
+            name: format!("lambda#{function_id}"),
+            params: params.clone(),
+            body: NodeId(0),
+        });
+        let child = new_scope(Some(scope.clone()), ScopeKind::Component);
+        for (index, param_name) in params.iter().enumerate() {
+            let node = self.add_node(NodeKind::Param(index), &param_nodes[index].loc);
+            scope_define(&child, param_name.clone(), Binding::Value(node));
+        }
+        self.function_body_depth += 1;
+        let block_result = self.compile_block(&items[2..], &child, true);
+        self.function_body_depth -= 1;
+        let block = block_result?;
+        let Some(value) = block.value else {
+            return Err(LingError::new("LAMBDA_SYNTAX", "lambda 没有返回表达式。")
+                .with_loc(node.loc.clone()));
+        };
+        let value = self.wrap_asserts(value, &block.asserts);
+        self.functions[function_id].body = value;
+        Ok(self.add_node(NodeKind::FunctionRef(function_id), &node.loc))
+    }
+
     fn reject_constructor_name(&self, name: &str, what: &str, loc: &Loc) -> Result<(), LingError> {
         if self.constructors.contains_key(name) {
             return Err(LingError::new(
@@ -875,6 +947,7 @@ impl<'a> Compiler<'a> {
             name,
             "if" | "match"
                 | "apply"
+                | "lambda"
                 | "part"
                 | "param"
                 | "define"
@@ -941,7 +1014,10 @@ impl<'a> Compiler<'a> {
             let node = self.add_node(NodeKind::Param(index), &param_nodes[index].loc);
             scope_define(&child, param_name.clone(), Binding::Value(node));
         }
-        let block = self.compile_block(&items[3..], &child, true)?;
+        self.function_body_depth += 1;
+        let block_result = self.compile_block(&items[3..], &child, true);
+        self.function_body_depth -= 1;
+        let block = block_result?;
         let Some(value) = block.value else {
             return Err(
                 LingError::new("DEFUN_SYNTAX", format!("函数 {name} 没有返回表达式。"))
@@ -984,6 +1060,7 @@ impl<'a> Compiler<'a> {
                 name,
                 "if" | "match"
                     | "apply"
+                    | "lambda"
                     | "part"
                     | "param"
                     | "define"

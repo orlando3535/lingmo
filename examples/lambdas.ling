@@ -1,0 +1,5 @@
+; Anonymous top-level lambdas and passing function values.
+(defun apply-twice (f x) (f (f x)))
+
+(part "lambdas"
+  (box [(apply-twice (lambda (x) (+ x 1)) 5) 1 1]))

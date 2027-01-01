@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.25.0 — Anonymous lambda functions
+
+- Added `(lambda (params...) body...)` at top-level, in `part`, and in `component` scopes; it compiles to an anonymous function-table entry and evaluates to a first-class `FunctionRef` value.
+- Lambdas can capture compile-time visible top-level/part/component nodes and be passed/returned/stored like named function values.
+- Added `function_body_depth`: defining a `lambda` inside a function body is rejected with `CLOSURE_UNSUPPORTED`, because the runtime has no closure environment yet.
+- Added syntax/duplicate/collision checks for lambda parameters and the reserved `lambda` name.
+- Added `examples/lambdas.ling` and engine tests for captured lambdas, lambdas passed as arguments and the closure-limit error.
+- Tests: 58 (34 default-engine + 22 OCCT + 2 bytecode).
+- Still open: generics/static type parameters, arbitrary-depth closures, mutual/forward recursion, plus geometry gaps (2D hull, named topology, full assembly solver, sections/GD&T, more mechanical features).
+
 ## 0.24.0 — First-class top-level functions and recursion
 
 - Added `defun` for top-level/part functions with positional parameters; functions can capture top-level/part nodes and compile into a Program function table.

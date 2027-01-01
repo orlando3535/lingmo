@@ -889,3 +889,29 @@ fn functions_recursion_and_first_class_errors() {
     );
     assert_eq!(error_code(&not_callable), "NOT_CALLABLE");
 }
+
+#[test]
+fn anonymous_lambdas_and_closure_limit() {
+    let captured = build(
+        "\
+(param w 10)
+(define make (lambda (x) (box [w x 2])))
+(part \"lambda-captured\" (make 20))",
+    );
+    assert!((volume(&captured) - 400.0).abs() < 1e-6);
+
+    let passed = build(
+        "\
+(defun apply-twice (f x) (f (f x)))
+(part \"lambda-passed\"
+  (box [(apply-twice (lambda (x) (+ x 1)) 5) 1 1]))",
+    );
+    assert!((volume(&passed) - 7.0).abs() < 1e-6);
+
+    let closure = failure(
+        "\
+(defun f (x) (lambda (y) (+ x y)))
+(part \"closure\" (box [1 1 1]))",
+    );
+    assert_eq!(error_code(&closure), "CLOSURE_UNSUPPORTED");
+}
