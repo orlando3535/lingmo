@@ -27,6 +27,7 @@
 0.25.0 加入匿名 `lambda`：在顶层/part/component 编译为函数表项并返回 `FunctionRef`；函数体内通过 `function_body_depth` 拒绝嵌套 lambda（`CLOSURE_UNSUPPORTED`），因为当前运行时没有闭包环境。  
 0.26.0 支持块内函数前向引用/互递归：编译顶层/part 块时先扫描 `defun` 并在函数表注册占位，随后按顺序编译函数体；`compiled_functions` 防止重复定义。  
 0.27.0 加入真正的闭包：函数/lambda 体拥有独立 `frame_id`；lambda 编译时把当前帧可见的局部绑定分配为捕获参数槽，生成 `Closure` 节点按值捕获实际用到的源节点。函数调用帧 = 显式参数 + 捕获值，支持返回闭包和嵌套 lambda。  
+0.28.0 加入语义名称选择：`fillet`/`chamfer` 支持 `:face-name` 与 `:edge-name`；名称解析为法线或轴向并复用既有 `FacesNormal`/`EdgesParallel` 选择器，不改变内核 ABI。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -114,7 +115,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-28|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-29|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
@@ -168,7 +169,7 @@ pub trait Kernel: Send + Sync {
 ```
 
 - `ManifoldKernel` 是第一个实现，包含网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移、度量与网格化。
-- `OcctKernel` 是第二个实现（`src/occt.rs`），通过 vendored cadrum 链接 OpenCASCADE 8.0.2：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`、独立 `sweep`、`hole`/`thread` 机械特征、凸包、全边及按 `:edge-axis`/`:face-normal`/`:edge-point`/`:face-point`/`:edge-id`/`:face-id`/`:edge-index`/`:face-index` 选择的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、原生截面 `slice`、度量/网格化与 STEP 读写；支持多实体 compound（如 `pattern`/`ring` 产生的离散实体）。
+- `OcctKernel` 是第二个实现（`src/occt.rs`），通过 vendored cadrum 链接 OpenCASCADE 8.0.2：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`、独立 `sweep`、`hole`/`thread` 机械特征、凸包、全边及按 `:edge-axis`/`:face-normal`/`:edge-name`/`:face-name`/`:edge-point`/`:face-point`/`:edge-id`/`:face-id`/`:edge-index`/`:face-index` 选择的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、原生截面 `slice`、度量/网格化与 STEP 读写；支持多实体 compound（如 `pattern`/`ring` 产生的离散实体）。
 - 内核选择：
   - 启用 `occt` feature（默认）时 `Engine::new()` 默认 OCCT；`Engine::with_kernel(...)` 可注入其他内核；
   - `Engine::occt()`（启用 `occt` feature 时）；
@@ -213,7 +214,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 - **泛型**：几何种类与 Length/Angle 维度已推断；运行时标签化 ADT、顶层一等函数值、匿名 `lambda`/闭包、直接递归与块内互递归已实现；泛型组件/静态类型参数仍未完成；
 - **字节码优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 功能补齐**：v0.24 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖视/GD&T/尺寸链仍待实现；
+- **B-rep/OCCT 功能补齐**：v0.24 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、自定义拓扑命名、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖视/GD&T/尺寸链仍待实现；
 - **递归组件**：组件调用仍内联且递归被拒绝；递归目前通过顶层/part `defun` 函数表和嵌套求值帧实现。闭包已支持；块内前向引用/互递归已支持；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 

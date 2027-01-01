@@ -248,15 +248,15 @@ pub const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         name: "fillet",
         group: "refine",
-        sig: "(fillet geometry :r 2 :seg 24 [:edge-axis [0 0 1] | :face-normal [0 0 1] | :edge-point [x y z] | :face-point [x y z]])",
-        desc: "倒圆：OCCT 内核为精确 B-rep 全边倒圆；可用 :edge-axis 选平行边、:face-normal 选面、:edge-point/:face-point 选最近边/面。默认内核为形态学凸边倒圆。",
+        sig: "(fillet geometry :r 2 :seg 24 [:edge-axis [0 0 1] | :face-normal [0 0 1] | :edge-name \"top\" | :face-name \"top\" | :edge-point [x y z] | :face-point [x y z]])",
+        desc: "倒圆：OCCT 内核为精确 B-rep 全边倒圆；可用 :edge-axis 选平行边、:face-normal 选面、:edge-name/:face-name 按语义名称选择、:edge-point/:face-point 选最近边/面。默认内核为形态学凸边倒圆。",
         aliases: &[],
     },
     BuiltinDef {
         name: "chamfer",
         group: "refine",
-        sig: "(chamfer geometry :c 1 [:edge-axis [0 0 1] | :face-normal [0 0 1] | :edge-point [x y z] | :face-point [x y z]])",
-        desc: "倒角：OCCT 内核为精确 B-rep 全边倒角，可用 :edge-axis、:face-normal、:edge-point 或 :face-point 选择边/面；默认内核为形态学凸边倒角。",
+        sig: "(chamfer geometry :c 1 [:edge-axis [0 0 1] | :face-normal [0 0 1] | :edge-name \"top\" | :face-name \"top\" | :edge-point [x y z] | :face-point [x y z]])",
+        desc: "倒角：OCCT 内核为精确 B-rep 全边倒角，可用 :edge-axis、:face-normal、:edge-name/:face-name、:edge-point 或 :face-point 选择边/面；默认内核为形态学凸边倒角。",
         aliases: &[],
     },
     BuiltinDef {
@@ -1055,6 +1055,27 @@ fn looks_like_contour(value: &Value) -> bool {
     matches!(value, Value::Vector(items) if !items.is_empty() && items.iter().all(looks_like_point))
 }
 
+fn named_normal(name: &str) -> Option<[f64; 3]> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "top" | "up" | "z+" | "上面" | "顶面" | "顶部" => Some([0.0, 0.0, 1.0]),
+        "bottom" | "down" | "z-" | "下面" | "底面" | "底部" => Some([0.0, 0.0, -1.0]),
+        "front" | "y-" | "前面" => Some([0.0, -1.0, 0.0]),
+        "back" | "y+" | "后面" => Some([0.0, 1.0, 0.0]),
+        "right" | "x+" | "右面" => Some([1.0, 0.0, 0.0]),
+        "left" | "x-" | "左面" => Some([-1.0, 0.0, 0.0]),
+        _ => None,
+    }
+}
+
+fn named_edge_axis(name: &str) -> Option<[f64; 3]> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "x" | "x-axis" | "axis-x" => Some([1.0, 0.0, 0.0]),
+        "y" | "y-axis" | "axis-y" => Some([0.0, 1.0, 0.0]),
+        "z" | "z-axis" | "axis-z" | "vertical" => Some([0.0, 0.0, 1.0]),
+        _ => None,
+    }
+}
+
 fn selection_arg(args: &Args, op: &str) -> Result<EdgeSelection, LingError> {
     let mut selections = Vec::new();
     if let Some(value) = pick(args, &["edge-axis"])? {
@@ -1101,11 +1122,36 @@ fn selection_arg(args: &Args, op: &str) -> Result<EdgeSelection, LingError> {
                 .collect(),
         ));
     }
+    if let Some(value) = pick(args, &["edge-name"])? {
+        let name = as_string(value, &format!("{op} 的 edge-name"))?;
+        if let Some(axis) = named_edge_axis(name) {
+            selections.push(EdgeSelection::EdgesParallel(axis));
+        } else if let Some(normal) = named_normal(name) {
+            selections.push(EdgeSelection::FacesNormal(normal));
+        } else {
+            return Err(fail(
+                "VALUE_RANGE",
+                format!("未知的 edge-name '{name}'。"),
+                "可用：x/y/z/vertical、top、bottom、front、back、left、right、x+、x-、y+、y-、z+、z-。",
+            ));
+        }
+    }
+    if let Some(value) = pick(args, &["face-name"])? {
+        let name = as_string(value, &format!("{op} 的 face-name"))?;
+        let Some(normal) = named_normal(name) else {
+            return Err(fail(
+                "VALUE_RANGE",
+                format!("未知的 face-name '{name}'。"),
+                "可用：top、bottom、front、back、left、right、x+、x-、y+、y-、z+、z-。",
+            ));
+        };
+        selections.push(EdgeSelection::FacesNormal(normal));
+    }
     if selections.len() > 1 {
         return Err(fail(
             "ARG_CONFLICT",
             format!("{op} 一次只能给出一个选择器。"),
-            "可用 :edge-axis、:face-normal、:edge-point、:face-point、:edge-id、:face-id、:edge-index 或 :face-index 中的任意一个。",
+            "可用 :edge-axis、:face-normal、:edge-point、:face-point、:edge-id、:face-id、:edge-index、:face-index、:edge-name 或 :face-name 中的任意一个。",
         ));
     }
     Ok(selections.into_iter().next().unwrap_or(EdgeSelection::All))
@@ -2657,6 +2703,8 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                     "face-id",
                     "edge-index",
                     "face-index",
+                    "edge-name",
+                    "face-name",
                 ],
                 "fillet",
             )?;
@@ -2720,6 +2768,8 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                     "face-id",
                     "edge-index",
                     "face-index",
+                    "edge-name",
+                    "face-name",
                 ],
                 "chamfer",
             )?;

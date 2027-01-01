@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.27.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.28.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -154,7 +154,7 @@ mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
 - Native 2D hull is not implemented. OCCT 2D `offset` supports native round/miter/bevel/square joins; bevel/square are built with `BRepFilletAPI_MakeFillet2d`, which processes line/arc boundaries but not B-spline edges.
 - Standalone `loft`/`sweep` currently accept single-loop sections; `sweep` paths are 3D polylines.
 - `thread` is a simplified triangular B-rep internal thread, not an ISO tolerance-certified thread.
-- Topology selection supports direction, normal, nearest point, ID and index; named selection is not implemented.
+- Topology selection supports direction, normal, nearest point, ID, index and semantic names (`top`/`bottom`/`front`/`back`/`left`/`right`, plus `x`/`y`/`z` axis aliases and Chinese up/down/front/back/left/right aliases for faces). User-defined topology names are not implemented.
 - No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), sketch constraints or multi-colour assemblies. Engineering drawing export is a three-view HLR SVG: OCCT adds dashed hidden lines, Manifold only has visible outlines; no sections, GD&T, dimension chains or automatic tolerance placement. `:tol` appears in a parameter table.
 - Runtime-tagged ADT variants, `datatype` constructors, `match`, top-level first-class function values, anonymous `lambda`, closures (including nested closures), direct recursion and block-level mutual/forward recursion are implemented. Generics/static type parameters and further bytecode optimizations are still on the roadmap.
 

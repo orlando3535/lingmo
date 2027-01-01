@@ -89,6 +89,16 @@ fn occt_fillet_and_chamfer_selection() {
     assert!(volume(&vertical_chamfer) < 24000.0);
     assert!(volume(&top_chamfer) > volume(&all_chamfer));
     assert!(volume(&top_chamfer) < 24000.0);
+
+    let named_face = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :face-name \"top\"))");
+    let named_edge = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :edge-name \"z\"))");
+    let named_face_edges = build("(part \"f\" (fillet (box [40 30 20]) :r 2 :edge-name \"top\"))");
+    assert!((volume(&named_face) - volume(&top)).abs() < 1e-9);
+    assert!((volume(&named_edge) - volume(&vertical)).abs() < 1e-9);
+    assert!((volume(&named_face_edges) - volume(&top)).abs() < 1e-9);
+
+    let unknown = failure("(part \"f\" (fillet (box [10 10 10]) :r 1 :face-name \"diagonal\"))");
+    assert_eq!(error_code(&unknown), "VALUE_RANGE");
 }
 
 #[test]

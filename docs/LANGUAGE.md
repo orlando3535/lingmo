@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.27.0）
+# Ling 语言规范（Ling 2 / LingMo v0.28.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -207,7 +207,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(mate solid :from [x y z] :axis [0 0 1] :to [x y z] :to-axis [0 0 1] :roll 0 :flip false)` — 单点/单轴装配配合约束：把 `solid` 上的源点/源轴刚体对齐到目标点/目标轴；`:roll` 绕目标轴旋转，`:flip` 反向目标轴（用于两个面法线相对）。返回变换后的实体。
 
 ### 圆角 / 倒角 / 壳 / 偏移
-- `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）、`:face-normal [0 0 1]`（选外法线方向的面）、`:edge-point [x y z]` / `:face-point [x y z]`（选最近边/面）、`:edge-id` / `:face-id`（用 `edge-ids` / `face-ids` 返回的句柄）或 `:edge-index` / `:face-index`（从 0 开始的迭代索引）选择边/面，再倒其边
+- `(fillet geometry :r 2 :seg 24)` — 全边倒圆；OCCT 下可加 `:edge-axis [0 0 1]`（选平行边）、`:face-normal [0 0 1]`（选外法线方向的面）、`:edge-name "top"` / `:face-name "top"`（语义名称：top/bottom/front/back/left/right、x+/x-/y+/y-/z+/z-；边还可用 x/y/z/vertical；面名称也支持中文上面/底面/前面/后面/左面/右面）、`:edge-point [x y z]` / `:face-point [x y z]`（选最近边/面）、`:edge-id` / `:face-id`（用 `edge-ids` / `face-ids` 返回的句柄）或 `:edge-index` / `:face-index`（从 0 开始的迭代索引）选择边/面，再倒其边
 - `(chamfer geometry :c 1)` — 全边倒角；同样支持上述全部选择器
 - `(shell solid :t 2 :seg 24)` — 封闭抽壳
 - `(offset section :d 2 :join "round" :seg 32 :miter 2)` — 仅截面；OCCT 下 round/miter/bevel/square 都为原生路径（round=Arc、miter=Intersection，bevel/square 在 miter 面上 2D 倒角；`:seg`/`:miter` 不生效）。BRepFillet2d 只处理直线和圆弧边界，含 B-spline 边界的原生 bevel/square 可能失败。
@@ -218,7 +218,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
 - 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化，不含剖视或 GD&T。
-- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID 和迭代索引，暂不支持按名称拾取。
+- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，以及中文上面/底面/前面/后面/左面/右面）；用户自定义命名尚未支持。
 
 ### ADT / 数据
 - `(variant "tag" field ...)` — 低层构造带标签的变体值；`datatype` 构造器调用会生成同样的值

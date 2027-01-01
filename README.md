@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.27.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合、带虚线隐藏线的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.28.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合、带虚线隐藏线的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
 
 ---
 
@@ -104,7 +104,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - 变换：move、rotate、scale、mirror
   - 装配：`mate` 单点/单轴刚体对齐（`:from`/`:axis`/`:to`/`:to-axis`/`:roll`/`:flip`）
   - 阵列：`pattern` 线性、`ring` 圆周
-  - 修形：`fillet` 倒圆、`chamfer` 倒角（OCCT 下可用 `:edge-axis` / `:face-normal` / `:edge-point` / `:face-point` / `:edge-id` / `:face-id` / `:edge-index` / `:face-index` 选择边/面）、`shell` 抽壳、`offset` 截面偏移（round/miter/bevel/square）
+  - 修形：`fillet` 倒圆、`chamfer` 倒角（OCCT 下可用 `:edge-axis` / `:face-normal` / `:edge-name` / `:face-name` / `:edge-point` / `:face-point` / `:edge-id` / `:face-id` / `:edge-index` / `:face-index` 选择边/面）、`shell` 抽壳、`offset` 截面偏移（round/miter/bevel/square）
   - 拓扑查询：`edge-ids`、`face-ids`（返回当前构建内 OCCT TShape 句柄）
   - 数学：向量/标量运算、三角函数、比较
   - 单位：mm/cm/m/in/ft/um；角度 deg/rad；编译期 Length/Angle 维度代数、向量元素维度推断、几何/角度/无量纲参数校验
@@ -286,7 +286,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.27.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.27.0/lingmo-v0.27.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.28.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.28.0/lingmo-v0.28.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
@@ -425,20 +425,20 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.27.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.28.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔与 `thread` 内螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread` 是简化三角牙型 B-rep 内螺纹，不是带公差的 ISO 认证螺纹。
-- **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID 和迭代索引，名称选择暂未实现。
+- **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。
 - **2D 截面**：`slice` 产生 OCCT 原生截面（Face，包含孔），可 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer` 都已走原生 OCCT 路径（截面挤出临时棱柱 → 3D 操作 → 重新切片为原生 Face）。`offset` 的 `round`/`miter`/`bevel`/`square` 四种 join 都走原生 OCCT（round=Arc、miter=Intersection，bevel/square 在 miter 面上用 `BRepFilletAPI_MakeFillet2d` 倒角；`:seg`/`:miter` 不生效）；2D `hull` 仍未原生。BRepFillet2d 只处理直线和圆弧边界，含 B-spline 边界的原生截面 bevel/square 可能返回错误。
 - 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 Manifold 的网格 CSG/Minkowski 形态学倒圆时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
 - 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、多色装配、文字实体；工程图目前是带虚线隐藏线的 HLR 三视图 SVG，尚无剖视图、GD&T、尺寸链与自动公差标注；Manifold 工程的工程图不含隐藏线；参数公差以表格形式出现，尚未做尺寸链分析；没有 Blender 那样的通用建模/雕刻/动画能力。
-- 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
+- 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-name`/`:face-name`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
 - 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现；运行时标签化 ADT 变体/`match`、顶层一等函数值/`lambda`/闭包、直接递归与块内前向引用/互递归已实现；但泛型/静态类型参数仍未实现。
 - 组件递归在 Ling 2 中仍被明确拒绝（`RECURSION_UNSUPPORTED`）；递归通过顶层/part `defun` 的函数表实现。闭包只捕获函数帧内实际用到的局部值（在 lambda 值创建时求值），顶层/part 绑定仍通过节点引用；函数值不能序列化到参数/文件；函数调用深度上限 256。
-- 机械精细建模需要按名称拾取、倒角特征库、完整装配图/多约束求解、剖视/GD&T 工程图和尺寸链；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
+- 机械精细建模需要自定义拓扑命名、倒角特征库、完整装配图/多约束求解、剖视/GD&T 工程图和尺寸链；语义方向名称与边/面 ID/索引选择已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 <a id="roadmap"></a>
 
@@ -446,7 +446,7 @@ v0.27.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 
 按当前优先级：
 
-1. **B-rep 功能对齐**：OCCT 原生 2D hull、按名称的边/面拾取、倒角特征库、抽壳开口、带孔 loft/sweep 与曲线路径。
+1. **B-rep 功能对齐**：OCCT 原生 2D hull、自定义拓扑命名、倒角特征库、抽壳开口、带孔 loft/sweep 与曲线路径。
 2. **机械特征库**：已新增 `lib/mech.ling`（法兰、阶梯轴、带法兰套筒、隔套、垫圈）；继续补键槽、轴承位、卡簧、倒角标注等参数化特征（优先在 OCCT 后端实现精确特征）。
 3. **泛型/静态 ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件与静态类型参数；运行时 ADT 变体/`match` 已实现。
 4. **函数运行时**：顶层一等函数值、匿名 `lambda`、闭包、`apply`、直接递归与块内前向引用/互递归已实现；继续补类型系统和更多字节码优化。

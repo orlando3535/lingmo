@@ -138,13 +138,13 @@ ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
 ### 圆角/倒角/薄壳
 | 写法 | 说明 |
 |---|---|
-| `(fillet geo :r 2 :seg 24)` | 倒圆；OCCT 下可加 `:edge-axis [0 0 1]` 选平行边、`:face-normal [0 0 1]` 选外法线面、`:edge-point [x y z]` / `:face-point [x y z]` 选最近边/面、`:edge-id` / `:face-id` 或 `:edge-index` / `:face-index`（从 0 开始）选任意边/面 |
+| `(fillet geo :r 2 :seg 24)` | 倒圆；OCCT 下可加 `:edge-axis [0 0 1]` 选平行边、`:face-normal [0 0 1]` 选外法线面、`:edge-name "top"` / `:face-name "top"` 语义名称选择（top/bottom/front/back/left/right、x+/x-/y+/y-/z+/z-；边还可用 x/y/z/vertical）、`:edge-point [x y z]` / `:face-point [x y z]` 选最近边/面、`:edge-id` / `:face-id` 或 `:edge-index` / `:face-index`（从 0 开始）选任意边/面 |
 | `(chamfer geo :c 1)` | 倒角；同样支持上述全部选择器；截面也可用（无选择器） |
 | `(edge-ids solid)` / `(face-ids solid)` | 返回当前构建内 OCCT 边/面的 TShape ID 向量；仅在同一个构建有效，可用于 `:edge-id` / `:face-id` |
 | `(shell solid :t 2 :seg 24)` | 封闭抽壳（有壁厚，无开口） |
 | `(offset section :d 2 :join "round" :seg 32)` | 仅二维截面偏移；OCCT 下 `"round"`/`"miter"`/`"bevel"`/`"square"` 都走原生路径（`:seg`/`:miter` 不生效）；bevel/square 使用 BRepFillet2d，B-spline 边界可能失败 |
 
-**性能提示**：在默认 OCCT 内核下，`fillet` / `chamfer` / `shell` 是 B-rep 全边精确操作，`fillet`/`chamfer` 还支持 `:edge-axis` / `:face-normal` / `:edge-point` / `:face-point` 筛选。切换到 Manifold（`--kernel manifold` / `LINGMO_KERNEL=manifold`）时，它们使用形态学运算，对复杂形状可能较慢；形态学法只处理**凸**边/凸角，凹边保持尖锐；带筛选器的调用会返回 `KERNEL_UNSUPPORTED`。
+**性能提示**：在默认 OCCT 内核下，`fillet` / `chamfer` / `shell` 是 B-rep 全边精确操作，`fillet`/`chamfer` 还支持 `:edge-axis` / `:face-normal` / `:edge-name` / `:face-name` / `:edge-point` / `:face-point` 筛选。切换到 Manifold（`--kernel manifold` / `LINGMO_KERNEL=manifold`）时，它们使用形态学运算，对复杂形状可能较慢；形态学法只处理**凸**边/凸角，凹边保持尖锐；带筛选器的调用会返回 `KERNEL_UNSUPPORTED`。
 
 ### STEP / 内核
 | 写法 | 说明 |
@@ -152,7 +152,7 @@ ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export`；工程图用 `--format svg` / `format=svg` |
 
-OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID 和索引；ID 仅在同一构建内有效，名称选择未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
+OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID、索引和语义名称（top/bottom/front/back/left/right，x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；ID 仅在同一构建内有效，用户自定义命名未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
 
 ### ADT / 数据
 | 写法 | 说明 |
@@ -329,7 +329,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - 颜色是**模型级**属性；目前不做多色装配。
 - **装配配合**：`mate` 是单点/单轴刚体对齐，适合把一个零件的某个点/方向摆到目标位置；它不是装配图求解器，不能自动处理多个相互冲突的配合。
 - **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params`、IR 和工程图参数表中；目前不会自动做尺寸链分析或把公差标注到具体尺寸线上。
-- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移和 HLR project；普通截面的 2D hull 仍用 Manifold，原生截面的 2D hull 暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID 和迭代索引筛选；名称选择尚未实现。
+- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移和 HLR project；普通截面的 2D hull 仍用 Manifold，原生截面的 2D hull 暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名与中文方向别名）；用户自定义命名尚未实现。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
 - 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。

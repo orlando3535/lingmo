@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.27.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.28.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -233,7 +233,7 @@ pub struct LingError {
 
 ## 8. 未来工作
 
-1. **B-rep 功能补齐**：OCCT 已完成 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移，以及 HLR `project`；下一步补 2D hull、按名称的边/面拾取，以及带孔 loft/sweep、曲线路径等机械特征。
+1. **B-rep 功能补齐**：OCCT 已完成 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移，以及 HLR `project`；下一步补 2D hull、自定义拓扑命名，以及带孔 loft/sweep、曲线路径等机械特征。
 2. **泛型/ADT 类型系统**：几何种类 + Length/Angle 维度检查已落地；运行时标签化 ADT（`datatype` 构造器、`match`、`variant-*`）与顶层一等函数值/匿名 `lambda`/闭包/直接递归/块内互递归已落地；泛型组件/静态类型参数仍未完成。
 3. **函数运行时**：闭包与嵌套 lambda 已支持；继续补常量折叠/并行调度；递归组件仍沿用编译期拒绝策略。
 4. **组件库**：已有 `std`（外壳/支架/杯/齿轮）与 `mech`（法兰/阶梯轴/带法兰套筒/隔套/垫圈）；继续增加螺钉柱、键槽、轴承位、卡扣、铰链、接口开孔、标准型材；每个组件都暴露可调参数、`assert` 和可选 `:tol`。

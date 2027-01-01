@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.28.0 — Semantic topology-name selection
+
+- `fillet` and `chamfer` now accept `:face-name` and `:edge-name` selectors in addition to direction/normal/point/ID/index selectors.
+- Added semantic names for `top`/`bottom`/`front`/`back`/`left`/`right`, `x+`/`x-`/`y+`/`y-`/`z+`/`z-`, and Chinese face aliases; edge names also accept `x`/`y`/`z`/`vertical` axis names.
+- Face names resolve to `FacesNormal`; edge axis names resolve to `EdgesParallel`; face-like edge names select edges of those faces, reusing the existing kernel selection ABI.
+- Invalid names return `VALUE_RANGE` with the supported-name list.
+- Extended OCCT selection tests to cover named face/edge selection and invalid names.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: user-defined topology names, generics/static type parameters, and the geometry/assembly/drawing gaps.
+
 ## 0.27.0 — Closures and nested lambdas
 
 - Added lexical function-frame IDs (`frame_id`) and per-function frames; a `lambda` inside a function now captures the function-local bindings it actually uses.
