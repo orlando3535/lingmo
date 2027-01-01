@@ -890,10 +890,12 @@ fn mesh_part_from_args_named(
             "例如 :scale 1 或 :scale [1 1 1]。",
         ));
     }
-    let mesh = transform_mesh(mesh, translate, rotate, scale);
-    let color = match pick(args, &["color"])? {
+    let mut mesh = transform_mesh(mesh, translate, rotate, scale);
+    let color_pick = pick(args, &["color"])?;
+    let color = match color_pick {
         Some(value) => {
             let raw = as_string(value, &format!("{op} 的 color"))?;
+            mesh.colors = None;
             normalize_color(raw).ok_or_else(|| {
                 fail(
                     "INVALID_COLOR",
@@ -902,7 +904,12 @@ fn mesh_part_from_args_named(
                 )
             })?
         }
-        None => DEFAULT_COLOR.to_string(),
+        None => mesh
+            .colors
+            .as_ref()
+            .and_then(|colors| colors.first())
+            .map(|color| format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]))
+            .unwrap_or_else(|| DEFAULT_COLOR.to_string()),
     };
     let material = match pick(args, &["material"])? {
         Some(value) => {

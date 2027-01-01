@@ -986,6 +986,21 @@ fn glb_import_applies_node_transforms() {
 }
 
 #[test]
+fn glb_material_colors_are_preserved_and_overridable() {
+    use_manifold();
+    let colored = build("(part \"red\" (import-glb \"examples/assets/colored.glb\"))");
+    assert_eq!(colored.result["model"]["parts"][0]["color"], "#ff0000");
+    assert_eq!(colored.mesh.colors.as_ref().unwrap()[0], [255, 0, 0]);
+    let overridden =
+        build("(part \"green\" (import-glb \"examples/assets/colored.glb\" :color \"#00ff00\"))");
+    assert_eq!(overridden.result["model"]["parts"][0]["color"], "#00ff00");
+    assert_eq!(overridden.mesh.colors.as_ref().unwrap()[0], [0, 255, 0]);
+    let merged =
+        build("(part \"merged\" (import-glb \"examples/assets/colored.glb\" :split true))");
+    assert_eq!(merged.mesh.colors.as_ref().unwrap()[0], [255, 0, 0]);
+}
+
+#[test]
 fn part_transform_edits_mesh_scene() {
     use_manifold();
     let source = r##"(part "robot" (import-obj "examples/assets/robot.obj" :name "robot"))"##;

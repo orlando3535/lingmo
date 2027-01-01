@@ -7,7 +7,6 @@
     (paint "#1f2937" (cylinder :h 6 :r 55 :seg 64) :material "matte" :name "pedestal")
     (import-glb "examples/assets/robot.glb"
       :name "robot"
-      :color "#60a5fa"
       :material "glossy"
       :split true
       :translate [0 0 robot-z]

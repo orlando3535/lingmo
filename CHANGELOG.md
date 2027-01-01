@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.50.0 — GLB material baseColor import
+
+- GLB import now reads each primitive's `pbrMetallicRoughness.baseColorFactor` and converts linear RGB to sRGB per-vertex colors.
+- `combine_part_meshes` prefers mesh vertex colors and falls back to the part color; explicit `(import-glb ... :color ...)` clears material colors so it still overrides.
+- `examples/assets/robot.glb` is now a six-node, six-material colored character; `examples/cg-scene-glb.ling` no longer forces the single blue color.
+- Added a colored test GLB and `glb_material_colors_are_preserved_and_overridable`; tests: 65 cargo tests.
+- Still open: textures/UVs, metallic/roughness factors, FBX/external glTF, source-persisted transforms, 3D gizmo, editable tree hierarchy, rigging/animation.
+
 ## 0.49.0 — Live selected-object transforms
 
 - Added `BuildOptions.part_transforms` and `PartTransform`; `/api/run` accepts `partTransforms` keyed by part name.

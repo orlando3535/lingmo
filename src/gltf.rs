@@ -40,15 +40,18 @@ fn parse_glb(path: &Path) -> Result<(JsonValue, Vec<u8>), String> {
 
 /// Load the geometry of a binary glTF 2.0 (`.glb`) asset.
 ///
-/// Supported: POSITION, NORMAL, triangle indices, node hierarchy and
-/// translation/rotation/scale or matrix transforms. Ignored: materials,
-/// textures, UVs, skinning, morph targets, animation and extensions such as
-/// Draco/meshopt compression.
+/// Supported: POSITION, NORMAL, triangle indices, node hierarchy,
+/// translation/rotation/scale or matrix transforms and material
+/// `baseColorFactor` as per-vertex colors. Ignored: textures, UVs, metallic
+/// and roughness factors, skinning, morph targets, animation and extensions
+/// such as Draco/meshopt compression.
 pub fn load_glb(path: &Path) -> Result<Mesh, String> {
     let parts = load_glb_nodes(path)?;
     let mut positions = Vec::new();
     let mut normals = Vec::new();
     let mut indices = Vec::new();
+    let mut colors = Vec::new();
+    let mut any_colors = false;
     let mut all_normals = true;
     for part in parts {
         let base = (positions.len() / 3) as u32;
@@ -57,6 +60,12 @@ pub fn load_glb(path: &Path) -> Result<Mesh, String> {
             normals.extend_from_slice(part_normals);
         } else {
             all_normals = false;
+        }
+        if let Some(part_colors) = part.mesh.colors.as_ref() {
+            colors.extend_from_slice(part_colors);
+            any_colors = true;
+        } else {
+            colors.extend(std::iter::repeat([255, 255, 255]).take(part.mesh.positions.len() / 3));
         }
         indices.extend(part.mesh.indices.iter().map(|index| index + base));
     }
@@ -69,7 +78,7 @@ pub fn load_glb(path: &Path) -> Result<Mesh, String> {
         positions,
         normals: Some(normals),
         indices,
-        colors: None,
+        colors: if any_colors { Some(colors) } else { None },
         materials: None,
         material_palette: Vec::new(),
     })
@@ -154,6 +163,8 @@ struct SceneBuilder {
     positions: Vec<f64>,
     normals: Vec<f64>,
     indices: Vec<u32>,
+    colors: Vec<[u8; 3]>,
+    has_colors: bool,
     all_normals: bool,
 }
 
@@ -163,6 +174,8 @@ impl SceneBuilder {
             positions: Vec::new(),
             normals: Vec::new(),
             indices: Vec::new(),
+            colors: Vec::new(),
+            has_colors: false,
             all_normals: true,
         }
     }
@@ -180,7 +193,11 @@ impl SceneBuilder {
             positions,
             normals,
             indices: self.indices,
-            colors: None,
+            colors: if self.has_colors {
+                Some(self.colors)
+            } else {
+                None
+            },
             materials: None,
             material_palette: Vec::new(),
         }
@@ -343,6 +360,50 @@ fn vec3_or_default(value: Option<&JsonValue>, default: [f64; 3]) -> Result<[f64;
     Ok(out)
 }
 
+fn primitive_material_color(
+    json: &JsonValue,
+    primitive: &JsonValue,
+) -> Result<Option<[u8; 3]>, String> {
+    let Some(material_index) = primitive["material"].as_u64() else {
+        return Ok(None);
+    };
+    let material = json["materials"]
+        .as_array()
+        .and_then(|materials| materials.get(material_index as usize))
+        .ok_or_else(|| format!("GLB material 索引 {material_index} 无效。"))?;
+    let factor = material["pbrMetallicRoughness"]["baseColorFactor"].as_array();
+    let linear = if let Some(factor) = factor {
+        if factor.len() < 3 {
+            return Err("GLB baseColorFactor 至少需要 3 个数。".to_string());
+        }
+        let mut channels = [0.0; 3];
+        for (index, channel) in channels.iter_mut().enumerate() {
+            *channel = factor[index]
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .ok_or_else(|| "GLB baseColorFactor 含非法数字。".to_string())?;
+        }
+        channels
+    } else {
+        [1.0, 1.0, 1.0]
+    };
+    Ok(Some([
+        linear_to_srgb_u8(linear[0]),
+        linear_to_srgb_u8(linear[1]),
+        linear_to_srgb_u8(linear[2]),
+    ]))
+}
+
+fn linear_to_srgb_u8(value: f64) -> u8 {
+    let value = value.clamp(0.0, 1.0);
+    let srgb = if value <= 0.003_130_8 {
+        value * 12.92
+    } else {
+        1.055 * value.powf(1.0 / 2.4) - 0.055
+    };
+    (srgb * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
 fn add_primitive(
     json: &JsonValue,
     bin: &[u8],
@@ -363,6 +424,7 @@ fn add_primitive(
             return Err("GLB 使用了 Draco/meshopt 压缩，当前不支持。".to_string());
         }
     }
+    let material_color = primitive_material_color(json, primitive)?;
     let positions = read_vec3_accessor(
         json,
         bin,
@@ -385,6 +447,12 @@ fn add_primitive(
         builder
             .positions
             .extend_from_slice(&[transformed.x, transformed.y, transformed.z]);
+        if let Some(color) = material_color {
+            builder.has_colors = true;
+            builder.colors.push(color);
+        } else {
+            builder.colors.push([255, 255, 255]);
+        }
     }
     if let Some(normal_accessor) = primitive["attributes"]["NORMAL"].as_u64() {
         let normals = read_vec3_accessor(json, bin, normal_accessor as usize)?;

@@ -1,6 +1,6 @@
 # LingMo 路线图与当前状态
 
-更新：v0.49.0
+更新：v0.50.0
 
 ## 当前状态
 
@@ -28,7 +28,8 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 - v0.46 GLB 节点拆分：`import-glb :split true` 按节点返回带父级路径的平坦命名分件，`scene` 可展开拆分场景；机器人资产拆成 head/torso/arms/legs；
 - v0.47 工作台资产上传：`POST /api/assets` 接受本机 OBJ/GLB base64，写入 `out/uploads/`；UI 把 import 片段插入第一个 `scene` 并重跑；
 - v0.48 对象树与选中高亮：分件名中的 `/` 分组为可折叠树；`/mesh` 增加 `partRanges`，点击分件在视口高亮对应网格范围；
-- v0.49 选中对象实时变换：对象树选中网格分件后可编辑增量平移/旋转/缩放；`/api/run` 接受 `partTransforms`，进入模型 ID、渲染和导出，但不回写源码。
+- v0.49 选中对象实时变换：对象树选中网格分件后可编辑增量平移/旋转/缩放；`/api/run` 接受 `partTransforms`，进入模型 ID、渲染和导出，但不回写源码；
+- v0.50 GLB 材质颜色：读取 primitive 的 `pbrMetallicRoughness.baseColorFactor` 为逐顶点颜色，示例机器人改为多材质分部位上色；显式 `:color` 仍覆盖。
 
 当前不是完整替代 SolidWorks 的高端 CAD，也没有通用雕刻/动画能力。精确/近似边界见 README 的“当前限制”。
 

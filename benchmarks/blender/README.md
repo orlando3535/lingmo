@@ -1,4 +1,4 @@
-# Blender benchmark (LingMo v0.49.0 baseline)
+# Blender benchmark (LingMo v0.50.0 baseline)
 
 This is a **single-scene, honest baseline comparison** between LingMo's software renderer and Blender 5.3.1 Cycles. It is not a tuned commercial studio and not a pixel-identical scene.
 
@@ -16,11 +16,11 @@ The Blender setup approximates LingMo's three light directions and studio; it is
 
 ## Results
 
-| | LingMo v0.49.0 | Blender 5.3.1 |
+| | LingMo v0.50.0 | Blender 5.3.1 |
 |---|---|---|
 | Engine | software rasterizer | Cycles CPU, 64 samples + denoise |
 | Resolution | 1200×900 | 1200×900 |
-| Total process time (median of 3) | **0.592 s** (CLI build + render) | **20.161 s** (17.835 s render + startup/import) |
+| Total process time (median of 3) | **0.614 s** (CLI build + render) | **20.161 s** (17.835 s render + startup/import) |
 | Image | `docs/assets/benchmark-flange-lingmo.png` | `docs/assets/benchmark-flange-blender.png` |
 
 ![LingMo vs Blender](../../docs/assets/benchmark-flange-compare.png)

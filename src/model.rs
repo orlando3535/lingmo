@@ -168,7 +168,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-50|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-51|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -632,7 +632,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.49.0\0{source}\0{}\0{}\0{}\0{color}\0{}",
+            "lingmo-v0.50.0\0{source}\0{}\0{}\0{}\0{color}\0{}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|"),
@@ -965,7 +965,15 @@ fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> (Mesh, Vec
             index_count,
         });
         let rgb = hex_to_rgb(&part.color);
-        colors.extend(std::iter::repeat([rgb[0], rgb[1], rgb[2]]).take(vertex_count));
+        if let Some(part_colors) = mesh.colors {
+            if part_colors.len() == vertex_count {
+                colors.extend(part_colors);
+            } else {
+                colors.extend(std::iter::repeat([rgb[0], rgb[1], rgb[2]]).take(vertex_count));
+            }
+        } else {
+            colors.extend(std::iter::repeat([rgb[0], rgb[1], rgb[2]]).take(vertex_count));
+        }
         let material_index = match &part.material {
             Some(name) => match material_palette
                 .iter()
