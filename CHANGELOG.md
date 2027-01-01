@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.0 — Simplified external thread rods
+
+- Added `thread-rod` for simplified triangular external threads: a minor-diameter cylinder plus a helical triangular ridge, trimmed to the major diameter and exact length.
+- Parameters: `:r` major radius, `:length`, `:pitch`, `:tooth` (default `0.6 × pitch`), `:at` start point, `:axis` rod direction, `:seg`; OCCT-only (uses helical sweep).
+- Added OCCT test coverage for the external rod's volume and exact bounding size.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: generics/static type parameters, standard ISO threads, 2D hull, user-defined topology names, full assembly solver, sections/GD&T; external/internal threads remain simplified profiles.
+
 ## 0.29.0 — Countersunk holes and more mechanical parts
 
 - Added tapered countersink support to `hole`: `:csink [opening-radius depth]` (alias `:countersink`); it is mutually exclusive with `:cbore`.

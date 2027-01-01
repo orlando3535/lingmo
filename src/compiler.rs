@@ -1915,7 +1915,7 @@ fn homogeneous_geometry_type(types: &[Type]) -> Type {
 fn infer_op_type(name: &str, pos: &[Type], _kw: &[Type]) -> Type {
     match name {
         "box" | "cube" | "cylinder" | "cone" | "sphere" | "torus" | "extrude" | "revolve"
-        | "loft" | "sweep" | "hole" | "thread" | "mate" => Type::Solid,
+        | "loft" | "sweep" | "hole" | "thread" | "thread-rod" | "mate" => Type::Solid,
         "square" | "circle" | "poly" | "polygon" => Type::Section,
         "import-step" | "step" => Type::Solid,
         "union" | "subtract" | "difference" | "cut" | "intersect" | "intersection" | "hull" => {

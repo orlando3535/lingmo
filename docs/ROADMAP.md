@@ -1,6 +1,6 @@
 # LingMo 路线图与当前状态
 
-更新：v0.29.0
+更新：v0.30.0
 
 ## 当前状态
 
@@ -9,7 +9,7 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 - Ling 2 源码 → 功能图 IR → 字节码 VM；
 - 编译期符号解析、组件内联、几何种类和 Length/Angle 维度检查；
 - OCCT 8.0.2 B-rep 与 Manifold 网格 CSG 双内核；
-- 布尔、变换、阵列、倒圆/倒角、抽壳、STEP 读写、多截面 `loft`、折线路径 `sweep`、`hole` 与简化 `thread`；
+- 布尔、变换、阵列、倒圆/倒角、抽壳、STEP 读写、多截面 `loft`、折线路径 `sweep`、`hole` 与简化 `thread`/`thread-rod`；
 - OCCT 原生 `slice`、截面布尔/变换/倒圆/倒角、round/miter/bevel/square `offset` 与 HLR `project`；
 - 运行时标签化 ADT：`datatype` 构造器、`match` 模式匹配、`variant` 访问器；
 - 顶层/part 一等函数值/匿名 `lambda`/闭包、直接递归与块内前向引用/互递归：`defun`、`lambda`、`apply`、绑定调用、256 层递归深度上限；

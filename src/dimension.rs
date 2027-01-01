@@ -740,6 +740,30 @@ fn infer_op(
             require_kws(ctx, kw, &["seg"], Exponents::ZERO, "thread", loc)?;
             Ok(None)
         }
+        "thread-rod" => {
+            require_kws(
+                ctx,
+                kw,
+                &["r", "radius"],
+                Exponents::LENGTH,
+                "thread-rod",
+                loc,
+            )?;
+            require_kws(
+                ctx,
+                kw,
+                &["length", "h", "height"],
+                Exponents::LENGTH,
+                "thread-rod",
+                loc,
+            )?;
+            require_kws(ctx, kw, &["pitch"], Exponents::LENGTH, "thread-rod", loc)?;
+            require_kws(ctx, kw, &["tooth"], Exponents::LENGTH, "thread-rod", loc)?;
+            require_kws(ctx, kw, &["at"], Exponents::LENGTH, "thread-rod", loc)?;
+            require_kws(ctx, kw, &["axis"], Exponents::ZERO, "thread-rod", loc)?;
+            require_kws(ctx, kw, &["seg"], Exponents::ZERO, "thread-rod", loc)?;
+            Ok(None)
+        }
         "mate" => {
             require_kws(ctx, kw, &["from"], Exponents::LENGTH, "mate", loc)?;
             require_kws(ctx, kw, &["to"], Exponents::LENGTH, "mate", loc)?;

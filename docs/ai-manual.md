@@ -111,6 +111,7 @@ ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
 | `(sweep profile :path [[x y z] ...] :frame "fixed" :up [0 0 1])` | 沿三维折线路径扫掠；当前限单轮廓截面，`:frame` 支持 fixed/torsion/up |
 | `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth] :csink [r depth])` | 钻孔；`:at` 开口点，`:axis` 外法线；支持盲孔、通孔、圆柱沉孔 `:cbore` 与锥形沉孔 `:csink`（二选一） |
 | `(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)` | 简化三角牙型内螺纹孔；仅 OCCT；不是 ISO 公差认证螺纹 |
+| `(thread-rod :r 5 :length 20 :pitch 1.5 :tooth 0.9 :at [0 0 0] :axis [0 0 1])` | 简化三角牙型外螺纹圆杆；仅 OCCT；不是 ISO 公差认证螺纹 |
 
 ### 布尔
 | 写法 | 说明 |
@@ -152,7 +153,7 @@ ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
 | `(import-step "part.step")` | 导入 STEP 并返回实体（多实体取并集）；别名 `step`；需要 OCCT 内核 |
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export`；工程图用 `--format svg` / `format=svg` |
 
-OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔、圆柱沉孔和锥形沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID、索引和语义名称（top/bottom/front/back/left/right，x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；ID 仅在同一构建内有效，用户自定义命名未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
+OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔、圆柱沉孔和锥形沉孔；`thread` 提供简化三角牙型内螺纹孔，`thread-rod` 提供简化外螺纹圆杆（均仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID、索引和语义名称（top/bottom/front/back/left/right，x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；ID 仅在同一构建内有效，用户自定义命名未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
 
 ### ADT / 数据
 | 写法 | 说明 |
@@ -329,7 +330,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - 颜色是**模型级**属性；目前不做多色装配。
 - **装配配合**：`mate` 是单点/单轴刚体对齐，适合把一个零件的某个点/方向摆到目标位置；它不是装配图求解器，不能自动处理多个相互冲突的配合。
 - **工程公差**：`param` 的 `:tol` 是 ± 长度元数据，会出现在结果 `params`、IR 和工程图参数表中；目前不会自动做尺寸链分析或把公差标注到具体尺寸线上。
-- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移和 HLR project；普通截面的 2D hull 仍用 Manifold，原生截面的 2D hull 暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名与中文方向别名）；用户自定义命名尚未实现。
+- 几何操作已隔离在 `Kernel` trait 后面：默认构建（`occt` feature）默认使用 OCCT B-rep，可导出 STEP，并支持 `(import-step "part.step")`；用 `--kernel manifold` 切回网格 CSG。OCCT 已支持 slice（原生截面）、hull、twist/scale/div 挤出、独立 loft、独立 sweep、hole、thread、thread-rod、非均匀实体缩放、原生截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移和 HLR project；普通截面的 2D hull 仍用 Manifold，原生截面的 2D hull 暂不支持。边/面筛选 fillet/chamfer 仅 OCCT 支持，当前支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名与中文方向别名）；用户自定义命名尚未实现。
 - 参数通常是数字；布尔、字符串和向量也可以。
 - `use` 只能加载模型目录、`lib/` 或包根目录内的文件，防止读取任意路径。
 - 段数越大，网格越细、计算越慢；预览通常用 `:seg 48`～`64`，最终导出可再提高。

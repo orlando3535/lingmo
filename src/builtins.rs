@@ -120,6 +120,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         aliases: &[],
     },
     BuiltinDef {
+        name: "thread-rod",
+        group: "feature",
+        sig: "(thread-rod :r 5 :length 20 :pitch 1.5 :tooth 0.9 :at [0 0 0] :axis [0 0 1] :seg 64)",
+        desc: "外螺纹圆杆特征（简化三角牙型）：先构建小径圆杆，再沿螺旋线并合向外牙型脊；:tooth 默认 0.6×pitch；仅 OCCT 内核支持。",
+        aliases: &[],
+    },
+    BuiltinDef {
         name: "mate",
         group: "feature",
         sig: "(mate solid :from [x y z] :axis [0 0 1] :to [x y z] :to-axis [0 0 1] :roll 0 :flip false)",
@@ -2360,6 +2367,94 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             };
             let ridge = kernel.sweep_helix(&profile, r, pitch, thread_len, inward, at, x_ref)?;
             Ok(Value::Solid(kernel.union_solids(&[&cut, &ridge])))
+        }
+        "thread-rod" => {
+            unknown_kw(
+                &args,
+                &[
+                    "r", "radius", "length", "h", "height", "pitch", "tooth", "at", "axis", "seg",
+                ],
+                "thread-rod",
+            )?;
+            if !args.pos.is_empty() {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "thread-rod 不接受位置参数，请使用 :r、:length、:pitch。",
+                    "例如 (thread-rod :r 5 :length 20 :pitch 1.5)。",
+                ));
+            }
+            let r = match pick(&args, &["r", "radius"])? {
+                Some(value) => positive(value, "thread-rod 的 r")?,
+                None => return Err(fail("ARG_COUNT", "thread-rod 缺少大径半径 :r。", "")),
+            };
+            let length = match pick(&args, &["length", "h", "height"])? {
+                Some(value) => positive(value, "thread-rod 的 length")?,
+                None => return Err(fail("ARG_COUNT", "thread-rod 缺少长度 :length。", "")),
+            };
+            let pitch = match pick(&args, &["pitch"])? {
+                Some(value) => positive(value, "thread-rod 的 pitch")?,
+                None => return Err(fail("ARG_COUNT", "thread-rod 缺少螺距 :pitch。", "")),
+            };
+            let tooth = match pick(&args, &["tooth"])? {
+                Some(value) => positive(value, "thread-rod 的 tooth")?,
+                None => 0.6 * pitch,
+            };
+            if tooth >= r {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    "thread-rod 的 tooth 必须小于大径半径 :r。",
+                    "",
+                ));
+            }
+            let at = match pick(&args, &["at"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(3), "thread-rod 的 at")?;
+                    [v[0], v[1], v[2]]
+                }
+                None => [0.0, 0.0, 0.0],
+            };
+            let axis = match pick(&args, &["axis"])? {
+                Some(value) => {
+                    let v = as_f64_vec(value, Some(3), "thread-rod 的 axis")?;
+                    [v[0], v[1], v[2]]
+                }
+                None => [0.0, 0.0, 1.0],
+            };
+            let axis = {
+                let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+                if !len.is_finite() || len <= 1e-12 {
+                    return Err(fail("VALUE_RANGE", "thread-rod 的 axis 不能是零向量。", ""));
+                }
+                [axis[0] / len, axis[1] / len, axis[2] / len]
+            };
+            let seg = seg_arg(&args, 64, 3, 512)?;
+            let core_r = r - tooth;
+            let euler = z_axis_euler(axis, "thread-rod 的 axis")?;
+            let core = {
+                let cylinder = kernel.cylinder_solid(length, core_r, core_r, seg, false);
+                let rotated = kernel.rotate_solid(&cylinder, euler);
+                kernel.translate_solid(&rotated, at)
+            };
+            let eps = 1e-3;
+            let width = pitch * 0.5;
+            let profile = kernel.poly_section(&[vec![
+                [-eps, -width * 0.5],
+                [-eps, width * 0.5],
+                [tooth - eps, 0.0],
+            ]]);
+            let x_ref = if axis[0].abs() > 0.9 {
+                [0.0, 1.0, 0.0]
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            let ridge = kernel.sweep_helix(&profile, core_r, pitch, length, axis, at, x_ref)?;
+            let raw = kernel.union_solids(&[&core, &ridge]);
+            let blank = {
+                let cylinder = kernel.cylinder_solid(length, r, r, seg, false);
+                let rotated = kernel.rotate_solid(&cylinder, euler);
+                kernel.translate_solid(&rotated, at)
+            };
+            Ok(Value::Solid(kernel.intersect_solids(&[&raw, &blank])))
         }
         "edge-ids" | "face-ids" => {
             no_kw(&args, def.name)?;

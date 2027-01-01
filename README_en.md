@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.29.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.30.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -42,7 +42,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 | **Bytecode execution** | Feature-graph IR is lowered to per-node bytecode; shared nodes use content-addressed caching for incremental rebuilds |
 | **OCCT B-rep kernel** | Exact primitives, booleans, fillet/chamfer, shell, native 2D sections, HLR projection, STEP I/O, hull and mechanical features |
 | **Manifold fallback** | Mesh CSG, Minkowski fillet/chamfer/shell and section offsets without linking OCCT |
-| **Mechanical features** | `hole` (blind/through/counterbore), simplified `thread`, standalone `loft`, polyline `sweep`, `pattern`/`ring`, and point/axis `mate` assembly alignment |
+| **Mechanical features** | `hole` (blind/through/counterbore/countersink), simplified internal `thread`, simplified external `thread-rod`, standalone `loft`, polyline `sweep`, `pattern`/`ring`, and point/axis `mate` assembly alignment |
 | **Visual feedback** | Rust software rasterizer, four-view `sheet`, 360° turntable and transparent renders; no browser or GPU required |
 | **Engineering drawing** | Kernel HLR TOP/FRONT/RIGHT SVG with A4 border, title block, projected dimensions and a parameter-tolerance table; OCCT also emits dashed hidden lines, curves are discretized |
 | **Reconstruction skill** | `product-360-reconstruct` turns photos/video into a Ling model with scale checks, reference views and a turntable |
@@ -52,8 +52,8 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 
 | Kernel | Role | Highlights |
 |---|---|---|
-| **OCCT 8.0.2 / B-rep** (default) | Exact solids and STEP delivery | B-rep primitives/booleans, native `slice`, native section booleans/transforms/fillet/chamfer, round/miter/bevel/square `offset`, HLR `project`, `hole`/`thread`, `loft`/`sweep`, ID/index face-edge selection, STEP import/export |
-| **Manifold / mesh CSG** (`--kernel manifold`) | Fast fallback and no-OCCT builds | Mesh booleans, Minkowski fillet/chamfer/shell, section booleans/offsets/projection, hull; no STEP, HLR, B-rep topology IDs or `thread` |
+| **OCCT 8.0.2 / B-rep** (default) | Exact solids and STEP delivery | B-rep primitives/booleans, native `slice`, native section booleans/transforms/fillet/chamfer, round/miter/bevel/square `offset`, HLR `project`, `hole`/`thread`/`thread-rod`, `loft`/`sweep`, ID/index face-edge selection, STEP import/export |
+| **Manifold / mesh CSG** (`--kernel manifold`) | Fast fallback and no-OCCT builds | Mesh booleans, Minkowski fillet/chamfer/shell, section booleans/offsets/projection, hull; no STEP, HLR, B-rep topology IDs, `thread` or `thread-rod` |
 
 ## Ling in practice
 
@@ -153,7 +153,7 @@ mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
 
 - Native 2D hull is not implemented. OCCT 2D `offset` supports native round/miter/bevel/square joins; bevel/square are built with `BRepFilletAPI_MakeFillet2d`, which processes line/arc boundaries but not B-spline edges.
 - Standalone `loft`/`sweep` currently accept single-loop sections; `sweep` paths are 3D polylines.
-- `thread` is a simplified triangular B-rep internal thread, not an ISO tolerance-certified thread.
+- `thread` is a simplified triangular B-rep internal thread, and `thread-rod` is the corresponding simplified external-thread rod; neither is an ISO tolerance-certified thread.
 - Topology selection supports direction, normal, nearest point, ID, index and semantic names (`top`/`bottom`/`front`/`back`/`left`/`right`, plus `x`/`y`/`z` axis aliases and Chinese up/down/front/back/left/right aliases for faces). User-defined topology names are not implemented.
 - No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), sketch constraints or multi-colour assemblies. Engineering drawing export is a three-view HLR SVG: OCCT adds dashed hidden lines, Manifold only has visible outlines; no sections, GD&T, dimension chains or automatic tolerance placement. `:tol` appears in a parameter table.
 - Runtime-tagged ADT variants, `datatype` constructors, `match`, top-level first-class function values, anonymous `lambda`, closures (including nested closures), direct recursion and block-level mutual/forward recursion are implemented. Generics/static type parameters and further bytecode optimizations are still on the roadmap.

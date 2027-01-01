@@ -544,6 +544,19 @@ fn occt_thread_feature() {
         volume(&side)
     );
 
+    let rod = build("(part \"t\" (thread-rod :r 5 :length 20 :pitch 1.5))");
+    let rod_volume = volume(&rod);
+    assert!(
+        rod_volume > 1000.0 && rod_volume < 1600.0,
+        "external thread rod volume {rod_volume}"
+    );
+    let size = &rod.result["model"]["metrics"]["size"];
+    assert!((size["x"].as_f64().unwrap() - 10.0).abs() < 0.05);
+    assert!((size["y"].as_f64().unwrap() - 10.0).abs() < 0.05);
+    assert!((size["z"].as_f64().unwrap() - 20.0).abs() < 0.05);
+    let invalid_rod = failure("(part \"t\" (thread-rod :r 5 :length 20 :pitch 1.5 :tooth 5))");
+    assert_eq!(error_code(&invalid_rod), "VALUE_RANGE");
+
     let missing = failure("(part \"t\" (thread (box [20 20 20]) :r 3 :depth 10 :at [10 10 20]))");
     assert_eq!(error_code(&missing), "ARG_COUNT");
 }

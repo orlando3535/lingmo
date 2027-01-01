@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.29.0）
+# Ling 语言规范（Ling 2 / LingMo v0.30.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -164,6 +164,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `sweep` 的二维截面先把法线对齐到路径首段切线，再平移到路径起点；`:path` 是三维折线，不能包含连续重复点。当前只支持单轮廓截面。`:frame` 为 `"fixed"`（默认，不旋转截面）、`"torsion"`（随曲率旋转）或 `"up"`（保持 `:up` 方向）。
 - `hole` 的 `:at` 是开口表面上的点，`:axis` 是指向实体外的表面法线；孔沿 `-axis` 进入材料。`:through true` 会按实体包围盒自动贯穿；盲孔使用 `:depth`；`:cbore [半径 深度]` 在开口处增加圆柱沉孔，`:csink [开口半径 深度]` 增加锥形沉孔；两者不能同时使用。
 - `thread` 创建简化三角牙型的内螺纹孔：先切大径孔，再沿螺旋线并合三角牙型脊。`:r` 是大径，`:pitch` 是螺距，`:tooth` 是牙高（默认 `0.6 × pitch`）；`:at`/`:axis`/`:depth`/`:through` 与 `hole` 同义。它不是带公差的 ISO 认证螺纹；目前仅 OCCT 内核支持。
+- `thread-rod` 创建简化三角牙型的外螺纹圆杆：从小径圆柱开始，沿螺旋线并合向外牙型脊，再裁到 `:length` 和 `:r` 的范围。`:r` 是大径，`:length` 是杆长，`:pitch` 是螺距，`:tooth` 是牙高（默认 `0.6 × pitch`），`:at` 是起点中心，`:axis` 是杆轴向；仅 OCCT 内核支持。
 - `mirror` 的向量是平面法线，镜像平面过原点。
 - `pattern` 的 `:step` 是相邻副本的平移；`ring` 的副本中心位于半径 `:radius` 的圆上，角度均分，默认 360°。
 
@@ -186,6 +187,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(sweep profile :path [[x y z] ...] :frame "fixed" :up [0 0 1])` — 沿 3D 折线扫掠单轮廓截面；`OCCT` 下构造 B-rep 实体
 - `(hole solid :r 3 :depth 10 :at [x y z] :axis [0 0 1] :through false :cbore [r depth] :csink [r depth])` — 钻孔特征，支持盲孔、通孔、圆柱沉孔（`:cbore`）与锥形沉孔（`:csink`）；OCCT 和 Manifold 均可用
 - `(thread solid :r 3 :pitch 1.5 :depth 10 :at [x y z] :axis [0 0 1] :through false :tooth 0.9)` — 简化内螺纹孔特征；仅 OCCT 内核可用
+- `(thread-rod :r 5 :length 20 :pitch 1.5 :tooth 0.9 :at [0 0 0] :axis [0 0 1])` — 简化外螺纹圆杆；仅 OCCT 内核可用
 
 ### 布尔 / 阵列 / 检查
 - `(union a b ...)`（实体或截面；OCCT 截面布尔为原生路径）
@@ -218,7 +220,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
 - 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化，不含剖视或 GD&T。
-- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，以及中文上面/底面/前面/后面/左面/右面）；用户自定义命名尚未支持。
+- OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与圆柱/锥形沉孔；`thread` 提供简化三角牙型内螺纹孔；`thread-rod` 提供简化外螺纹圆杆。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，以及中文上面/底面/前面/后面/左面/右面）；用户自定义命名尚未支持。
 
 ### ADT / 数据
 - `(variant "tag" field ...)` — 低层构造带标签的变体值；`datatype` 构造器调用会生成同样的值

@@ -105,7 +105,7 @@ enum Value {
 ### `occt.rs`
 - `OcctKernel` 通过 vendored cadrum 调用 OpenCASCADE 8.0.2；B-rep 实体、布尔、刚体变换、多截面 loft 挤出与独立 `loft`、凸包、全边及按方向/法线/最近点选择的倒圆倒角、抽壳、度量、网格和 STEP 读写。
 - 使用 `Mutex`/全局 OCCT 锁保护非 `Sync` 的 OCCT 句柄；支持多实体 compound 结果（阵列、环阵）。
-- v0.29 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter/bevel/square 偏移（bevel/square 用 `BRepFilletAPI_MakeFillet2d`）、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread` 机械特征（含 `:csink`）以及按 ID/索引/语义名称的边面选择；执行层有字节码 VM；跨内核的单点/单轴 `mate` 装配对齐原语；参数 `:tol` 公差元数据；`lib/mech.ling` 机械零件库（含 `hex-nut`/`keyed-shaft`）；`drawing.rs` 基于 HLR 可见/隐藏轮廓生成三视图 SVG 工程图（vendored `hlr_paths`/`hlr_hidden_paths` 支持开放轮廓，不要求闭合线框）；语言层有运行时标签化 ADT（`datatype` 构造器、`match`、`variant-*`）和顶层一等函数值/匿名 `lambda`/闭包/直接递归/块内互递归（`defun`/`lambda`/`apply`/`FunctionRef`/`Closure`/`Call`/`Apply`/`Param`）。2D hull 仍未实现，仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
+- v0.30 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter/bevel/square 偏移（bevel/square 用 `BRepFilletAPI_MakeFillet2d`）、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread`/`thread-rod` 机械特征（含 `:csink`）以及按 ID/索引/语义名称的边面选择；执行层有字节码 VM；跨内核的单点/单轴 `mate` 装配对齐原语；参数 `:tol` 公差元数据；`lib/mech.ling` 机械零件库（含 `hex-nut`/`keyed-shaft`）；`drawing.rs` 基于 HLR 可见/隐藏轮廓生成三视图 SVG 工程图（vendored `hlr_paths`/`hlr_hidden_paths` 支持开放轮廓，不要求闭合线框）；语言层有运行时标签化 ADT（`datatype` 构造器、`match`、`variant-*`）和顶层一等函数值/匿名 `lambda`/闭包/直接递归/块内互递归（`defun`/`lambda`/`apply`/`FunctionRef`/`Closure`/`Call`/`Apply`/`Param`）。2D hull 仍未实现，仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
 
 ### `builtins.rs`
 - `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.29.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.30.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
