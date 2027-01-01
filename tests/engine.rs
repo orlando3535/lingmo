@@ -462,6 +462,17 @@ fn render_png_and_export() {
     );
     assert!(invalid_material.is_err());
 
+    let (no_shadow, _, _, _) = render_png(
+        &success.mesh,
+        &RenderOptions {
+            shadow: false,
+            ..options.clone()
+        },
+        false,
+    )
+    .unwrap();
+    assert_ne!(png, no_shadow, "ground shadow should alter the render");
+
     let stl = lingmo::export::export_mesh(&success.mesh, "stl", "p").unwrap();
     assert_eq!(stl.data.len(), 84 + success.mesh.triangle_count() * 50);
     let obj = lingmo::export::export_mesh(&success.mesh, "obj", "p").unwrap();

@@ -301,6 +301,10 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     .get("material")
                     .cloned()
                     .unwrap_or_else(|| "product".to_string());
+                let shadow = params
+                    .get("shadow")
+                    .map(|v| v != "0" && v != "false")
+                    .unwrap_or(true);
                 let opts = RenderOptions {
                     view: if view == "sheet" {
                         "iso".to_string()
@@ -321,6 +325,7 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     elevation,
                     transparent,
                     material,
+                    shadow,
                     ..RenderOptions::default()
                 };
                 if turntable {

@@ -142,6 +142,7 @@ struct RenderRequest {
     render: bool,
     transparent: bool,
     material: String,
+    shadow: bool,
     turntable: bool,
     frames: usize,
     azimuth: Option<f64>,
@@ -158,6 +159,7 @@ impl Default for RenderRequest {
             render: true,
             transparent: false,
             material: "product".to_string(),
+            shadow: true,
             turntable: false,
             frames: 12,
             azimuth: None,
@@ -182,6 +184,7 @@ fn render_current(session: &Session, request: &RenderRequest) -> Result<Vec<u8>,
         height: request.height,
         color,
         material: request.material.clone(),
+        shadow: request.shadow,
         transparent: request.transparent,
         azimuth: request.azimuth,
         elevation: request.elevation,
@@ -298,6 +301,7 @@ fn parse_render_args(args: &JsonValue) -> RenderRequest {
         .and_then(|v| v.as_str())
         .unwrap_or("product")
         .to_string();
+    let shadow = args.get("shadow").and_then(|v| v.as_bool()).unwrap_or(true);
     let azimuth = args.get("azimuth").and_then(|v| v.as_f64());
     let elevation = args.get("elevation").and_then(|v| v.as_f64());
     RenderRequest {
@@ -308,6 +312,7 @@ fn parse_render_args(args: &JsonValue) -> RenderRequest {
         render,
         transparent,
         material,
+        shadow,
         turntable,
         frames,
         azimuth,
@@ -420,6 +425,7 @@ fn tool_render(session: &mut Session, args: &JsonValue) -> JsonValue {
                 "frames": request.frames,
                 "transparent": request.transparent,
                 "material": request.material,
+                "shadow": request.shadow,
                 "azimuth": request.azimuth,
                 "elevation": request.elevation,
             });
@@ -626,7 +632,8 @@ fn tools_list() -> JsonValue {
                         "elevation": { "type": "number", "description": "相机仰角（度），turntable 默认 20" },
                         "azimuth": { "type": "number", "description": "自定义相机水平方位角（度）" },
                         "transparent": { "type": "boolean", "description": "透明背景" },
-                        "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" }
+                        "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" },
+                        "shadow": { "type": "boolean", "description": "是否绘制地面投影，默认 true" }
                     }
                 }
             },
@@ -648,7 +655,8 @@ fn tools_list() -> JsonValue {
                         "elevation": { "type": "number" },
                         "azimuth": { "type": "number" },
                         "transparent": { "type": "boolean" },
-                        "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" }
+                        "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" },
+                        "shadow": { "type": "boolean", "description": "是否绘制地面投影，默认 true" }
                     },
                     "required": ["params"]
                 }
@@ -669,6 +677,7 @@ fn tools_list() -> JsonValue {
                         "elevation": { "type": "number", "description": "相机仰角（度）" },
                         "transparent": { "type": "boolean", "description": "透明背景" },
                         "material": { "type": "string", "description": "渲染材质：product/plastic、matte、metal、chrome、rubber、glossy" },
+                        "shadow": { "type": "boolean", "description": "是否绘制地面投影，默认 true" },
                         "source": { "type": "string" },
                         "params": { "type": "object", "additionalProperties": true }
                     }

@@ -105,7 +105,7 @@ enum Value {
 ### `occt.rs`
 - `OcctKernel` 通过 vendored cadrum 调用 OpenCASCADE 8.0.2；B-rep 实体、布尔、刚体变换、多截面 loft 挤出与独立 `loft`、凸包、全边及按方向/法线/最近点选择的倒圆倒角、抽壳、度量、网格和 STEP 读写。
 - 使用 `Mutex`/全局 OCCT 锁保护非 `Sync` 的 OCCT 句柄；支持多实体 compound 结果（阵列、环阵）。
-- v0.32 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter/bevel/square 偏移（bevel/square 用 `BRepFilletAPI_MakeFillet2d`）、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread`/`thread-rod` 机械特征（含 `:csink`）以及按 ID/索引/语义名称的边面选择；执行层有字节码 VM；跨内核的单点/单轴 `mate` 装配对齐原语；参数 `:tol` 公差元数据；`lib/mech.ling` 机械零件库（含 `hex-nut`/`keyed-shaft`）；`drawing.rs` 基于 HLR 可见/隐藏轮廓生成三视图 SVG 工程图，并对中面进行半空间切除后投影出 `SECTION A-A` 剖视；无头渲染加入三点棚拍光照与材质预设（vendored `hlr_paths`/`hlr_hidden_paths` 支持开放轮廓，不要求闭合线框）；语言层有运行时标签化 ADT（`datatype` 构造器、`match`、`variant-*`）和顶层一等函数值/匿名 `lambda`/闭包/直接递归/块内互递归（`defun`/`lambda`/`apply`/`FunctionRef`/`Closure`/`Call`/`Apply`/`Param`）。2D hull 仍未实现，仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
+- v0.33 通过 vendored cadrum 支持非均匀实体缩放（GTransform，曲面为 B-spline 近似）、原生 `slice`（半空间截取真实 Face）、原生截面布尔（临时棱柱 → 3D 布尔 → 重新切片）、变换/倒圆/倒角、round/miter/bevel/square 偏移（bevel/square 用 `BRepFilletAPI_MakeFillet2d`）、基于 OCCT HLR 的 `project`（轮廓投影）、独立 `loft`/`sweep`（限单轮廓截面）、`hole`/`thread`/`thread-rod` 机械特征（含 `:csink`）以及按 ID/索引/语义名称的边面选择；执行层有字节码 VM；跨内核的单点/单轴 `mate` 装配对齐原语；参数 `:tol` 公差元数据；`lib/mech.ling` 机械零件库（含 `hex-nut`/`keyed-shaft`）；`drawing.rs` 基于 HLR 可见/隐藏轮廓生成三视图 SVG 工程图，并对中面进行半空间切除后投影出 `SECTION A-A` 剖视；无头渲染加入三点棚拍光照、材质预设与屏幕空间地面投影（vendored `hlr_paths`/`hlr_hidden_paths` 支持开放轮廓，不要求闭合线框）；语言层有运行时标签化 ADT（`datatype` 构造器、`match`、`variant-*`）和顶层一等函数值/匿名 `lambda`/闭包/直接递归/块内互递归（`defun`/`lambda`/`apply`/`FunctionRef`/`Closure`/`Call`/`Apply`/`Param`）。2D hull 仍未实现，仍用 Manifold；`hull`/非均匀缩放的精度边界见 README。
 
 ### `builtins.rs`
 - `BUILTINS: &[BuiltinDef]` 表提供名称、签名、描述、别名；同一张表生成 `/api/capabilities` 和 MCP `ling_capabilities`。
@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.32.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.33.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -150,6 +150,7 @@ enum Value {
 - 透明背景：背景 alpha 置 0，下采样时按 alpha 加权，输出 RGBA PNG，便于与参考照片叠加。
 - 准备阶段：逐顶点法线（有则用，无则面积加权平均）、逐面法线、合并位置相同但法线拆分的顶点后识别特征边（二面角阈值默认 25°）。
 - 光栅化：边缘函数 + 重心坐标；透视无关；深度缓冲；逐像素插值法线；主光/补光/轮廓光 + 环境光 + 漫反射 + 高光/轮廓光；材质预设（product/plastic、matte、metal、chrome、rubber、glossy）；双面处理。
+- 地面投影：将网格沿主光投影到 z=min_z 地面，栅格化遮罩、box blur 后压暗背景；透明背景不绘制；只用于非透明渲染。
 - 特征边：DDA 画线，深度测试带 bias；线宽随超采样缩放。
 - 抗锯齿：2×（可配到 4×）超采样后 box downsample。
 - 背景：可关闭的垂直渐变。

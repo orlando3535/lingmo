@@ -144,6 +144,8 @@ pub struct RenderOptions {
     pub elevation: Option<f64>,
     /// Render the background transparent (RGBA PNG).
     pub transparent: bool,
+    /// Draw a soft screen-space ground shadow under the model.
+    pub shadow: bool,
 }
 
 impl Default for RenderOptions {
@@ -171,6 +173,7 @@ impl Default for RenderOptions {
             azimuth: None,
             elevation: None,
             transparent: false,
+            shadow: true,
         }
     }
 }
@@ -247,6 +250,12 @@ struct Camera {
 }
 
 impl Camera {
+    fn project_point(&self, point: [f64; 3]) -> (f64, f64) {
+        let u = point[0] * self.right[0] + point[1] * self.right[1] + point[2] * self.right[2];
+        let v = point[0] * self.cam_up[0] + point[1] * self.cam_up[1] + point[2] * self.cam_up[2];
+        (self.cx + self.scale * u, self.cy - self.scale * v)
+    }
+
     fn project(&self, positions: &[f64], i: usize) -> (f64, f64, f64) {
         let x = positions[i * 3];
         let y = positions[i * 3 + 1];
@@ -491,6 +500,160 @@ fn fill_background(rgba: &mut [u8], width: usize, height: usize, bg: [u8; 3], gr
     }
 }
 
+fn raster_shadow_triangle(mask: &mut [u8], width: usize, height: usize, pts: [[f64; 2]; 3]) {
+    let (x0, y0) = (pts[0][0], pts[0][1]);
+    let (x1, y1) = (pts[1][0], pts[1][1]);
+    let (x2, y2) = (pts[2][0], pts[2][1]);
+    let area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    if area.abs() < 1e-9 {
+        return;
+    }
+    let sign = if area > 0.0 { 1.0 } else { -1.0 };
+    let min_x = (x0.min(x1).min(x2)).floor().max(0.0) as i32;
+    let max_x = (x0.max(x1).max(x2))
+        .ceil()
+        .min((width.saturating_sub(1)) as f64) as i32;
+    let min_y = (y0.min(y1).min(y2)).floor().max(0.0) as i32;
+    let max_y = (y0.max(y1).max(y2))
+        .ceil()
+        .min((height.saturating_sub(1)) as f64) as i32;
+    if min_x > max_x || min_y > max_y {
+        return;
+    }
+    let e0a = -(y1 - y0);
+    let e0b = x1 - x0;
+    let e0c = (y1 - y0) * x0 - (x1 - x0) * y0;
+    let e1a = -(y2 - y1);
+    let e1b = x2 - x1;
+    let e1c = (y2 - y1) * x1 - (x2 - x1) * y1;
+    let e2a = -(y0 - y2);
+    let e2b = x0 - x2;
+    let e2c = (y0 - y2) * x2 - (x0 - x2) * y2;
+    for y in min_y..=max_y {
+        let py = y as f64 + 0.5;
+        let start_x = min_x as f64 + 0.5;
+        let mut w0 = e0a * start_x + e0b * py + e0c;
+        let mut w1 = e1a * start_x + e1b * py + e1c;
+        let mut w2 = e2a * start_x + e2b * py + e2c;
+        for x in min_x..=max_x {
+            if w0 * sign >= -1e-6 && w1 * sign >= -1e-6 && w2 * sign >= -1e-6 {
+                mask[y as usize * width + x as usize] = 255;
+            }
+            w0 += e0a;
+            w1 += e1a;
+            w2 += e2a;
+        }
+    }
+}
+
+fn blur_mask(mask: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
+    if radius == 0 || width == 0 || height == 0 {
+        return mask.to_vec();
+    }
+    let r = radius as isize;
+    let window = (2 * radius + 1) as u32;
+    let mut horizontal = vec![0u8; mask.len()];
+    for y in 0..height {
+        let row = y * width;
+        let mut sum = 0u32;
+        for dx in -r..=r {
+            if dx >= 0 && (dx as usize) < width {
+                sum += mask[row + dx as usize] as u32;
+            }
+        }
+        for x in 0..width {
+            horizontal[row + x] = (sum / window) as u8;
+            let remove = x as isize - r;
+            if remove >= 0 {
+                sum -= mask[row + remove as usize] as u32;
+            }
+            let add = x as isize + r + 1;
+            if add < width as isize {
+                sum += mask[row + add as usize] as u32;
+            }
+        }
+    }
+    let mut out = vec![0u8; mask.len()];
+    for x in 0..width {
+        let mut sum = 0u32;
+        for dy in -r..=r {
+            if dy >= 0 && (dy as usize) < height {
+                sum += horizontal[dy as usize * width + x] as u32;
+            }
+        }
+        for y in 0..height {
+            out[y * width + x] = (sum / window) as u8;
+            let remove = y as isize - r;
+            if remove >= 0 {
+                sum -= horizontal[remove as usize * width + x] as u32;
+            }
+            let add = y as isize + r + 1;
+            if add < height as isize {
+                sum += horizontal[add as usize * width + x] as u32;
+            }
+        }
+    }
+    out
+}
+
+fn draw_ground_shadow(
+    rgba: &mut [u8],
+    width: usize,
+    height: usize,
+    mesh: &Mesh,
+    cam: &Camera,
+    light: [f64; 3],
+) {
+    if light[2] <= 0.12 {
+        return;
+    }
+    let mut ground_z = f64::INFINITY;
+    for chunk in mesh.positions.chunks_exact(3) {
+        ground_z = ground_z.min(chunk[2]);
+    }
+    if !ground_z.is_finite() {
+        return;
+    }
+    let ground_z = ground_z - 0.002;
+    let mut mask = vec![0u8; width * height];
+    for tri in mesh.indices.chunks_exact(3) {
+        let mut pts = [[0.0f64; 2]; 3];
+        let mut valid = true;
+        for (slot, vertex) in tri.iter().enumerate() {
+            let index = *vertex as usize;
+            let point = [
+                mesh.positions[index * 3],
+                mesh.positions[index * 3 + 1],
+                mesh.positions[index * 3 + 2],
+            ];
+            let t = (point[2] - ground_z) / light[2];
+            if t < -1e-6 {
+                valid = false;
+                break;
+            }
+            let projected = [point[0] - light[0] * t, point[1] - light[1] * t, ground_z];
+            let (px, py) = cam.project_point(projected);
+            pts[slot] = [px, py];
+        }
+        if valid {
+            raster_shadow_triangle(&mut mask, width, height, pts);
+        }
+    }
+    let radius = (((width.min(height) as f64) * 0.006).round() as usize).max(1);
+    let blurred = blur_mask(&mask, width, height, radius);
+    let strength = 0.24;
+    for (index, coverage) in blurred.iter().enumerate() {
+        if *coverage == 0 {
+            continue;
+        }
+        let amount = (*coverage as f64 / 255.0) * strength;
+        let offset = index * 4;
+        rgba[offset] = (rgba[offset] as f64 * (1.0 - amount)).round() as u8;
+        rgba[offset + 1] = (rgba[offset + 1] as f64 * (1.0 - amount)).round() as u8;
+        rgba[offset + 2] = (rgba[offset + 2] as f64 * (1.0 - amount)).round() as u8;
+    }
+}
+
 fn downsample(rgba: &[u8], width: usize, height: usize, ss: usize) -> Vec<u8> {
     if ss == 1 {
         return rgba.to_vec();
@@ -685,6 +848,10 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
     let view_dir = neg(cam.forward);
     let half_key = normalize(add(key_dir, view_dir));
     let half_fill = normalize(add(fill_dir, view_dir));
+
+    if opts.shadow && !opts.transparent {
+        draw_ground_shadow(&mut rgba, iw, ih, mesh, &cam, key_dir);
+    }
 
     let normals = &prepared.normals;
     for (t, tri) in mesh.indices.chunks_exact(3).enumerate() {

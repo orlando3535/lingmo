@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.33.0 — Soft ground shadow for product renders
+
+- Added a soft ground shadow to opaque renders: project mesh triangles along the key light to z=min_z, rasterize a shadow mask, box-blur it, and darken the background.
+- Shadow is skipped automatically when `transparent` is true; it can be disabled with CLI `--no-shadow`, HTTP `shadow=0`, or MCP `shadow:false`.
+- Exposed the shadow control in `RenderOptions`, CLI `render`/`turntable`, HTTP `/render`, and MCP render requests; added it to MCP schemas and response metadata.
+- Extended render tests to verify that enabling shadow changes the output.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: PBR/HDRI reflections, ambient occlusion/global illumination, multi-material models, and the text/reference-image AI skill workflow.
+
 ## 0.32.0 — Studio lighting and material presets
 
 - Reworked the software renderer lighting into key + fill + rim studio lighting with per-pixel diffuse, specular and rim terms.

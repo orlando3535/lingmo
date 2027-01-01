@@ -75,6 +75,9 @@ enum Commands {
         /// 渲染材质：product/plastic、matte、metal/steel、chrome、rubber、glossy
         #[arg(long)]
         material: Option<String>,
+        /// 关闭地面投影（默认开启）
+        #[arg(long)]
+        no_shadow: bool,
         #[arg(long)]
         no_edges: bool,
         #[arg(long, default_value_t = 2)]
@@ -111,6 +114,9 @@ enum Commands {
         /// 渲染材质：product/plastic、matte、metal/steel、chrome、rubber、glossy
         #[arg(long)]
         material: Option<String>,
+        /// 关闭地面投影（默认开启）
+        #[arg(long)]
+        no_shadow: bool,
         #[arg(long)]
         transparent: bool,
         /// 拼图输出路径（默认 out/<name>-360.png）
@@ -403,6 +409,7 @@ fn main() {
             color,
             background,
             material,
+            no_shadow,
             no_edges,
             ss,
             azimuth,
@@ -424,6 +431,7 @@ fn main() {
                     color: color.unwrap_or_else(|| model_color(&success)),
                     background: background.unwrap_or_else(|| "#f4f6fb".to_string()),
                     material: material.unwrap_or_else(|| "product".to_string()),
+                    shadow: !no_shadow,
                     edges: !no_edges,
                     ss,
                     azimuth,
@@ -483,6 +491,7 @@ fn main() {
             color,
             background,
             material,
+            no_shadow,
             transparent,
             out,
             frames_dir,
@@ -494,6 +503,7 @@ fn main() {
                     color: color.unwrap_or_else(|| model_color(&success)),
                     background: background.unwrap_or_else(|| "#f4f6fb".to_string()),
                     material: material.unwrap_or_else(|| "product".to_string()),
+                    shadow: !no_shadow,
                     transparent,
                     ..RenderOptions::default()
                 };
