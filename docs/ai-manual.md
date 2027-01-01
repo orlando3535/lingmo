@@ -269,7 +269,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
   lingmo turntable model.ling --frames 12 --elevation 20 --out out\360.png --frames-dir out\360-frames
   lingmo render model.ling --azimuth 30 --elevation 15 --transparent --out out\ref.png
   ```
-- 如果任务是“照片/视频 → 产品模型 → 360° 预测”，加载技能 `product-360-reconstruct`，按其中流程执行（抽帧、网格、尺度门禁、渲染对比、置信度报告）。
+- 如果任务是“文字/参考图/照片/视频 → 产品模型 → 商业渲染 + 360° 预测”，加载技能 `product-360-reconstruct`，按其中流程执行（文字简报、抽帧/拼图、网格、尺度门禁、渲染对比、置信度报告）。
 
 成功响应会在 `timing` 中给出 `cacheHits` / `cacheMisses` / `compileMs` / `evaluateMs`；重复构建或只改参数时，未受影响的子树会命中内容寻址缓存。
 

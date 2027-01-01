@@ -8,7 +8,7 @@
 
 Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifold dual kernels · MCP · headless rendering.
 
-> Give AI a Ling program or a set of product photos. It builds the model, renders it, reads the metrics, and iterates. The model is versionable code, not a sequence of mouse clicks.
+> Give AI a text brief, a reference image, a Ling program or a set of product photos. It builds the model, renders it, reads the metrics, and iterates. The model is versionable code, not a sequence of mouse clicks.
 
 [![License](./docs/images/badges/license.svg)](./LICENSE)
 [![CI](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml/badge.svg)](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml)
@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.33.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, material presets and a soft ground shadow, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.34.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, material presets and a soft ground shadow, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets, and the text/reference-image/photo/video modeling and commercial-rendering skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -45,7 +45,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 | **Mechanical features** | `hole` (blind/through/counterbore/countersink), simplified internal `thread`, simplified external `thread-rod`, standalone `loft`, polyline `sweep`, `pattern`/`ring`, and point/axis `mate` assembly alignment |
 | **Visual feedback** | Rust software rasterizer with key/fill/rim studio lighting, material presets (`product`/`plastic`, `matte`, `metal`, `chrome`, `rubber`, `glossy`) and a soft ground shadow, four-view `sheet`, 360° turntable and transparent renders; no browser or GPU required |
 | **Engineering drawing** | Kernel HLR TOP/FRONT/RIGHT SVG plus an unhatched mid-Z SECTION A-A, with A4 border, title block, projected dimensions and a parameter-tolerance table; OCCT also emits dashed hidden lines, curves are discretized |
-| **Reconstruction skill** | `product-360-reconstruct` turns photos/video into a Ling model with scale checks, reference views and a turntable |
+| **Modeling and rendering skill** | `product-360-reconstruct` turns text briefs, reference images, photos or videos into a Ling model, with scale checks, commercial render presets, reference views and a turntable |
 | **Reproducibility and safety** | Content-derived model IDs, `use` path allowlists and `out/`-only MCP exports |
 
 ## Kernels
@@ -79,17 +79,20 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 
 The standard library in `lib/std.ling` includes `enclosure`, `phone-stand`, `bracket`, `cup` and `gear`; `lib/mech.ling` adds `flange`, `shaft`, `bushing`, `spacer`, `washer`, `hex-nut` and `keyed-shaft`. Parameters accept `:tol 0.1` (or `:tol 0.1mm`) symmetric tolerance metadata, exposed in model `params` and IR JSON.
 
-## Photo/video → 360° reconstruction
+## Text / reference image / photo / video → model and commercial render
 
-The installed `product-360-reconstruct` skill closes the loop from media to a parametric model:
+The installed `product-360-reconstruct` skill closes the loop from a brief or media to a parametric model and commercial renders:
 
 ```text
-photos/video → frame extraction → scale and feature estimates
-             → Ling blockout → renders at reference angles
-             → parameter iteration → 360° turntable + GLB/STL/OBJ + report
+text brief / reference images / photos / video
+  → brief.md (requirements, assumptions, feature checklist, scale evidence)
+  → frame extraction or image sheets → scale and feature estimates
+  → Ling blockout → renders at reference angles
+  → commercial render (material, ground shadow, high resolution)
+  → parameter iteration → 360° turntable + STL/OBJ + report
 ```
 
-It refuses to pretend that a single image determines hidden geometry or absolute scale. Without a reference dimension, it delivers a proportion model marked "scale uncalibrated".
+It refuses to pretend that a text brief or a single image determines hidden geometry or absolute scale. Without a reference dimension, it delivers a proportion model marked "scale uncalibrated".
 
 ## Quick start
 

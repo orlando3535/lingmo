@@ -8,7 +8,7 @@
 
 开源、面向 AI agent、代码即模型的产品建模引擎：Ling 2 语言 · OCCT B-rep / Manifold 双内核 · MCP · 无头渲染。
 
-> 给 AI 一段 Ling 源码或几张产品照片，它就能建模、看渲染、读指标、自己迭代。模型是可版本管理的代码，而不是鼠标操作。
+> 给 AI 一段文字需求、一张参考图或几张产品照片，它就能建模、看渲染、读指标、自己迭代。模型是可版本管理的代码，而不是鼠标操作。
 
 [![License](./docs/images/badges/license.svg)](./LICENSE)
 [![CI](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml/badge.svg)](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml)
@@ -17,13 +17,13 @@
 ![MCP](./docs/images/badges/mcp.svg)
 [![Website](./docs/images/badges/website.svg)](https://orlando3535.github.io/lingmo/)
 
-**目录** · [为什么是 LingMo](#why) · [核心能力](#capabilities) · [支持的 Kernel](#kernels) · [Ling 语言](#ling) · [照片/视频 → 360°](#reconstruct) · [快速开始](#quickstart) · [下载](#download) · [示例](#examples) · [架构一览](#architecture) · [当前限制](#limits) · [路线图](#roadmap) · [相关文档](#docs) · [贡献](#contributing) · [许可证](#license)
+**目录** · [为什么是 LingMo](#why) · [核心能力](#capabilities) · [支持的 Kernel](#kernels) · [Ling 语言](#ling) · [文字/参考图/照片/视频 → 建模](#reconstruct) · [快速开始](#quickstart) · [下载](#download) · [示例](#examples) · [架构一览](#architecture) · [当前限制](#limits) · [路线图](#roadmap) · [相关文档](#docs) · [贡献](#contributing) · [许可证](#license)
 
 [English](./README_en.md)
 
 </div>
 
-> **当前阶段（v0.33.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、圆柱/锥形沉孔、外螺纹圆杆、MCP/HTTP/CLI、带头部/补光/轮廓光、材质预设和地面投影的无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库（含六角螺母、键槽轴）、单点/单轴 `mate` 装配配合、带虚线隐藏线和中面剖视的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.34.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、圆柱/锥形沉孔、外螺纹圆杆、MCP/HTTP/CLI、带头部/补光/轮廓光、材质预设和地面投影的无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库（含六角螺母、键槽轴）、单点/单轴 `mate` 装配配合、带虚线隐藏线和中面剖视的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移，以及文字/参考图/照片/视频驱动的建模与商业渲染技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
 
 ---
 
@@ -69,7 +69,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 | **机械特征** | `hole` 盲孔/通孔/圆柱沉孔/锥形沉孔、简化内螺纹 `thread`、简化外螺纹 `thread-rod`、独立 `loft`、3D 折线路径 `sweep`、`pattern`/`ring`，以及单点/单轴 `mate` 装配对齐 |
 | **计算机辅助反馈** | 纯 Rust 软件光栅化、三点棚拍光照、材质预设（product/plastic、matte、metal、chrome、rubber、glossy）、柔和地面投影、四视图 `sheet`、360° 转台、透明背景渲染；不需要浏览器或 GPU |
 | **工程图导出** | 基于内核 HLR 的 TOP/FRONT/RIGHT 三视图 + 中面 SECTION A-A 剖视 SVG：A4 横向图框、标题栏、投影尺寸、参数公差表；OCCT 同时输出虚线隐藏线，剖视为未填充剖面线的切面投影，曲线在 SVG 中离散化 |
-| **产品重建技能** | `product-360-reconstruct`：照片/视频抽帧、尺度判断、Ling 建模、对照视角、转台导出 |
+| **产品建模与渲染技能** | `product-360-reconstruct`：文字需求简报、参考图/照片/视频证据、尺度判断、Ling 建模、商拍材质/地面投影、360° 转台 |
 | **可复现与安全** | 结果 `id` 由源码/参数/依赖/颜色决定；`use` 路径白名单；MCP 导出只写 `out/` |
 | **工程接口** | 无头 HTTP API、MCP stdio、Python/Node 冒烟脚本、可插拔 Kernel ABI、标准组件库 |
 
@@ -117,7 +117,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
   - CLI：`run`、`check`、`ir`、`render`、`turntable`、`export`（含 `--format step`、`--format svg`）、`serve`、`mcp`、`manual`、`capabilities`、`examples`；全局 `--kernel occt|manifold`
 - **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样 + 主光/补光/轮廓光 + 屏幕空间柔和地面投影），输出 PNG；材质预设 `product/plastic`、`matte`、`metal`、`chrome`、`rubber`、`glossy`；不需要浏览器或 GPU。
 - **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、`--material`、`--no-shadow`、透明背景 `--transparent`，以及 `sheet` 四视图。
-- **照片 / 视频重建技能**：`product-360-reconstruct` 把「看图/看视频 → 精准建模 → 预测整圈 360°」固化成可复用的 agent 技能；带抽帧、网格、参考对比、转台 GIF 工具脚本。
+- **文字/参考图/照片/视频建模与渲染技能**：`product-360-reconstruct` 把「文字需求/参考图/看视频 → 建模 → 商业渲染 → 预测整圈 360°」固化成可复用的 agent 技能；带文字简报、抽帧、网格、参考对比、转台 GIF 工具脚本。
 - **无头引擎**：核心是库 + CLI + MCP；`lingmo serve` 仅提供**无 Web UI** 的程序化 HTTP API。界面不是引擎的一部分。
 - **导出**：二进制 STL、OBJ（含法线）、三视图 + 中面剖视 **SVG 工程图**（OCCT 含虚线隐藏线，Manifold 只含可见轮廓）；在 OCCT 内核下还可导出 **STEP AP214/AP203 实体**（B-rep，非网格）。工程图曲线在 SVG 中按内核轮廓离散化；剖视为未填充剖面线的中面切面投影，还没有 GD&T。
 - **可复现**：结果 `id` 由源码、参数、依赖和颜色决定；`geometryHash` 标识网格。
@@ -140,31 +140,35 @@ LingMo 不附带 Web UI。引擎由四部分组成：
 
 <a id="reconstruct"></a>
 
-## 照片 / 视频 → 360° 产品模型
+## 文字 / 参考图 / 照片 / 视频 → 产品模型与商业渲染
 
 已创建并安装技能 **`product-360-reconstruct`**（DSH 用户技能目录 + 仓库 `skills/`）。它把这条链路固化下来：
 
 ```text
-照片 / 视频
-  → 均匀抽帧 + 关键帧拼图（可选用 grid 量比例）
+文字需求 / 参考图 / 照片 / 视频
+  → 写 brief.md（需求、假设、尺度证据、特征清单）
+  → 照片/视频：均匀抽帧 + 关键帧拼图（可选用 grid 量比例）
   → 识别朝向、比例、特征、尺度证据（无标尺则提示；不伪造绝对尺寸）
   → 用 Ling 做 blockout（先比例）
   → 渲染对应角度 → 对比参考图 → 调参数/加特征
+  → 商业渲染：材质、地面投影、高分辨率主图
   → 360° 转台（12–24 帧）+ GIF
   → 逐视角验证 + 置信度说明
-  → 交付 .ling / STL / OBJ / 360° 图 / 报告
+  → 交付 .ling / STL / OBJ / 商拍图 / 360° 图 / 报告
 ```
 
 在 DSH 或任意接入了 LingMo MCP/CLI 的 agent 里，可以直接说：
 
-> 用 `product-360-reconstruct` 技能，把这个视频/这几张照片里的产品重建成 3D 模型，并生成 360° 展示图。
+> 用 `product-360-reconstruct` 技能，根据这段文字做一个桌面无线充电支架，出一张商用产品渲染图。
+
+> 用 `product-360-reconstruct` 技能，把这些参考图里的产品重建成 3D 模型，并生成 360° 展示图。
 
 技能文件：[skills/product-360-reconstruct/SKILL.md](skills/product-360-reconstruct/SKILL.md)  
 辅助脚本：[scripts/product360.py](skills/product-360-reconstruct/scripts/product360.py)（抽帧、拼图、网格、参考对比、GIF）
 
 ![360° 转台示例](docs/assets/phone-stand-360.png)
 
-**它会先说清楚边界**：单张照片不可能凭视觉恢复被遮挡结构和绝对尺寸；视频/多视角能显著提高覆盖度。没有用户给的尺寸或参照物时，技能会要求一个尺度依据，或交付带“尺度未校准”标记的比例模型；背面/底面会标成“inferred”。这样“精确”是指**可验证的比例、可见特征和可复现的模型**，不是把猜测包装成测量。
+**它会先说清楚边界**：纯文字只能定义意图，单张照片不可能凭视觉恢复被遮挡结构和绝对尺寸；视频/多视角能显著提高覆盖度。没有用户给的尺寸或参照物时，技能会要求一个尺度依据，或交付带“尺度未校准”标记的比例模型；背面/底面会标成“inferred”。这样“精确”是指**可验证的比例、可见特征和可复现的模型**，不是把猜测包装成测量。
 
 360° 命令示例：
 
@@ -286,7 +290,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.33.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.33.0/lingmo-v0.33.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.34.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.34.0/lingmo-v0.34.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
@@ -425,7 +429,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.33.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.34.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔、`thread` 内螺纹和 `thread-rod` 外螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread`/`thread-rod` 是简化三角牙型 B-rep 内外螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。
@@ -436,7 +440,7 @@ v0.33.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-name`/`:face-name`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
-- 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
+- 文字/参考图/照片/视频重建是**AI 理解 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于输入信息、视角覆盖与尺度参照；不可见区域是推断。
 - 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现；运行时标签化 ADT 变体/`match`、顶层一等函数值/`lambda`/闭包、直接递归与块内前向引用/互递归已实现；但泛型/静态类型参数仍未实现。
 - 组件递归在 Ling 2 中仍被明确拒绝（`RECURSION_UNSUPPORTED`）；递归通过顶层/part `defun` 的函数表实现。闭包只捕获函数帧内实际用到的局部值（在 lambda 值创建时求值），顶层/part 绑定仍通过节点引用；函数值不能序列化到参数/文件；函数调用深度上限 256。
 - 机械精细建模需要自定义拓扑命名、倒角特征库、完整装配图/多约束求解、剖面线/GD&T 工程图和尺寸链；语义方向名称与边/面 ID/索引选择已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread`/`thread-rod` 只是简化 B-rep 内外螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
@@ -472,7 +476,7 @@ v0.33.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 | [docs/MECHANICAL.md](docs/MECHANICAL.md) | `mech` 机械零件库和参数/公差元数据 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 当前状态与下一步路线 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
-| [skills/product-360-reconstruct/SKILL.md](skills/product-360-reconstruct/SKILL.md) | 照片/视频 → 360° 重建技能 |
+| [skills/product-360-reconstruct/SKILL.md](skills/product-360-reconstruct/SKILL.md) | 文字/参考图/照片/视频 → 建模 + 商业渲染 + 360° 技能 |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 第三方组件与许可证 |
 
 <a id="contributing"></a>

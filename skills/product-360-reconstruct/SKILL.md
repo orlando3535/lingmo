@@ -1,19 +1,19 @@
 ---
 name: product-360-reconstruct
-description: Use when the user gives photos or a video of a physical product and wants a 3D model, a 360° reconstruction/prediction, a dimensioned replica, multi-view renders, or a printable STL/OBJ. Also for "看图建模", "照片转3D", "视频转模型", "产品复刻", "360度还原", "背面长什么样", and "reconstruct this product from photos or video". Drives the LingMo Rust engine through MCP or CLI to analyze views, calibrate scale, build parametric Ling, compare renders, and deliver a 360° turntable.
+description: Use when the user describes a product in text or gives one or more reference images/photos/videos and wants a 3D model, a commercial product render, a 360° reconstruction/prediction, a dimensioned replica, multi-view renders, or a printable STL/OBJ. Also for "文字建模", "参考图建模", "商品图渲染", "产品渲染", "出一张产品图", "看图建模", "照片转3D", "视频转模型", "产品复刻", "360度还原", "背面长什么样", and "reconstruct this product from text/photos/video". Drives the LingMo Rust engine through MCP or CLI to turn a brief or reference into parametric Ling, render/compare/iterate, and deliver commercial renders plus a 360° turntable.
 ---
 
-# 产品 360° 逆向建模（照片 / 视频 → 可编辑 3D 模型 → 360° 预测）
+# 产品建模与商业渲染（文字 / 参考图 / 照片 / 视频 → 可编辑 3D 模型 → 商业图 + 360° 预测）
 
-目标：给 AI 一张照片、多张照片或一段视频，产出**可编辑、可参数化、可导出**的产品模型，并预测整个产品在 360° 下的样子。
+目标：给 AI 一段文字描述、一张参考图、多张照片或一段视频，产出**可编辑、可参数化、可导出**的产品模型，并产出商业产品渲染图和整个产品在 360° 下的样子。
 
-引擎是 **LingMo（灵模）**：Rust + Manifold，用 Ling 语言建模，MCP/HTTP/CLI 调用。优先使用已连接的 LingMo MCP 工具；没有 MCP 时使用本机 CLI。
+引擎是 **LingMo（灵模）**：Rust + OCCT/Manifold 双内核，用 Ling 语言建模，MCP/HTTP/CLI 调用。优先使用已连接的 LingMo MCP 工具；没有 MCP 时使用本机 CLI。
 
 ---
 
 ## 0. 先认清边界（不要虚假承诺）
 
-- **一张照片不能精确恢复被遮挡的结构和绝对尺寸**。能恢复的是可见比例、轮廓和表面特征；背面/底面是**预测**，必须标注置信度。
+- **一张照片不能精确恢复被遮挡的结构和绝对尺寸**；纯文字同样只能定义意图，不能证明细节。能恢复的是可见比例、轮廓和表面特征；背面/底面/内部是**预测**，必须标注置信度。
 - **绝对尺寸必须要有尺度依据**：用户给的尺寸、照片中的标尺/硬币/A4 纸，或多视角几何约束。没有依据时不要编造“精确毫米数”；要么先问用户，要么给出“比例模型”，明确声明尺度未校准。
 - 视频/多视角照片显著优于单张照片：用它们补全侧面、背面、顶部和细节。
 - 材质、颜色、光泽只能视觉近似；运动部件（铰链、滑轨、风扇）默认建模为静态，除非用户说明。
@@ -47,8 +47,9 @@ $helper = Join-Path $skillBase "scripts\product360.py"
 在用户工作区创建本次任务目录，例如：
 ```text
 <workspace>\reconstruct\<slug>\
-  source\        # 用户原图/原视频；抽出的帧
+  source\        # 用户原图/参考图/原视频；抽出的帧
   analysis\      # 关键帧拼图、网格图、对比图
+  brief.md       # 文字需求/参考图/照片提炼出的设计简报与假设
   model.ling     # 最终模型
   renders\       # 单视图/对比渲染
   turntable\     # 360° 拼图、每帧、GIF
@@ -72,6 +73,54 @@ python $helper -h
 - `gif`：把 `turntable` 帧合成 GIF
 
 > 下文用 `$helper` 代表该脚本路径，`$lingmo` 代表 LingMo 可执行文件。
+
+---
+
+## 1.5 输入模式：文字、参考图与混合输入
+
+### 纯文字需求
+
+用户可能只发来一段商品描述，例如“一个桌面无线充电支架，底座是圆角方形，背面有 Type-C 接口，正面是 15° 斜面，深灰色哑光塑料”。这时没有像素证据，工作顺序是：
+
+1. **先写 `brief.md`**，不要直接开始堆几何。至少提取：
+   - 产品类别 / 用途 / 目标场景；
+   - 朝向与摆放方式（哪面是正面、顶部、底部、背面）；
+   - 总体比例（例如宽:深:高 ≈ 1.0 : 0.8 : 0.6）；
+   - 必要特征清单（接口、按键、孔、槽、脚垫、散热栅、倒角、圆角、卡扣、logo 区域）；
+   - 颜色 / 材质 / 表面处理（哑光、亮面、金属、橡胶等）；
+   - 用户给出的尺寸；没有尺寸就明确写“未校准”并采用一个合理的默认比例；
+   - 明确标注哪些是用户要求、哪些是 AI 的推断。
+2. 把全部主尺寸写成 Ling `param`，例如 `(param width 100 "整体宽度")`、`(param depth (* width 0.8))`、`(param height (* width 0.6))`，方便后续用 `ling_set` 快速改。
+3. 先做 blockout，再做特征；每轮渲染后自检 `volume / size / bodies / genus`。
+4. 没有尺寸依据时，不要输出“精确尺寸”的口吻；报告写“比例模型，绝对尺度未校准”，并列出假设。只有尺度是任务关键且无法从上下文推断时，才问用户一个最关键的问题。
+5. 如果描述可以直接映射到标准组件（外壳、支架、杯子、齿轮等），可以优先复用 `std`/`mech` 库，但必须确认几何语义匹配，不要为了复用而扭曲需求。
+
+`brief.md` 建议模板：
+
+```markdown
+# 设计简报
+- 产品：
+- 用途/场景：
+- 朝向：前 / 上 / 右
+- 比例：宽:深:高 =
+- 尺寸：width = 100 mm（假设，未校准）
+- 必要特征：
+  - [ ] ...
+- 颜色/材质：
+- 明确要求：
+- AI 推断：
+```
+
+### 参考图模式
+
+- 单张参考图只提供可见轮廓、比例和表面信息；背面、底面、内部和绝对尺寸仍然是推断。
+- 多张参考图 / 多视图优先用 `$helper sheet` 拼在一起检查，必要时用 `$helper grid` 加百分比网格量比例。
+- 如果多张图只是**风格参考**（不是同一件商品），只取它们的设计语言、材质和配色，不要声称还原了某件具体产品；在 `brief.md` 中写明这一点。
+- 有照片/视频时，继续执行第 2 节的证据采集流程；文字中给出的尺寸和约束优先级高于从照片估读的比例。
+
+### 混合输入
+
+优先级从高到低：用户明确尺寸/功能约束 → 多视角几何证据 → 单视角可见比例 → 产品常识与对称推断。发生冲突时，在报告中指出冲突，而不是默默忽略。
 
 ---
 
@@ -219,15 +268,79 @@ MCP：
 
 ---
 
+## 5.5 商业产品渲染（商拍）
+
+用户说“商品图”“商拍”“产品渲染”“出一张产品图”时，模型必须先通过上面的 360° 结构检查；然后按这一节出图。
+
+### 材质与光照
+
+LingMo 的渲染器是三点棚拍光照（主光 + 补光 + 轮廓光），材质是程序化光照响应预设：
+
+| `material` | 适合 |
+|---|---|
+| `product` / `plastic` | 塑料外壳、消费电子、家居产品（默认） |
+| `matte` | 哑光塑料、软触感、磨砂表面 |
+| `metal` / `steel` | 机加工金属、工具、金属支架 |
+| `chrome` | 高反射金属、镜面装饰件 |
+| `rubber` | 橡胶、硅胶、脚垫 |
+| `glossy` / `gloss` | 高光塑料、亮面外壳 |
+
+- 这些是程序化光照预设，不是 PBR/HDRI 或真实环境反射；金属/铬材质只做高光染色。
+- 地面投影是屏幕空间投影近似，默认开启；透明背景会自动跳过；没有环境遮蔽/全局光照/景深。
+- 模型仍只有一个整体颜色 + 一个材质；不要承诺多色分件、贴图或 logo 印刷级还原。
+
+### CLI 出图
+
+```powershell
+# 默认商拍主图（高分辨率）
+& $lingmo render model.ling --view iso --width 1600 --height 1200 --material product --out renders\hero-product.png
+
+# 金属/亮面产品
+& $lingmo render model.ling --view iso --width 1600 --height 1200 --material metal --out renders\hero-metal.png
+
+# 指定与参考图相近的相机角度
+& $lingmo render model.ling --azimuth 35 --elevation 18 --width 1600 --height 1200 --material glossy --out renders\hero-angle.png
+
+# 透明底素材（不绘制地面投影，便于合成）
+& $lingmo render model.ling --view iso --width 1600 --height 1200 --material product --transparent --out renders\hero-transparent.png
+
+# 关闭地面投影（不需要阴影的版面）
+& $lingmo render model.ling --view front --width 1600 --height 1200 --material product --no-shadow --out renders\front-clean.png
+```
+
+### MCP 出图
+
+```json
+{"name":"ling_render","arguments":{"view":"iso","width":1600,"height":1200,"material":"metal","shadow":true}}
+{"name":"ling_render","arguments":{"azimuth":35,"elevation":18,"width":1600,"height":1200,"material":"glossy","transparent":false}}
+{"name":"ling_render","arguments":{"turntable":true,"frames":24,"elevation":20,"width":1600,"height":1200,"material":"metal"}}
+```
+
+- MCP 的 `width`/`height` 上限是 2400；商拍建议至少 1600×1200。
+- 360° 商拍拼图用 `turntable: true` + `frames: 24`；需要逐帧/视频时用 CLI `--frames-dir` 再配合 `$helper gif`。
+- 透明底用于排版/合成；白底或渐变底用于直接交付；需要地面投影时不要加 `--transparent`。
+
+### 商拍自检
+
+- 背景干净，主体完整，不被裁切；
+- 颜色与需求/参考一致；
+- 材质是否符合产品类型（塑料不要选 chrome，除非是装饰件）；
+- 地面投影是否存在、方向是否合理（默认在主体侧后方）；
+- 透明底 PNG 的 alpha 是否正确，合成素材中是否有地面投影残留；
+- 高分辨率图里边缘/孔是否清晰，是否出现渲染伪影。
+
+---
+
 ## 6. 交付
 
 最终回复使用用户的语言（默认中文），包含：
 
 1. **模型摘要**：名称、体积、包围盒尺寸、三角面数、是否多实体。
 2. **360° 预测**：附 `360.png`（以及 GIF 如有）；说明这是基于哪些视图、哪些是推测。
-3. **证据与假设**：用了哪些照片/帧；尺度依据；不可见区域；取舍（例如“背面按对称+常见形态补全”）。
-4. **交付文件**：`model.ling`、`turntable\360.png`、`turntable\360.gif`、`exports\model.stl`、`exports\model.obj`、`report.md`。使用链接指向真实存在的绝对路径。
-5. **修改方式**：列出最重要的 `param` 和 `ling_set` 示例，方便用户下一步微调。
+3. **商业渲染**：附商拍主图（如 `renders\hero-product.png`），说明使用的 `material`、相机角度、是否开启地面投影；如有透明底图也列出。
+4. **证据与假设**：用了哪些文字需求/照片/帧；尺度依据；不可见区域；取舍（例如“背面按对称+常见形态补全”）。
+5. **交付文件**：`brief.md`、`model.ling`、`turntable\360.png`、`turntable\360.gif`、`renders\hero-*.png`、`exports\model.stl`、`exports\model.obj`、`report.md`。使用链接指向真实存在的绝对路径。
+6. **修改方式**：列出最重要的 `param` 和 `ling_set` 示例，方便用户下一步微调。
 
 如果用户要求的是“精确复制”，而缺少关键视角或尺度依据：先交付一版带置信度标注的模型，明确指出还缺什么，**不要静默把猜测说成测量结果**。
 
@@ -235,15 +348,17 @@ MCP：
 
 ## 7. 常见陷阱
 
-- **背面不存在**：单图/正面视频不能证明背面；预测必须标注。
+- **背面不存在**：单图/正面视频/纯文字都不能证明背面和内部；预测必须标注。
+- **纯文字不是尺寸依据**：用户没说尺寸时，默认参数只是假设；报告中要写“比例模型/未校准”，不要把假设当测量。
 - **单位混淆**：照片像素不是 mm；先校准尺度。引擎内部长度单位是 mm。
 - **视角不匹配**：照片是透视/倾斜的；用自定义 `--azimuth`/`--elevation` 近似，而不是直接用 `front` 叠一张 3/4 视角照片。
 - **过早倒圆**：`fillet`/`chamfer` 是形态学运算，对复杂形状慢且只处理凸边；先完成主要造型再加。
 - **孔没打穿**：圆柱高度要覆盖整个料厚；用 `:center true` 时记住它的中心在原点，不是底面。
 - **不要用 `subtract` 把整个模型切空**：`EMPTY_MODEL` 时检查尺寸、位置与高度覆盖。
 - **不要提交破面**：最终必须 `ok:true`，`bodies` 与设计一致；导出前用 360° 再检查一次。
-- **颜色/logo**：当前 LingMo 只有模型级颜色；不要承诺贴图/丝印级还原，除非后续扩展支持。
-- **纹理/材质**：视觉信息不能可靠转成物理材质，报告里说明这是外观近似。
+- **颜色/logo**：当前 LingMo 只有模型级颜色 + 一个整体材质；不要承诺贴图/丝印级还原，除非后续扩展支持。
+- **纹理/材质**：材质预设是光照响应近似，不是 PBR/HDRI；视觉信息不能可靠转成物理材质，报告里说明这是外观近似。
+- **透明底与地面投影**：`transparent: true` 会跳过地面投影；如果透明素材需要阴影，说明这是引擎当前边界，或用非透明底交付再后期处理。
 
 ---
 

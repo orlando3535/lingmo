@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.0 — Text/reference-image AI modeling workflow and commercial renders
+
+- Extended the `product-360-reconstruct` skill to accept pure text briefs, reference images, photos, videos and mixed inputs.
+- Added a `brief.md` workflow: product intent, orientation, proportions, feature checklist, material/finish, scale evidence and explicit AI assumptions.
+- Added explicit reference-image guidance: single-image limits, style-reference vs product-reference distinction, multi-view sheet/grid usage and hybrid-input priority rules.
+- Added a commercial product rendering section: material presets, ground-shadow control, high-resolution hero shots, transparent assets and 360° product renders; documented that materials are lighting-response presets, not PBR/HDRI.
+- Updated the skill README, root README, architecture/roadmap/docs, homepage copy and version metadata.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: PBR/HDRI, multi-material models, physical ground shadows/ambient occlusion, and automated text-to-Ling translation quality evaluation.
+
 ## 0.33.0 — Soft ground shadow for product renders
 
 - Added a soft ground shadow to opaque renders: project mesh triangles along the key light to z=min_z, rasterize a shadow mask, box-blur it, and darken the background.
