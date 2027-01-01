@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.32.0 — Studio lighting and material presets
+
+- Reworked the software renderer lighting into key + fill + rim studio lighting with per-pixel diffuse, specular and rim terms.
+- Added material presets: `product`/`plastic`, `matte`, `metal`/`steel`, `chrome`, `rubber`, `glossy`/`gloss`; metal/chrome tint specular with the model color.
+- Exposed `:material` through CLI `render/turntable --material`, HTTP `/render?material=`, and MCP `ling_run`/`ling_set`/`ling_render`.
+- Invalid material names return a structured render error listing supported presets.
+- Extended render tests to verify material shading changes and invalid-material validation.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: multi-material/multi-color models, ground shadows, HDRI/environment lighting and a full text/reference-image AI skill workflow.
+
 ## 0.31.0 — Mid-plane section view in engineering drawings
 
 - Added `SECTION A-A` to SVG engineering drawings: cut the solid at the mid-Z plane with a half-space box, project the remaining lower half from the top, and label the view.

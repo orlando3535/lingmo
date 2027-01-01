@@ -51,6 +51,75 @@ fn view_spec(name: &str) -> Result<ViewSpec, String> {
     Ok(ViewSpec { eye, up })
 }
 
+#[derive(Clone, Copy)]
+struct Material {
+    ambient: f64,
+    diffuse: f64,
+    specular: f64,
+    shininess: f64,
+    metallic: f64,
+    rim: f64,
+}
+
+fn material_preset(name: &str) -> Result<Material, String> {
+    let material = match name.trim().to_ascii_lowercase().as_str() {
+        "" | "plastic" | "product" => Material {
+            ambient: 0.26,
+            diffuse: 0.66,
+            specular: 0.28,
+            shininess: 56.0,
+            metallic: 0.0,
+            rim: 0.20,
+        },
+        "matte" => Material {
+            ambient: 0.36,
+            diffuse: 0.64,
+            specular: 0.05,
+            shininess: 12.0,
+            metallic: 0.0,
+            rim: 0.08,
+        },
+        "metal" | "steel" => Material {
+            ambient: 0.18,
+            diffuse: 0.56,
+            specular: 0.65,
+            shininess: 96.0,
+            metallic: 0.85,
+            rim: 0.60,
+        },
+        "chrome" => Material {
+            ambient: 0.14,
+            diffuse: 0.38,
+            specular: 0.95,
+            shininess: 150.0,
+            metallic: 1.0,
+            rim: 0.75,
+        },
+        "rubber" => Material {
+            ambient: 0.38,
+            diffuse: 0.58,
+            specular: 0.02,
+            shininess: 6.0,
+            metallic: 0.0,
+            rim: 0.04,
+        },
+        "glossy" | "gloss" => Material {
+            ambient: 0.22,
+            diffuse: 0.64,
+            specular: 0.45,
+            shininess: 90.0,
+            metallic: 0.0,
+            rim: 0.30,
+        },
+        other => {
+            return Err(format!(
+                "未知渲染材质 '{other}'；可用 plastic、matte、metal、chrome、rubber、glossy。"
+            ))
+        }
+    };
+    Ok(material)
+}
+
 #[derive(Clone)]
 pub struct RenderOptions {
     pub view: String,
@@ -60,6 +129,9 @@ pub struct RenderOptions {
     pub margin: f64,
     pub color: String,
     pub background: String,
+    /// Lighting response preset: plastic/product, matte, metal/steel, chrome,
+    /// rubber or glossy/gloss.
+    pub material: String,
     pub edges: bool,
     pub edge_angle: f64,
     pub edge_width: f64,
@@ -84,6 +156,7 @@ impl Default for RenderOptions {
             margin: 0.085,
             color: DEFAULT_COLOR.to_string(),
             background: DEFAULT_BACKGROUND.to_string(),
+            material: "product".to_string(),
             edges: true,
             edge_angle: 25.0,
             edge_width: 1.15,
@@ -566,6 +639,10 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
     let bg = normalize_color(&opts.background).unwrap_or_else(|| DEFAULT_BACKGROUND.to_string());
     let bg_rgb = hex_to_rgb(&bg);
     let base = hex_to_rgb(&opts.color);
+    let base_f = [base[0] as f64, base[1] as f64, base[2] as f64];
+    let material = material_preset(&opts.material)?;
+    let spec_color = mix([255.0, 255.0, 255.0], base_f, material.metallic);
+    let rim_color = mix([255.0, 255.0, 255.0], base_f, 0.35);
     let mut rgba = vec![0u8; iw * ih * 4];
     if !opts.transparent {
         fill_background(&mut rgba, iw, ih, bg_rgb, opts.gradient);
@@ -593,16 +670,21 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
     let z_range = (z_max - z_min).max(1e-6);
     let bias = z_range * 0.0015 + 1e-6;
 
-    let light_dir = normalize(add(
-        add(mul(cam.right, -0.42), mul(cam.cam_up, 0.58)),
-        mul(cam.forward, -0.7),
+    let key_dir = normalize(add(
+        add(mul(cam.right, -0.42), mul(cam.cam_up, 0.62)),
+        mul(cam.forward, -0.68),
+    ));
+    let fill_dir = normalize(add(
+        add(mul(cam.right, 0.62), mul(cam.cam_up, 0.18)),
+        mul(cam.forward, -0.32),
+    ));
+    let rim_dir = normalize(add(
+        add(mul(cam.right, -0.15), mul(cam.cam_up, 0.45)),
+        mul(cam.forward, 0.82),
     ));
     let view_dir = neg(cam.forward);
-    let half = normalize(add(light_dir, view_dir));
-    const AMBIENT: f64 = 0.36;
-    const DIFFUSE: f64 = 0.68;
-    const SPECULAR: f64 = 0.22;
-    const SHININESS: f64 = 46.0;
+    let half_key = normalize(add(key_dir, view_dir));
+    let half_fill = normalize(add(fill_dir, view_dir));
 
     let normals = &prepared.normals;
     for (t, tri) in mesh.indices.chunks_exact(3).enumerate() {
@@ -695,17 +777,37 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
                         } else {
                             n = [n[0] / nl, n[1] / nl, n[2] / nl];
                         }
-                        let ndl = dot(n, light_dir).max(0.0);
+                        let ndl = dot(n, key_dir).max(0.0);
+                        let ndl_fill = dot(n, fill_dir).max(0.0);
+                        let ndl_rim = dot(n, rim_dir).max(0.0);
                         let ndv = dot(n, view_dir).max(0.0);
                         let mut spec = 0.0;
-                        if ndv > 0.0 && ndl > 0.0 {
-                            let ndh = dot(n, half).max(0.0);
-                            spec = ndh.powf(SHININESS) * SPECULAR;
+                        let mut rim = 0.0;
+                        if ndv > 0.0 {
+                            if ndl > 0.0 {
+                                spec += dot(n, half_key).max(0.0).powf(material.shininess)
+                                    * material.specular;
+                            }
+                            if ndl_fill > 0.0 {
+                                spec += dot(n, half_fill).max(0.0).powf(material.shininess)
+                                    * material.specular
+                                    * 0.28;
+                            }
+                            rim = (1.0 - ndv).powf(3.0) * material.rim;
                         }
-                        let shade = AMBIENT + DIFFUSE * ndl;
-                        let r = ((base[0] as f64) * shade + 255.0 * spec).round().min(255.0) as u8;
-                        let g = ((base[1] as f64) * shade + 255.0 * spec).round().min(255.0) as u8;
-                        let b = ((base[2] as f64) * shade + 255.0 * spec).round().min(255.0) as u8;
+                        let shade = material.ambient
+                            + material.diffuse * ndl
+                            + material.diffuse * 0.32 * ndl_fill
+                            + 0.08 * ndl_rim;
+                        let r = (base_f[0] * shade + spec_color[0] * spec + rim_color[0] * rim)
+                            .round()
+                            .min(255.0) as u8;
+                        let g = (base_f[1] * shade + spec_color[1] * spec + rim_color[1] * rim)
+                            .round()
+                            .min(255.0) as u8;
+                        let b = (base_f[2] * shade + spec_color[2] * spec + rim_color[2] * rim)
+                            .round()
+                            .min(255.0) as u8;
                         depth[idx] = z;
                         let o = idx * 4;
                         rgba[o] = r;

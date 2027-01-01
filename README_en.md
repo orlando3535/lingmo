@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.31.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.32.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting and material presets, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -43,7 +43,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 | **OCCT B-rep kernel** | Exact primitives, booleans, fillet/chamfer, shell, native 2D sections, HLR projection, STEP I/O, hull and mechanical features |
 | **Manifold fallback** | Mesh CSG, Minkowski fillet/chamfer/shell and section offsets without linking OCCT |
 | **Mechanical features** | `hole` (blind/through/counterbore/countersink), simplified internal `thread`, simplified external `thread-rod`, standalone `loft`, polyline `sweep`, `pattern`/`ring`, and point/axis `mate` assembly alignment |
-| **Visual feedback** | Rust software rasterizer, four-view `sheet`, 360° turntable and transparent renders; no browser or GPU required |
+| **Visual feedback** | Rust software rasterizer with key/fill/rim studio lighting and material presets (`product`/`plastic`, `matte`, `metal`, `chrome`, `rubber`, `glossy`), four-view `sheet`, 360° turntable and transparent renders; no browser or GPU required |
 | **Engineering drawing** | Kernel HLR TOP/FRONT/RIGHT SVG plus an unhatched mid-Z SECTION A-A, with A4 border, title block, projected dimensions and a parameter-tolerance table; OCCT also emits dashed hidden lines, curves are discretized |
 | **Reconstruction skill** | `product-360-reconstruct` turns photos/video into a Ling model with scale checks, reference views and a turntable |
 | **Reproducibility and safety** | Content-derived model IDs, `use` path allowlists and `out/`-only MCP exports |

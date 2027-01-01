@@ -443,6 +443,25 @@ fn render_png_and_export() {
     assert_eq!((sheet.1, sheet.2), (320, 240));
     assert_eq!(sheet.3.len(), 4);
 
+    let metal = RenderOptions {
+        material: "metal".to_string(),
+        ..options.clone()
+    };
+    let (metal_png, _, _, _) = render_png(&success.mesh, &metal, false).unwrap();
+    assert_eq!(
+        &metal_png[..8],
+        &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
+    );
+    assert_ne!(png, metal_png, "material preset should change shading");
+    let invalid_material = render_view(
+        &success.mesh,
+        &RenderOptions {
+            material: "unobtainium".to_string(),
+            ..options.clone()
+        },
+    );
+    assert!(invalid_material.is_err());
+
     let stl = lingmo::export::export_mesh(&success.mesh, "stl", "p").unwrap();
     assert_eq!(stl.data.len(), 84 + success.mesh.triangle_count() * 50);
     let obj = lingmo::export::export_mesh(&success.mesh, "obj", "p").unwrap();

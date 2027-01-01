@@ -72,6 +72,9 @@ enum Commands {
         color: Option<String>,
         #[arg(long)]
         background: Option<String>,
+        /// 渲染材质：product/plastic、matte、metal/steel、chrome、rubber、glossy
+        #[arg(long)]
+        material: Option<String>,
         #[arg(long)]
         no_edges: bool,
         #[arg(long, default_value_t = 2)]
@@ -105,6 +108,9 @@ enum Commands {
         color: Option<String>,
         #[arg(long)]
         background: Option<String>,
+        /// 渲染材质：product/plastic、matte、metal/steel、chrome、rubber、glossy
+        #[arg(long)]
+        material: Option<String>,
         #[arg(long)]
         transparent: bool,
         /// 拼图输出路径（默认 out/<name>-360.png）
@@ -396,6 +402,7 @@ fn main() {
             height,
             color,
             background,
+            material,
             no_edges,
             ss,
             azimuth,
@@ -416,6 +423,7 @@ fn main() {
                     height: height.unwrap_or(if is_sheet { 1050 } else { 675 }),
                     color: color.unwrap_or_else(|| model_color(&success)),
                     background: background.unwrap_or_else(|| "#f4f6fb".to_string()),
+                    material: material.unwrap_or_else(|| "product".to_string()),
                     edges: !no_edges,
                     ss,
                     azimuth,
@@ -474,6 +482,7 @@ fn main() {
             height,
             color,
             background,
+            material,
             transparent,
             out,
             frames_dir,
@@ -484,6 +493,7 @@ fn main() {
                     height,
                     color: color.unwrap_or_else(|| model_color(&success)),
                     background: background.unwrap_or_else(|| "#f4f6fb".to_string()),
+                    material: material.unwrap_or_else(|| "product".to_string()),
                     transparent,
                     ..RenderOptions::default()
                 };
