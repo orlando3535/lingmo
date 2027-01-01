@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.46.0 — GLB node splitting
+
+- Added `(import-glb "model.glb" :split true)`: returns a `Scene` of named parts, one per glTF node with geometry; names include the parent path (for example `robot/head`).
+- `scene` now accepts nested `Scene` values and flattens them, so a split GLB can be mixed with `paint` parts and per-part colors/materials.
+- `load_glb` now reuses the per-node loader and merges nodes when `:split` is not requested; node transforms are still baked, and the flat names are not an editable hierarchy.
+- `examples/assets/robot.glb` now contains six named nodes (head/torso/arms/legs); `examples/cg-scene-glb.ling` uses `:split true` and exposes `robot-turn`/`robot-z`.
+- Tests: 63 cargo tests; existing GLB test covers split names and triangle counts through the scene flattening path.
+- Still open: FBX/external glTF, editable tree hierarchy, transform gizmo, rigging/animation, UVs/node materials.
+
 ## 0.45.0 — GLB export and workbench download links
 
 - Added GLB (glTF 2.0 binary) mesh export:

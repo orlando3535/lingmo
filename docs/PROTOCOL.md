@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.44.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.46.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.44.0",
+  "version": "0.46.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -68,7 +68,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
   }
 }
 ```
-`step` 链接只在当前内核支持 STEP（OCCT）时出现。`step`/`svg` 链接只对含 B-rep 实体的场景出现；含 OBJ/GLB 网格资产的场景会在 `model.solid=false` 下省略这两个链接，并返回 `MESH_ASSET` 警告。`model.parts[]` 中每一项包含 `name`、`color`、`material`、`geometry`（`solid` 或 `mesh`）。
+`step` 链接只在当前内核支持 STEP（OCCT）时出现。`step`/`svg` 链接只对含 B-rep 实体的场景出现；含 OBJ/GLB 网格资产的场景会在 `model.solid=false` 下省略这两个链接，并返回 `MESH_ASSET` 警告。`model.parts[]` 中每一项包含 `name`、`color`、`material`、`geometry`（`solid` 或 `mesh`）；`import-glb :split true` 生成的分件 `name` 可含 `parent/child` 路径。
 - 失败返回 `{"ok":false,"errors":[...]}`，HTTP 状态仍为 200（便于前端处理）。
 
 ### `GET /api/model/<id>/mesh`

@@ -170,10 +170,10 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 | 写法 | 说明 |
 |---|---|
 | `(import-obj "examples/assets/robot.obj" :name "robot" :color "#60a5fa" :material "glossy" :translate [0 0 6] :rotate [0 0 20] :scale 1)` | 导入 OBJ 网格作为分件；先 scale、再 XYZ 欧拉旋转、最后平移；放到 `scene` 里与 CAD 实体组合 |
-| `(import-glb "examples/assets/robot.glb" :name "robot-glb" ...)` | 导入 glTF 2.0 GLB；支持节点层级、TRS/matrix、Y-up→Z-up；忽略材质/纹理/UV/骨骼/动画/压缩 |
+| `(import-glb "examples/assets/robot.glb" :name "robot-glb" :split true ...)` | 导入 glTF 2.0 GLB；支持节点层级、TRS/matrix、Y-up→Z-up；`:split true` 按节点返回带父级路径的命名分件；忽略材质/纹理/UV/骨骼/动画/压缩 |
 | 网格场景 | `model.solid=false`，体积/表面积是网格近似；STEP/SVG 链接不可用；STL/OBJ/GLB 和渲染可用 |
 
-OBJ 解析支持 `v`/`vn`/`f`，忽略材质库、UV 和对象名；缺少法线时生成平滑法线。GLB 解析支持节点层级、TRS/matrix 和三角形 primitive，忽略材质/纹理/UV/骨骼/动画/压缩。当前没有 FBX、外部 glTF、骨骼/蒙皮或可编辑场景层级。
+OBJ 解析支持 `v`/`vn`/`f`，忽略材质库、UV 和对象名；缺少法线时生成平滑法线。GLB 解析支持节点层级、TRS/matrix 和三角形 primitive，`:split true` 可拆成带父级路径的平坦命名分件，忽略材质/纹理/UV/骨骼/动画/压缩。当前没有 FBX、外部 glTF、骨骼/蒙皮或可编辑树形场景层级。
 
 ### ADT / 数据
 | 写法 | 说明 |

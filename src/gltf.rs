@@ -10,13 +10,12 @@ const GLB_MAGIC: u32 = 0x4654_6C67;
 const CHUNK_JSON: u32 = 0x4E4F_534A;
 const CHUNK_BIN: u32 = 0x004E_4942;
 
-/// Load the geometry of a binary glTF 2.0 (`.glb`) asset.
-///
-/// Supported: POSITION, NORMAL, triangle indices, node hierarchy and
-/// translation/rotation/scale or matrix transforms. Ignored: materials,
-/// textures, UVs, skinning, morph targets, animation and extensions such as
-/// Draco/meshopt compression.
-pub fn load_glb(path: &Path) -> Result<Mesh, String> {
+pub struct LoadedMesh {
+    pub name: String,
+    pub mesh: Mesh,
+}
+
+fn parse_glb(path: &Path) -> Result<(JsonValue, Vec<u8>), String> {
     let bytes = std::fs::read(path)
         .map_err(|error| format!("无法读取 GLB 文件 '{}': {error}", path.display()))?;
     if bytes.len() > 512 * 1024 * 1024 {
@@ -36,94 +35,119 @@ pub fn load_glb(path: &Path) -> Result<Mesh, String> {
     if buffer_uri.is_some() {
         return Err("GLB 的 buffer 0 不能引用外部 URI。".to_string());
     }
+    Ok((json, bin))
+}
 
-    let mut builder = SceneBuilder {
-        positions: Vec::new(),
-        normals: Vec::new(),
-        indices: Vec::new(),
-        all_normals: true,
-    };
-    let nodes = json["nodes"].as_array().cloned().unwrap_or_default();
-    let scenes = json["scenes"].as_array().cloned().unwrap_or_default();
-    let mut visited = HashSet::new();
-    if let Some(scene_index) = json["scene"].as_u64() {
-        let scene = scenes
-            .get(scene_index as usize)
-            .ok_or_else(|| "GLB 的 scene 索引超出范围。".to_string())?;
-        for node in scene["nodes"].as_array().into_iter().flatten() {
-            if let Some(index) = node.as_u64() {
-                visit_node(
-                    &json,
-                    &bin,
-                    &nodes,
-                    index as usize,
-                    DMat4::IDENTITY,
-                    &mut builder,
-                    &mut visited,
-                    0,
-                )?;
-            }
+/// Load the geometry of a binary glTF 2.0 (`.glb`) asset.
+///
+/// Supported: POSITION, NORMAL, triangle indices, node hierarchy and
+/// translation/rotation/scale or matrix transforms. Ignored: materials,
+/// textures, UVs, skinning, morph targets, animation and extensions such as
+/// Draco/meshopt compression.
+pub fn load_glb(path: &Path) -> Result<Mesh, String> {
+    let parts = load_glb_nodes(path)?;
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut indices = Vec::new();
+    let mut all_normals = true;
+    for part in parts {
+        let base = (positions.len() / 3) as u32;
+        positions.extend_from_slice(&part.mesh.positions);
+        if let Some(part_normals) = part.mesh.normals.as_ref() {
+            normals.extend_from_slice(part_normals);
+        } else {
+            all_normals = false;
         }
-    } else if let Some(first_scene) = scenes.first() {
-        for node in first_scene["nodes"].as_array().into_iter().flatten() {
-            if let Some(index) = node.as_u64() {
-                visit_node(
-                    &json,
-                    &bin,
-                    &nodes,
-                    index as usize,
-                    DMat4::IDENTITY,
-                    &mut builder,
-                    &mut visited,
-                    0,
-                )?;
-            }
-        }
-    } else {
-        // No scene list: treat nodes without parents as roots.
-        let mut children = HashSet::new();
-        for node in &nodes {
-            for child in node["children"].as_array().into_iter().flatten() {
-                if let Some(index) = child.as_u64() {
-                    children.insert(index as usize);
-                }
-            }
-        }
-        for index in 0..nodes.len() {
-            if !children.contains(&index) {
-                visit_node(
-                    &json,
-                    &bin,
-                    &nodes,
-                    index,
-                    DMat4::IDENTITY,
-                    &mut builder,
-                    &mut visited,
-                    0,
-                )?;
-            }
-        }
+        indices.extend(part.mesh.indices.iter().map(|index| index + base));
     }
-
-    if builder.positions.is_empty() || builder.indices.is_empty() {
-        return Err("GLB 中没有可用的三角形几何。".to_string());
-    }
-    let normals = if builder.all_normals && builder.normals.len() == builder.positions.len() {
-        Some(builder.normals)
+    let normals = if all_normals && normals.len() == positions.len() {
+        normals
     } else {
-        Some(smooth_normals(&builder.positions, &builder.indices))
+        smooth_normals(&positions, &indices)
     };
-    let mut positions = builder.positions;
-    let mut normals = normals;
-    convert_y_up_to_z_up(&mut positions, normals.as_mut());
     Ok(Mesh {
         positions,
-        normals,
-        indices: builder.indices,
+        normals: Some(normals),
+        indices,
         colors: None,
         materials: None,
         material_palette: Vec::new(),
     })
+}
+
+/// Load each glTF node with geometry as a separate named mesh. The returned
+/// names contain the node hierarchy path (`parent/child`) and transforms are
+/// baked into the vertices; no editable hierarchy is preserved yet.
+pub fn load_glb_nodes(path: &Path) -> Result<Vec<LoadedMesh>, String> {
+    let (json, bin) = parse_glb(path)?;
+    let nodes = json["nodes"].as_array().cloned().unwrap_or_default();
+    let scenes = json["scenes"].as_array().cloned().unwrap_or_default();
+    let roots = scene_roots(&json, &nodes, &scenes)?;
+    let mut parts = Vec::new();
+    let mut visited = HashSet::new();
+    for index in roots {
+        visit_node(
+            &json,
+            &bin,
+            &nodes,
+            index,
+            DMat4::IDENTITY,
+            "",
+            &mut parts,
+            &mut visited,
+            0,
+        )?;
+    }
+    if parts.is_empty() {
+        return Err("GLB 中没有可用的三角形几何。".to_string());
+    }
+    let mut seen = HashSet::new();
+    for (index, part) in parts.iter_mut().enumerate() {
+        if !seen.insert(part.name.clone()) {
+            part.name = format!("{}-{}", part.name, index);
+        }
+    }
+    Ok(parts)
+}
+
+fn scene_roots(
+    json: &JsonValue,
+    nodes: &[JsonValue],
+    scenes: &[JsonValue],
+) -> Result<Vec<usize>, String> {
+    if let Some(scene_index) = json["scene"].as_u64() {
+        let scene = scenes
+            .get(scene_index as usize)
+            .ok_or_else(|| "GLB 的 scene 索引超出范围。".to_string())?;
+        return Ok(scene["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(JsonValue::as_u64)
+            .map(|index| index as usize)
+            .collect());
+    }
+    if let Some(first_scene) = scenes.first() {
+        return Ok(first_scene["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(JsonValue::as_u64)
+            .map(|index| index as usize)
+            .collect());
+    }
+    // No scene list: treat nodes without parents as roots.
+    let mut children = HashSet::new();
+    for node in nodes {
+        for child in node["children"].as_array().into_iter().flatten() {
+            if let Some(index) = child.as_u64() {
+                children.insert(index as usize);
+            }
+        }
+    }
+    Ok((0..nodes.len())
+        .filter(|index| !children.contains(index))
+        .collect())
 }
 
 struct SceneBuilder {
@@ -131,6 +155,36 @@ struct SceneBuilder {
     normals: Vec<f64>,
     indices: Vec<u32>,
     all_normals: bool,
+}
+
+impl SceneBuilder {
+    fn new() -> Self {
+        Self {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            indices: Vec::new(),
+            all_normals: true,
+        }
+    }
+
+    fn finish(self) -> Mesh {
+        let normals = if self.all_normals && self.normals.len() == self.positions.len() {
+            self.normals
+        } else {
+            smooth_normals(&self.positions, &self.indices)
+        };
+        let mut positions = self.positions;
+        let mut normals = Some(normals);
+        convert_y_up_to_z_up(&mut positions, normals.as_mut());
+        Mesh {
+            positions,
+            normals,
+            indices: self.indices,
+            colors: None,
+            materials: None,
+            material_palette: Vec::new(),
+        }
+    }
 }
 
 fn extract_chunks(bytes: &[u8]) -> Result<(&[u8], Vec<u8>), String> {
@@ -175,7 +229,8 @@ fn visit_node(
     nodes: &[JsonValue],
     index: usize,
     parent: DMat4,
-    builder: &mut SceneBuilder,
+    parent_path: &str,
+    parts: &mut Vec<LoadedMesh>,
     visited: &mut HashSet<usize>,
     depth: usize,
 ) -> Result<(), String> {
@@ -189,13 +244,31 @@ fn visit_node(
         .get(index)
         .ok_or_else(|| format!("GLB 节点索引 {index} 超出范围。"))?;
     let transform = parent * node_transform(node)?;
+    let node_name = node["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("node-{index}"));
+    let path = if parent_path.is_empty() {
+        node_name
+    } else {
+        format!("{parent_path}/{node_name}")
+    };
     if let Some(mesh_index) = node["mesh"].as_u64() {
         let mesh = json
             .get("meshes")
             .and_then(|meshes| meshes.get(mesh_index as usize))
             .ok_or_else(|| format!("GLB mesh 索引 {mesh_index} 无效。"))?;
+        let mut builder = SceneBuilder::new();
         for primitive in mesh["primitives"].as_array().into_iter().flatten() {
-            add_primitive(json, bin, primitive, transform, builder)?;
+            add_primitive(json, bin, primitive, transform, &mut builder)?;
+        }
+        if !builder.positions.is_empty() && !builder.indices.is_empty() {
+            parts.push(LoadedMesh {
+                name: path.clone(),
+                mesh: builder.finish(),
+            });
         }
     }
     for child in node["children"].as_array().into_iter().flatten() {
@@ -206,7 +279,8 @@ fn visit_node(
                 nodes,
                 child_index as usize,
                 transform,
-                builder,
+                &path,
+                parts,
                 visited,
                 depth + 1,
             )?;

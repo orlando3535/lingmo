@@ -7,7 +7,7 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::color::{normalize_color, DEFAULT_COLOR};
 use crate::error::LingError;
-use crate::gltf::load_glb;
+use crate::gltf::{load_glb, load_glb_nodes};
 use crate::kernel::{EdgeSelection, JoinKind, Kernel, Mesh, SectionShape, SolidShape, SweepFrame};
 use crate::loader::find_package_root;
 use crate::obj::load_obj;
@@ -542,8 +542,8 @@ pub const BUILTINS: &[BuiltinDef] = &[
     BuiltinDef {
         name: "import-glb",
         group: "io",
-        sig: "(import-glb \"model.glb\" :name \"hero\" :color \"#60a5fa\" :material \"glossy\" :translate [0 0 0] :rotate [0 0 0] :scale 1)",
-        desc: "导入 glTF 2.0 二进制 GLB 的三角形几何作为 CG 场景分件；支持节点层级/TRS/matrix；忽略材质、纹理、UV、骨骼、动画和 Draco/meshopt 压缩。",
+        sig: "(import-glb \"model.glb\" :name \"hero\" :color \"#60a5fa\" :material \"glossy\" :translate [0 0 0] :rotate [0 0 0] :scale 1 :split true)",
+        desc: "导入 glTF 2.0 二进制 GLB 的三角形几何；支持节点层级/TRS/matrix；:split true 时按节点返回命名场景分件；忽略材质、纹理、UV、骨骼、动画和 Draco/meshopt 压缩。",
         aliases: &[],
     },
     BuiltinDef {
@@ -844,6 +844,16 @@ fn transform_mesh(mut mesh: Mesh, translate: [f64; 3], rotate: [f64; 3], scale: 
 }
 
 fn mesh_part_from_args(args: &Args, path: &Path, mesh: Mesh, op: &str) -> Result<Value, LingError> {
+    mesh_part_from_args_named(args, path, mesh, op, None)
+}
+
+fn mesh_part_from_args_named(
+    args: &Args,
+    path: &Path,
+    mesh: Mesh,
+    op: &str,
+    name_override: Option<String>,
+) -> Result<Value, LingError> {
     let translate = match pick(args, &["translate"])? {
         Some(value) => {
             let vector = num_vector_arg(value, 3, &format!("{op} 的 translate"))?;
@@ -897,12 +907,15 @@ fn mesh_part_from_args(args: &Args, path: &Path, mesh: Mesh, op: &str) -> Result
         }
         None => None,
     };
-    let name = match pick(args, &["name"])? {
-        Some(value) => Some(as_string(value, &format!("{op} 的 name"))?.to_string()),
-        None => path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .map(|stem| stem.to_string()),
+    let name = match name_override {
+        Some(name) => Some(name),
+        None => match pick(args, &["name"])? {
+            Some(value) => Some(as_string(value, &format!("{op} 的 name"))?.to_string()),
+            None => path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(|stem| stem.to_string()),
+        },
     };
     Ok(Value::Painted(Arc::new(ColoredPart {
         geometry: PartGeometry::Mesh(Arc::new(mesh)),
@@ -1617,11 +1630,20 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             } else {
                 "import-obj"
             };
-            unknown_kw(
-                &args,
-                &["name", "color", "material", "translate", "rotate", "scale"],
-                op,
-            )?;
+            let allowed = if op == "import-glb" {
+                &[
+                    "name",
+                    "color",
+                    "material",
+                    "translate",
+                    "rotate",
+                    "scale",
+                    "split",
+                ][..]
+            } else {
+                &["name", "color", "material", "translate", "rotate", "scale"][..]
+            };
+            unknown_kw(&args, allowed, op)?;
             if args.pos.len() != 1 {
                 return Err(fail(
                     "ARG_COUNT",
@@ -1634,6 +1656,27 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             }
             let raw_path = as_string(&args.pos[0], &format!("{op} 的路径"))?.to_string();
             let path = resolve_asset_path(&raw_path);
+            if op == "import-glb" && as_bool_kw(&args, &["split"], false, "import-glb 的 split")? {
+                let base_name = match pick(&args, &["name"])? {
+                    Some(value) => Some(as_string(value, "import-glb 的 name")?.to_string()),
+                    None => None,
+                };
+                let nodes = load_glb_nodes(&path).map_err(|message| {
+                    fail("LOAD_ERROR", message, "请确认 GLB 路径和文件内容有效。")
+                })?;
+                let mut parts = Vec::with_capacity(nodes.len());
+                for node in nodes {
+                    let name = match &base_name {
+                        Some(prefix) => format!("{prefix}/{}", node.name),
+                        None => node.name,
+                    };
+                    let part = mesh_part_from_args_named(&args, &path, node.mesh, op, Some(name))?;
+                    if let Value::Painted(part) = part {
+                        parts.push((*part).clone());
+                    }
+                }
+                return Ok(Value::Scene(Arc::new(parts)));
+            }
             let mesh = if op == "import-glb" {
                 load_glb(&path).map_err(|message| {
                     fail("LOAD_ERROR", message, "请确认 GLB 路径和文件内容有效。")
@@ -2688,15 +2731,16 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
             for (index, value) in args.pos.iter().enumerate() {
                 match value {
                     Value::Painted(part) => parts.push((**part).clone()),
+                    Value::Scene(scene) => parts.extend(scene.iter().cloned()),
                     other => {
                         return Err(fail(
                             "TYPE_ERROR",
                             format!(
-                                "scene 第 {} 个参数必须是 (paint 颜色 实体)，得到{}。",
+                                "scene 第 {} 个参数必须是 (paint 颜色 实体) 或拆分后的网格场景，得到{}。",
                                 index + 1,
                                 other.describe()
                             ),
-                            "scene 只接受 paint 产生的带颜色实体；先对每个分件调用 paint。",
+                            "scene 只接受 paint 产生的带颜色实体或 import-glb :split true 生成的场景。",
                         ))
                     }
                 }

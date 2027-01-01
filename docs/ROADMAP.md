@@ -1,6 +1,6 @@
 # LingMo 路线图与当前状态
 
-更新：v0.45.0
+更新：v0.46.0
 
 ## 当前状态
 
@@ -24,7 +24,8 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 - v0.42 OBJ 网格资产导入：`import-obj` 支持颜色/材质/名称和 translate/rotate/scale，可与 CAD 分件组成 `scene`；含网格场景不再伪造 B-rep，STEP/SVG 链接自动省略；
 - v0.43 GLB 网格资产导入：`import-glb` 支持 glTF 2.0 节点层级、TRS/matrix、Y-up→Z-up 和三角形索引；忽略材质/纹理/UV/骨骼/动画/压缩；
 - v0.44 工作台参数面板：读取模型 `param`，修改数值/布尔/字符串/向量后自动带 `params` 重跑；CG 示例提供可调的角色朝向与高度；
-- v0.45 GLB 导出：单节点 glTF 2.0 二进制，带法线/逐顶点颜色，Z-up→Y-up，mm 单位写入 extras；CLI/HTTP/MCP/工作台下载统一支持。
+- v0.45 GLB 导出：单节点 glTF 2.0 二进制，带法线/逐顶点颜色，Z-up→Y-up，mm 单位写入 extras；CLI/HTTP/MCP/工作台下载统一支持；
+- v0.46 GLB 节点拆分：`import-glb :split true` 按节点返回带父级路径的平坦命名分件，`scene` 可展开拆分场景；机器人资产拆成 head/torso/arms/legs。
 
 当前不是完整替代 SolidWorks 的高端 CAD，也没有通用雕刻/动画能力。精确/近似边界见 README 的“当前限制”。
 
@@ -32,7 +33,7 @@ LingMo 已具备一条可用的 AI 产品建模链路：
 
 0. **CG/游戏工作台**（当前方向）：
    - OBJ 与 GLB 网格资产导入已完成；下一步 FBX/外部 glTF、资产缓存、场景层级；
-   - 场景编辑器：参数面板已支持；继续做对象树、可视化变换（gizmo/translate/rotate/scale）、实例、相机/灯光、材质分配；
+   - 场景编辑器：参数面板和 GLB 平坦节点拆分已支持；继续做可编辑树形对象树、可视化变换（gizmo/translate/rotate/scale）、实例、相机/灯光、材质分配；
    - 角色相关能力需要单独设计（多边形编辑/雕刻/绑定/动画），不能把参数化 CAD 直接宣传成角色建模；
    - 在国内模型接入上继续增加流式输出、工具调用（MCP）与本地模型适配。
 1. **2D 与拓扑**：OCCT 原生 2D hull、自定义拓扑命名、标准螺纹牙型与倒角特征库。

@@ -237,11 +237,12 @@ API / CLI / MCP 的 `params` 会覆盖：
 
 - `(import-obj "model.obj" :name "hero" :color "#60a5fa" :material "glossy" :translate [0 0 0] :rotate [0 0 0] :scale 1)` 导入 Wavefront OBJ 网格，返回可放入 `scene` 的分件（`geometry = "mesh"`）。
 - `(import-glb "model.glb" ...)` 导入 glTF 2.0 二进制 GLB：支持三角形 POSITION/NORMAL/索引、节点层级、TRS 或 matrix 节点变换，以及 Y-up→Z-up 转换；忽略材质、纹理、UV、骨骼、动画、morph target 和 Draco/meshopt 压缩。
+- `import-glb` 的 `:split true` 会按节点返回带父级路径的命名分件（如 `robot/head`、`robot/torso`），返回值是 `scene`；可以放进外层 `scene`，外层会把拆分场景展开为平坦分件列表。当前不保留可编辑的树形层级。
 - 路径相对进程工作目录；找不到时再尝试包根目录（例如 `examples/assets/robot.obj`）。
 - 变换顺序：先 scale（单个数或 `[sx sy sz]`），再按 XYZ 欧拉角旋转（角度制），最后 translate。`scale` 必须为正。
 - OBJ 解析支持 `v`、`vn`、`f`（三角面/多边形会扇形三角化），忽略 `vt`、材质库、对象/组名；缺少法线时按顶点累积计算平滑法线。
 - 含网格资产的场景：`model.solid=false`，体积/表面积是网格近似，STEP/工程图 SVG 链接不可用；STL/OBJ/GLB 导出和渲染可用。
-- 当前支持 OBJ 与 GLB（GLB 可读取已有节点层级/TRS），但没有 FBX、外部 glTF、可编辑场景层级、UV 编辑、骨骼/蒙皮或节点材质；`import-obj`/`import-glb` 是 CG 资产入口，不是从零角色建模器。
+- 当前支持 OBJ 与 GLB（GLB 可读取节点层级/TRS，并可用 `:split true` 拆成平坦命名分件），但没有 FBX、外部 glTF、可编辑树形场景层级、UV 编辑、骨骼/蒙皮或节点材质；`import-obj`/`import-glb` 是 CG 资产入口，不是从零角色建模器。
 
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。

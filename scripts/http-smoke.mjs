@@ -232,11 +232,12 @@ const glbRun = await glbRunResponse.json();
 assert(
   glbRun.ok &&
     glbRun.model.solid === false &&
+    glbRun.model.parts.length === 7 &&
     glbRun.model.parts[1].geometry === 'mesh' &&
-    glbRun.model.parts[1].name === 'robot-glb',
-  'GLB mesh scene',
+    glbRun.model.parts[1].name === 'robot/head',
+  'GLB mesh scene with split nodes',
 );
-console.log('mesh scene:', glbRun.model.parts.length, 'parts (CAD + GLB)');
+console.log('mesh scene:', glbRun.model.parts.length, 'parts (CAD + split GLB)');
 
 const mock = createServer((request, response) => {
   let body = '';

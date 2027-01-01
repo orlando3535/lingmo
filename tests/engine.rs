@@ -940,11 +940,36 @@ fn glb_import_applies_node_transforms() {
             .abs()
             < 1e-6
     );
+    let split = build(
+        "(part \"split\" (import-glb \"examples/assets/node-transform.glb\" :split true :name \"nodes\"))",
+    );
+    assert!(split.solid.is_none());
+    assert_eq!(split.mesh.triangle_count(), 2);
+    let split_parts = split.result["model"]["parts"].as_array().unwrap();
+    assert_eq!(split_parts.len(), 2);
+    let split_names: Vec<&str> = split_parts
+        .iter()
+        .filter_map(|part| part["name"].as_str())
+        .collect();
+    assert!(split_names.contains(&"nodes/plain"));
+    assert!(split_names.contains(&"nodes/placed"));
     let robot = build(
         "(part \"robot\" (import-glb \"examples/assets/robot.glb\" :name \"glb-robot\" :color \"#60a5fa\"))",
     );
     assert!(robot.solid.is_none());
     assert_eq!(robot.mesh.triangle_count(), 72);
+    let split_robot =
+        build("(part \"robot-parts\" (import-glb \"examples/assets/robot.glb\" :split true))");
+    let robot_parts = split_robot.result["model"]["parts"].as_array().unwrap();
+    assert_eq!(robot_parts.len(), 6);
+    let robot_names: Vec<&str> = robot_parts
+        .iter()
+        .filter_map(|part| part["name"].as_str())
+        .collect();
+    assert!(robot_names.contains(&"head"));
+    assert!(robot_names.contains(&"torso"));
+    assert!(robot_names.contains(&"left_arm"));
+    assert!(robot_names.contains(&"right_leg"));
     let bad = failure("(part \"bad\" (import-glb \"examples/assets/no-such.glb\"))");
     assert_eq!(error_code(&bad), "LOAD_ERROR");
 }

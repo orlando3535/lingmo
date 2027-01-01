@@ -1,14 +1,15 @@
 ; title: CG 场景示例（GLB 角色 + 参数化底座）
-; 需要 examples/assets/robot.glb；GLB 可包含节点层级和 TRS 变换。
+; 需要 examples/assets/robot.glb；:split true 按节点拆成对象。
 (part "cg-scene-glb"
   (param robot-turn 20 "机器人朝向（度）")
   (param robot-z 6 "机器人离底座高度（mm）")
   (scene
     (paint "#1f2937" (cylinder :h 6 :r 55 :seg 64) :material "matte" :name "pedestal")
     (import-glb "examples/assets/robot.glb"
-      :name "robot-glb"
+      :name "robot"
       :color "#60a5fa"
       :material "glossy"
+      :split true
       :translate [0 0 robot-z]
       :rotate [0 0 robot-turn]
       :scale 1.0)))

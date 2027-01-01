@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.45.0）**：在 OBJ/GLB 网格场景、参数面板和国产模型工作台之上，新增 **GLB 导出**（带法线、逐顶点颜色、Y-up 转换），CLI/HTTP/MCP/工作台导出入口统一支持 `stl`、`obj`、`glb`；工作台模型面板新增导出下载链接。当前仍不是完整取代 Blender 的 CG 套件，边界见[当前限制](#limits)。
+> **当前阶段（v0.46.0）**：在 OBJ/GLB 网格场景、参数面板、GLB 导出和国产模型工作台之上，新增 **GLB 节点拆分**：`(import-glb ... :split true)` 按节点返回命名场景分件（名称含父级路径），`scene` 可展开拆分场景；机器人资产现在拆为 head/torso/arms/legs 六个对象，便于分件选择和后续编辑。当前仍没有可编辑的场景层级树和 3D 变换 gizmo，边界见[当前限制](#limits)。
 
 ---
 
@@ -141,7 +141,7 @@ DeepSeek、通义千问、智谱 GLM、Kimi/Moonshot 可以通过 MCP 或工作�
 
 ![LingMo CG 工作台](docs/assets/workbench.png)
 
-CG 场景可以用 `import-obj` 或 `import-glb` 导入角色/道具网格，再和 `paint` 的 CAD 分件组成 `scene`；示例见 [examples/cg-scene.ling](examples/cg-scene.ling) 与 [examples/cg-scene-glb.ling](examples/cg-scene-glb.ling)（低模机器人资产在 `examples/assets/robot.obj` / `.glb`）。GLB 支持节点层级和 TRS/matrix 变换；这是资产导入，不是从零角色建模。
+CG 场景可以用 `import-obj` 或 `import-glb` 导入角色/道具网格，再和 `paint` 的 CAD 分件组成 `scene`；示例见 [examples/cg-scene.ling](examples/cg-scene.ling) 与 [examples/cg-scene-glb.ling](examples/cg-scene-glb.ling)（低模机器人资产在 `examples/assets/robot.obj` / `.glb`）。GLB 支持节点层级和 TRS/matrix 变换；加 `:split true` 会按节点返回命名分件（如 `robot/head`、`robot/torso`），可直接放进 `scene` 做分件颜色/材质。这是资产导入和对象拆分，不是从零角色建模。
 
 ![CG 场景：OBJ 角色 + 参数化底座](docs/assets/workbench-cg.png)
 
@@ -317,7 +317,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.45.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.45.0/lingmo-v0.45.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.46.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.46.0/lingmo-v0.46.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制包含内嵌 CG 工作台，同时继续支持 CLI、MCP 和 HTTP API。
@@ -387,7 +387,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 | [desk-charger.ling](examples/desk-charger.ling) | 文字需求示例：圆角底座、靠背、充电盘、简化接口（简报见 [briefs/desk-charger.md](examples/briefs/desk-charger.md)） |
 | [two-tone.ling](examples/two-tone.ling) | `paint`/`scene` 分件颜色与分件材质：双色双材质外壳 |
 | [cg-scene.ling](examples/cg-scene.ling) | `import-obj`：OBJ 机器人资产 + 参数化底座的 CG 场景 |
-| [cg-scene-glb.ling](examples/cg-scene-glb.ling) | `import-glb`：GLB 机器人资产 + 参数化底座（节点/TRS 支持） |
+| [cg-scene-glb.ling](examples/cg-scene-glb.ling) | `import-glb :split true`：GLB 机器人拆分对象 + 参数化底座 |
 | [flange-drawing.svg](docs/assets/flange-drawing.svg) | 工程图导出示例：TOP/FRONT/RIGHT 三视图与中面 SECTION A-A 剖视、虚线隐藏线、总体尺寸、参数公差表 |
 
 渲染图在 `docs/assets/` 下：
@@ -463,14 +463,14 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.45.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.46.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔、`thread` 内螺纹和 `thread-rod` 外螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread`/`thread-rod` 是简化三角牙型 B-rep 内外螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。
 - **2D 截面**：`slice` 产生 OCCT 原生截面（Face，包含孔），可 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer` 都已走原生 OCCT 路径（截面挤出临时棱柱 → 3D 操作 → 重新切片为原生 Face）。`offset` 的 `round`/`miter`/`bevel`/`square` 四种 join 都走原生 OCCT（round=Arc、miter=Intersection，bevel/square 在 miter 面上用 `BRepFilletAPI_MakeFillet2d` 倒角；`:seg`/`:miter` 不生效）；2D `hull` 仍未原生。BRepFillet2d 只处理直线和圆弧边界，含 B-spline 边界的原生截面 bevel/square 可能返回错误。
 - 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 Manifold 的网格 CSG/Minkowski 形态学倒圆时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
 - 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、多色装配树、文字实体；工程图目前是带虚线隐藏线的 HLR 三视图 SVG，并带中面 SECTION A-A 剖视投影，但剖视未填充剖面线，尚无 GD&T、尺寸链与自动公差标注；Manifold 工程的工程图不含隐藏线；参数公差以表格形式出现，尚未做尺寸链分析；没有 Blender 那样的通用建模/雕刻/动画能力。
-- **CG/游戏工作台边界**：已支持 OBJ 与 GLB 网格资产导入，GLB 可读取节点层级和 TRS/matrix 变换，并可与 CAD 分件组成 `scene`；但没有从零角色建模、雕刻、绑定、动画、毛发/布料/模拟，也没有 FBX/外部 glTF、可编辑场景层级、对象变换编辑器、UV/节点材质。AI 面板只生成 Ling 2 源码，需用户自行提供模型 API Key；不会把“有网页界面”等同于“已经是完整 CG 套件”。
+- **CG/游戏工作台边界**：已支持 OBJ 与 GLB 网格资产导入，GLB 可读取节点层级和 TRS/matrix 变换，并可用 `:split true` 拆成带父级路径的平坦命名分件；但没有从零角色建模、雕刻、绑定、动画、毛发/布料/模拟，也没有 FBX/外部 glTF、可编辑树形场景层级、对象变换编辑器、UV/节点材质。AI 面板只生成 Ling 2 源码，需用户自行提供模型 API Key；不会把“有网页界面”等同于“已经是完整 CG 套件”。
 - 渲染材质是程序化的 PBR 风格近似（含金属度/Fresnel/粗糙度和程序化环境反射），不是 HDRI/路径追踪级 PBR 或真实环境反射；地面阴影是屏幕空间投射近似 + 接触层（透明背景不绘制），没有真正的自阴影贴图、环境遮蔽、全局光照或景深；`paint`/`scene` 支持分件颜色和分件材质 preset，但没有贴图/UV 或每面材质。
 - 已有一个可复现的单场景 Blender 基准（flange，同相机/同尺寸；无 HDRI/无地面/近似灯光，见 [docs/BLENDER.md](docs/BLENDER.md) 和 [benchmarks/blender](benchmarks/blender/README.md)），但它不是全面像素级基准，也不构成“超越 Blender”的证据。
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-name`/`:face-name`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
