@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.36.0 — Procedural environment reflections and PBR-style material response
+
+- Added a procedural studio environment used for reflections: sky/floor gradient plus key/fill/rim softbox highlights sampled by the reflection vector.
+- Added Fresnel, metallic and roughness response to material shading:
+  - metallic controls diffuse weight and specular tint;
+  - roughness blends sharp environment reflections toward a diffuse average;
+  - Fresnel adds grazing-angle reflection.
+- Brightened the studio floor in the environment so metals reflect a lit floor instead of a near-black one.
+- Existing material presets now carry roughness/reflection values; no CLI/HTTP/MCP schema change was required.
+- Extended the render test to verify chrome and metal produce different outputs.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: HDRI/path-traced PBR, image-based lighting, multi-material/per-part colour and ambient occlusion.
+
 ## 0.35.0 — Worked text-prompt modeling example
 
 - Added `examples/briefs/desk-charger.md`, a text-only design brief with explicit assumptions and an uncalibrated-scale statement.

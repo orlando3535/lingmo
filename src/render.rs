@@ -58,6 +58,8 @@ struct Material {
     specular: f64,
     shininess: f64,
     metallic: f64,
+    roughness: f64,
+    reflection: f64,
     rim: f64,
 }
 
@@ -69,6 +71,8 @@ fn material_preset(name: &str) -> Result<Material, String> {
             specular: 0.28,
             shininess: 56.0,
             metallic: 0.0,
+            roughness: 0.35,
+            reflection: 0.25,
             rim: 0.20,
         },
         "matte" => Material {
@@ -77,6 +81,8 @@ fn material_preset(name: &str) -> Result<Material, String> {
             specular: 0.05,
             shininess: 12.0,
             metallic: 0.0,
+            roughness: 0.85,
+            reflection: 0.05,
             rim: 0.08,
         },
         "metal" | "steel" => Material {
@@ -85,6 +91,8 @@ fn material_preset(name: &str) -> Result<Material, String> {
             specular: 0.65,
             shininess: 96.0,
             metallic: 0.85,
+            roughness: 0.28,
+            reflection: 0.80,
             rim: 0.60,
         },
         "chrome" => Material {
@@ -93,6 +101,8 @@ fn material_preset(name: &str) -> Result<Material, String> {
             specular: 0.95,
             shininess: 150.0,
             metallic: 1.0,
+            roughness: 0.05,
+            reflection: 1.0,
             rim: 0.75,
         },
         "rubber" => Material {
@@ -101,6 +111,8 @@ fn material_preset(name: &str) -> Result<Material, String> {
             specular: 0.02,
             shininess: 6.0,
             metallic: 0.0,
+            roughness: 0.95,
+            reflection: 0.03,
             rim: 0.04,
         },
         "glossy" | "gloss" => Material {
@@ -109,6 +121,8 @@ fn material_preset(name: &str) -> Result<Material, String> {
             specular: 0.45,
             shininess: 90.0,
             metallic: 0.0,
+            roughness: 0.12,
+            reflection: 0.50,
             rim: 0.30,
         },
         other => {
@@ -118,6 +132,23 @@ fn material_preset(name: &str) -> Result<Material, String> {
         }
     };
     Ok(material)
+}
+
+fn studio_environment(
+    dir: [f64; 3],
+    key_dir: [f64; 3],
+    fill_dir: [f64; 3],
+    rim_dir: [f64; 3],
+) -> [f64; 3] {
+    let t = ((dir[2] + 1.0) * 0.5).clamp(0.0, 1.0);
+    let mut color = mix([0.30, 0.33, 0.37], [0.62, 0.67, 0.75], t);
+    let key = dot(dir, key_dir).max(0.0).powf(6.0);
+    color = add(color, mul([1.0, 0.98, 0.94], key * 1.15));
+    let fill = dot(dir, fill_dir).max(0.0).powf(5.0);
+    color = add(color, mul([0.80, 0.88, 1.0], fill * 0.42));
+    let rim = dot(dir, rim_dir).max(0.0).powf(8.0);
+    color = add(color, mul([1.0, 1.0, 1.0], rim * 0.55));
+    [color[0].min(2.4), color[1].min(2.4), color[2].min(2.4)]
 }
 
 #[derive(Clone)]
@@ -806,6 +837,9 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
     let material = material_preset(&opts.material)?;
     let spec_color = mix([255.0, 255.0, 255.0], base_f, material.metallic);
     let rim_color = mix([255.0, 255.0, 255.0], base_f, 0.35);
+    let base_unit = [base_f[0] / 255.0, base_f[1] / 255.0, base_f[2] / 255.0];
+    let fresnel0 = mix([0.04, 0.04, 0.04], base_unit, material.metallic);
+    let env_average = [0.38, 0.41, 0.46];
     let mut rgba = vec![0u8; iw * ih * 4];
     if !opts.transparent {
         fill_background(&mut rgba, iw, ih, bg_rgb, opts.gradient);
@@ -962,17 +996,37 @@ pub fn render_view(mesh: &Mesh, opts: &RenderOptions) -> Result<RenderedImage, S
                             }
                             rim = (1.0 - ndv).powf(3.0) * material.rim;
                         }
-                        let shade = material.ambient
-                            + material.diffuse * ndl
-                            + material.diffuse * 0.32 * ndl_fill
+                        let diffuse_weight = 1.0 - material.metallic;
+                        let shade = material.ambient * diffuse_weight
+                            + material.diffuse * diffuse_weight * ndl
+                            + material.diffuse * diffuse_weight * 0.32 * ndl_fill
                             + 0.08 * ndl_rim;
-                        let r = (base_f[0] * shade + spec_color[0] * spec + rim_color[0] * rim)
+                        let reflection_dir = add(neg(view_dir), mul(n, 2.0 * ndv));
+                        let sharp_env =
+                            studio_environment(reflection_dir, key_dir, fill_dir, rim_dir);
+                        let env = mix(sharp_env, env_average, material.roughness * 0.85);
+                        let fresnel = [
+                            fresnel0[0] + (1.0 - fresnel0[0]) * (1.0 - ndv).powi(5),
+                            fresnel0[1] + (1.0 - fresnel0[1]) * (1.0 - ndv).powi(5),
+                            fresnel0[2] + (1.0 - fresnel0[2]) * (1.0 - ndv).powi(5),
+                        ];
+                        let reflection_scale = material.reflection * 255.0;
+                        let r = (base_f[0] * shade
+                            + spec_color[0] * spec
+                            + rim_color[0] * rim
+                            + env[0] * fresnel[0] * reflection_scale)
                             .round()
                             .min(255.0) as u8;
-                        let g = (base_f[1] * shade + spec_color[1] * spec + rim_color[1] * rim)
+                        let g = (base_f[1] * shade
+                            + spec_color[1] * spec
+                            + rim_color[1] * rim
+                            + env[1] * fresnel[1] * reflection_scale)
                             .round()
                             .min(255.0) as u8;
-                        let b = (base_f[2] * shade + spec_color[2] * spec + rim_color[2] * rim)
+                        let b = (base_f[2] * shade
+                            + spec_color[2] * spec
+                            + rim_color[2] * rim
+                            + env[2] * fresnel[2] * reflection_scale)
                             .round()
                             .min(255.0) as u8;
                         depth[idx] = z;

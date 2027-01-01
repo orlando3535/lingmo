@@ -461,6 +461,15 @@ fn render_png_and_export() {
         },
     );
     assert!(invalid_material.is_err());
+    let chrome = RenderOptions {
+        material: "chrome".to_string(),
+        ..options.clone()
+    };
+    let (chrome_png, _, _, _) = render_png(&success.mesh, &chrome, false).unwrap();
+    assert_ne!(
+        metal_png, chrome_png,
+        "chrome and metal should use different material responses"
+    );
 
     let (no_shadow, _, _, _) = render_png(
         &success.mesh,
