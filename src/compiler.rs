@@ -1922,7 +1922,7 @@ fn infer_op_type(name: &str, pos: &[Type], _kw: &[Type]) -> Type {
             Type::Solid
         }
         "square" | "circle" | "poly" | "polygon" => Type::Section,
-        "import-step" | "step" => Type::Solid,
+        "import-step" | "step" | "import-obj" => Type::Solid,
         "union" | "subtract" | "difference" | "cut" | "intersect" | "intersection" | "hull" => {
             homogeneous_geometry_type(pos)
         }

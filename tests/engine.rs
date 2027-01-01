@@ -257,7 +257,7 @@ fn drawing_export_has_three_views_and_tolerances() {
     let success = build("(part \"box\" (param w 20 \"width\" :tol 0.1) (box [w 30 40]))");
     let svg = lingmo::drawing::drawing_svg(
         lingmo::model::global_engine().kernel(),
-        &success.solid,
+        success.solid.as_ref().unwrap(),
         "box",
         &success.params,
     )
@@ -838,6 +838,40 @@ fn incremental_engine_reuses_unaffected_subgraphs() {
         "a changed parameter should reuse unchanged geometry nodes (first={first_hits}, second={second_hits})"
     );
     assert_eq!(second.result["irVersion"], 2);
+}
+
+#[test]
+fn mesh_asset_scene_imports_obj_and_keeps_cad_pedestal() {
+    use_manifold();
+    let source = r##"(part "mesh-scene"
+  (scene
+    (paint "#1f2937" (cylinder :h 6 :r 55 :seg 32) :material "matte" :name "pedestal")
+    (import-obj "examples/assets/robot.obj"
+      :name "robot"
+      :color "#60a5fa"
+      :material "glossy"
+      :translate [0 0 6]
+      :rotate [0 0 20]
+      :scale 1.0)))"##;
+    let success = build(source);
+    assert!(success.solid.is_none());
+    assert_eq!(success.result["model"]["solid"], false);
+    assert_eq!(success.result["model"]["parts"][0]["name"], "pedestal");
+    assert_eq!(success.result["model"]["parts"][1]["name"], "robot");
+    assert_eq!(success.result["model"]["parts"][1]["geometry"], "mesh");
+    assert!(success.mesh.colors.is_some());
+    assert!(success
+        .mesh
+        .material_palette
+        .iter()
+        .any(|material| material == "glossy"));
+    assert!(success.mesh.triangle_count() > 72);
+    let no_normals = build("(part \"quad\" (import-obj \"examples/assets/quad.obj\"))");
+    assert!(no_normals.solid.is_none());
+    assert_eq!(no_normals.mesh.triangle_count(), 2);
+    assert!(no_normals.mesh.normals.is_some());
+    let bad = failure("(part \"bad\" (import-obj \"examples/assets/no-such.obj\"))");
+    assert_eq!(error_code(&bad), "LOAD_ERROR");
 }
 
 #[test]

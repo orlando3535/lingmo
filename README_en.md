@@ -2,13 +2,13 @@
 
 <img src="./docs/images/lingmo-logo.svg" width="112" height="112" alt="LingMo" />
 
-# LingMo
+# AI Modeling
 
-**Let AI command an exact product modeling engine in its own language.**
+**LingMo — an independent AI modeling engine built for domestic Chinese models**
 
-Open-source, AI-native modeling: Ling 2 language · OCCT B-rep / Manifold dual kernels · MCP · local CG workbench · headless rendering.
+Open-source, AI-agent-first, code-as-model: Ling 2 language/compiler · OCCT B-rep / Manifold dual kernels · MCP · local CG workbench · headless rendering · DeepSeek / Qwen / Zhipu GLM / Kimi ready.
 
-> Give AI a text brief, a reference image, a Ling program or a set of product photos. It builds the model, renders it, reads the metrics, and iterates. The model is versionable code, not a sequence of mouse clicks.
+> Give a domestic model a text brief, a reference image, a Ling program or a set of product photos. It builds the model in Ling, renders it, reads the metrics, and iterates. The model is versionable code, not a sequence of mouse clicks.
 
 [![License](./docs/images/badges/license.svg)](./LICENSE)
 [![CI](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml/badge.svg)](https://github.com/orlando3535/lingmo/actions/workflows/ci.yml)
@@ -21,11 +21,13 @@ Open-source, AI-native modeling: Ling 2 language · OCCT B-rep / Manifold dual k
 
 </div>
 
-> **Current stage (v0.41.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, procedural environment presets (studio/soft/dark/none), PBR-style metallic/roughness/Fresnel material response, gradient/solid background control, per-part color and material via `paint`/`scene`, a soft cast shadow with a contact layer, STEP I/O, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets, the text/reference-image/photo/video modeling and commercial-rendering skill, and a **local CG workbench with a 3D viewport and DeepSeek/Qwen/GLM/Kimi-compatible AI assistant** are usable. LingMo is not a complete replacement for high-end CAD or Blender; see [Current limits](./README.md#limits).
+> **Current stage (v0.42.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, procedural environment presets (studio/soft/dark/none), PBR-style metallic/roughness/Fresnel material response, gradient/solid background control, per-part color and material via `paint`/`scene`, a soft cast shadow with a contact layer, STEP I/O, OBJ mesh-asset import via `import-obj`, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets, the text/reference-image/photo/video modeling and commercial-rendering skill, and a **local CG workbench with a 3D viewport and DeepSeek/Qwen/GLM/Kimi-compatible AI assistant** are usable. LingMo is not a complete replacement for high-end CAD or Blender; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
-Traditional CAD is designed around pointing, dragging, menus and constraint dialogs. AI is poor at that interface and gets no reliable structured feedback. LingMo makes the engine itself AI-native:
+Traditional CAD is designed around pointing, dragging, menus and constraint dialogs. AI is poor at that interface and gets no reliable structured feedback. LingMo makes the engine itself AI-native, with domestic-model workflows as a first-class target:
+
+- **Built for domestic models**: DeepSeek, Qwen, Zhipu GLM and Kimi/Moonshot can drive the same independent engine through MCP or the workbench AI panel. The AI only writes Ling source; compilation, validation, modeling and rendering happen locally.
 
 - **The language is the API.** An editable, versionable, diffable Ling source file replaces mouse gestures.
 - **Errors are part of the product.** Every failure has a stable `code`, a message, an actionable hint, a source location and a snippet.
@@ -38,7 +40,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 | Capability | What you get |
 |---|---|
 | **AI-native interfaces** | MCP, CLI, HTTP API and a local CG workbench; every build returns metrics, PNG views and structured errors |
-| **CG workbench** | `lingmo serve` embeds a Bambu-style local UI: examples, Ling source editor, Three.js viewport, model/part inspector, render preview, 360° turntable, and OpenAI-compatible domestic-model presets |
+| **CG workbench** | `lingmo serve` embeds a Bambu-style local UI: examples, Ling source editor, Three.js viewport, model/part inspector, render preview, 360° turntable, OpenAI-compatible domestic-model presets and `import-obj` mesh assets combined with CAD parts in a scene |
 | **Ling language** | S-expressions, parameterized components, `use` libraries, runtime-tagged ADTs (`datatype`/`match`), `defun`/`lambda`/`apply` first-class functions, closures and self/mutual recursion, `paint`/`scene` per-part colors, lazy `if`, `assert`, Length/Angle units and compile-time dimension checks |
 | **Bytecode execution** | Feature-graph IR is lowered to per-node bytecode; shared nodes use content-addressed caching for incremental rebuilds |
 | **OCCT B-rep kernel** | Exact primitives, booleans, fillet/chamfer, shell, native 2D sections, HLR projection, STEP I/O, hull and mechanical features |
@@ -91,7 +93,9 @@ The workbench uses a Bambu Studio-inspired layout: examples and Ling source on t
 
 ![LingMo CG workbench](docs/assets/workbench.png)
 
-The current workbench is still a parametric CAD/render client, not a full CG suite: character sculpting, rigging/animation, OBJ/GLB/FBX asset import, scene hierarchies, UVs and node materials are not implemented yet.
+OBJ character/prop assets can be placed with `(import-obj "examples/assets/robot.obj" ...)` and mixed with `paint` CAD parts in a `scene`; see [examples/cg-scene.ling](examples/cg-scene.ling). This is asset import, not procedural character modeling.
+
+The current workbench is still a parametric CAD/render client, not a full CG suite: character sculpting, rigging/animation, GLB/FBX asset import, scene hierarchies, UVs and node materials are not implemented yet.
 
 ## Text / reference image / photo / video → model and commercial render
 
@@ -179,7 +183,7 @@ mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
 - No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), sketch constraints or multi-colour assemblies. Engineering drawing export is a three-view HLR SVG plus an unhatched mid-Z SECTION A-A: OCCT adds dashed hidden lines, Manifold only has visible outlines; no hatching, GD&T, dimension chains or automatic tolerance placement. `:tol` appears in a parameter table.
 - Render materials are procedural PBR-style approximations (metallic/roughness/Fresnel plus a procedural environment reflection), not HDRI or path-traced PBR; the ground shadow is a screen-space cast approximation plus a tighter contact layer (skipped for transparent backgrounds), with no shadow map, ambient occlusion, global illumination or depth of field. `paint`/`scene` support per-part colors and material presets, but no textures/UV or per-face materials.
 - A single reproducible Blender benchmark now exists (a flange, same camera/size; no HDRI, no floor and approximate lighting); see [docs/BLENDER.md](docs/BLENDER.md) and [benchmarks/blender](benchmarks/blender/README.md). It is not a comprehensive pixel benchmark and does not prove superiority over Blender.
-- The local CG workbench is still a parametric CAD/render client: character sculpting, rigging/animation, OBJ/GLB/FBX mesh assets, scene hierarchies, UVs and node materials are not implemented. The AI assistant only generates Ling source and requires a user-supplied model API key.
+- The local CG workbench supports OBJ mesh assets combined with CAD parts, but is still not a full CG suite: character sculpting, rigging/animation, GLB/FBX/GLTF, scene hierarchies, object transform editing, UVs and node materials are not implemented. The AI assistant only generates Ling source and requires a user-supplied model API key.
 - Runtime-tagged ADT variants, `datatype` constructors, `match`, top-level first-class function values, anonymous `lambda`, closures (including nested closures), direct recursion and block-level mutual/forward recursion are implemented. Generics/static type parameters and further bytecode optimizations are still on the roadmap.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and the Chinese [Current limits](./README.md#limits) for details.

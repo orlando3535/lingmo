@@ -588,10 +588,16 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     .and_then(|n| n.as_str())
                     .unwrap_or("model");
                 if format.eq_ignore_ascii_case("step") {
-                    match crate::model::global_engine()
-                        .kernel()
-                        .export_step(&[&entry.solid])
-                    {
+                    let Some(solid) = entry.solid.as_ref() else {
+                        send_error(
+                            request,
+                            400,
+                            "STEP_UNSUPPORTED",
+                            "场景包含 OBJ 网格资产，没有 B-rep 实体；STEP 导出只支持 CAD 实体。",
+                        );
+                        return;
+                    };
+                    match crate::model::global_engine().kernel().export_step(&[solid]) {
                         Ok(data) => {
                             let filename = format!("{name}.step");
                             send(
@@ -610,9 +616,18 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                     return;
                 }
                 if format.eq_ignore_ascii_case("svg") || format.eq_ignore_ascii_case("drawing") {
+                    let Some(solid) = entry.solid.as_ref() else {
+                        send_error(
+                            request,
+                            400,
+                            "DRAWING_UNSUPPORTED",
+                            "场景包含 OBJ 网格资产，没有 B-rep 实体；工程图 SVG 导出只支持 CAD 实体。",
+                        );
+                        return;
+                    };
                     match crate::drawing::drawing_svg(
                         crate::model::global_engine().kernel(),
-                        &entry.solid,
+                        solid,
                         name,
                         &entry.params,
                     ) {
@@ -665,6 +680,7 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
 
 fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
     let id = success.id.clone();
+    let has_solid = success.solid.is_some();
     let entry = crate::store::ModelEntry {
         id,
         result: success.result.clone(),
@@ -679,12 +695,14 @@ fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
         "mesh": format!("/api/model/{id}/mesh"),
         "render": format!("/api/model/{id}/render?view=iso"),
         "sheet": format!("/api/model/{id}/render?sheet=1"),
-        "svg": format!("/api/model/{id}/export?format=svg"),
         "stl": format!("/api/model/{id}/export?format=stl"),
         "obj": format!("/api/model/{id}/export?format=obj"),
     });
-    if crate::model::global_engine().kernel().supports_step() {
-        links["step"] = json!(format!("/api/model/{id}/export?format=step"));
+    if has_solid {
+        links["svg"] = json!(format!("/api/model/{id}/export?format=svg"));
+        if crate::model::global_engine().kernel().supports_step() {
+            links["step"] = json!(format!("/api/model/{id}/export?format=step"));
+        }
     }
     result["links"] = links;
     result

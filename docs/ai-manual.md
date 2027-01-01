@@ -166,6 +166,14 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 
 未指定 `:material` 的分件继承渲染器的全局 `material`；没有贴图/UV 或每面材质。几何布尔应在 `paint` 之前完成。`paint`/`scene` 不是新的几何类型，不能传给布尔/变换操作。
 
+### 网格资产 / CG
+| 写法 | 说明 |
+|---|---|
+| `(import-obj "examples/assets/robot.obj" :name "robot" :color "#60a5fa" :material "glossy" :translate [0 0 6] :rotate [0 0 20] :scale 1)` | 导入 OBJ 网格作为分件；先 scale、再 XYZ 欧拉旋转、最后平移；放到 `scene` 里与 CAD 实体组合 |
+| 网格场景 | `model.solid=false`，体积/表面积是网格近似；STEP/SVG 链接不可用；STL/OBJ 和渲染可用 |
+
+OBJ 解析支持 `v`/`vn`/`f`，忽略材质库、UV 和对象名；缺少法线时生成平滑法线。当前没有 GLB/GLTF/FBX、骨骼/蒙皮或场景层级。
+
 ### ADT / 数据
 | 写法 | 说明 |
 |---|---|

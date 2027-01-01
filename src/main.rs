@@ -686,28 +686,40 @@ fn main() {
             Ok(success) => {
                 let name = model_name(&success);
                 let exported = if format.eq_ignore_ascii_case("step") {
-                    match lingmo::model::global_engine().export_step(&[&success.solid]) {
-                        Ok(data) => Ok(Exported {
-                            data,
-                            mime: "model/step",
-                            extension: "step",
-                        }),
-                        Err(err) => Err(err.message),
+                    match success.solid.as_ref() {
+                        Some(solid) => match lingmo::model::global_engine().export_step(&[solid]) {
+                            Ok(data) => Ok(Exported {
+                                data,
+                                mime: "model/step",
+                                extension: "step",
+                            }),
+                            Err(err) => Err(err.message),
+                        },
+                        None => Err(
+                            "场景包含 OBJ 网格资产，没有 B-rep 实体；STEP 导出只支持 CAD 实体。"
+                                .to_string(),
+                        ),
                     }
                 } else if format.eq_ignore_ascii_case("svg")
                     || format.eq_ignore_ascii_case("drawing")
                 {
-                    lingmo::drawing::drawing_svg(
-                        lingmo::model::global_engine().kernel(),
-                        &success.solid,
-                        &name,
-                        &success.params,
-                    )
-                    .map(|svg| Exported {
-                        data: svg.into_bytes(),
-                        mime: "image/svg+xml",
-                        extension: "svg",
-                    })
+                    match success.solid.as_ref() {
+                        Some(solid) => lingmo::drawing::drawing_svg(
+                            lingmo::model::global_engine().kernel(),
+                            solid,
+                            &name,
+                            &success.params,
+                        )
+                        .map(|svg| Exported {
+                            data: svg.into_bytes(),
+                            mime: "image/svg+xml",
+                            extension: "svg",
+                        }),
+                        None => Err(
+                            "场景包含 OBJ 网格资产，没有 B-rep 实体；工程图 SVG 导出只支持 CAD 实体。"
+                                .to_string(),
+                        ),
+                    }
                 } else {
                     export_mesh(&success.mesh, &format, &name)
                 };

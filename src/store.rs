@@ -12,7 +12,7 @@ pub struct ModelEntry {
     pub result: JsonValue,
     pub mesh: Mesh,
     pub params: Vec<ParamRecord>,
-    pub solid: SolidShape,
+    pub solid: Option<SolidShape>,
 }
 
 struct Inner {

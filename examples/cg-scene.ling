@@ -1,0 +1,12 @@
+; title: CG 场景示例（OBJ 角色 + 参数化底座）
+; 需要 examples/assets/robot.obj；机器人网格通过 import-obj 进入场景。
+(part "cg-scene"
+  (scene
+    (paint "#1f2937" (cylinder :h 6 :r 55 :seg 64) :material "matte" :name "pedestal")
+    (import-obj "examples/assets/robot.obj"
+      :name "robot"
+      :color "#60a5fa"
+      :material "glossy"
+      :translate [0 0 6]
+      :rotate [0 0 20]
+      :scale 1.0)))

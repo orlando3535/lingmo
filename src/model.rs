@@ -17,7 +17,7 @@ use crate::ir::ParamBinding;
 use crate::kernel::{self, Kernel, KernelError, SolidShape};
 use crate::loader::{find_package_root, hash_text, Loader, MAX_SOURCE_BYTES};
 use crate::parser::parse;
-use crate::value::{ColoredPart, ParamRecord, Value};
+use crate::value::{ColoredPart, ParamRecord, PartGeometry, Value};
 
 pub use crate::kernel::Mesh;
 
@@ -28,8 +28,9 @@ pub struct ModelSuccess {
     pub mesh: Mesh,
     /// Evaluated parameter records (including `:tol` metadata) for exports.
     pub params: Vec<ParamRecord>,
-    /// Final B-rep/mesh handle, retained for STEP export and other kernel I/O.
-    pub solid: SolidShape,
+    /// Final B-rep handle, when the scene is representable as CAD solids.
+    /// Mesh-asset-only scenes keep this as `None` and use `mesh` for rendering.
+    pub solid: Option<SolidShape>,
 }
 
 #[derive(Debug)]
@@ -128,7 +129,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-42|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-43|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -388,10 +389,14 @@ impl Engine {
         let evaluate_ms = eval_start.elapsed().as_secs_f64() * 1000.0;
 
         let (solid, parts) = match root_value {
-            Value::Solid(solid) => (solid, None),
+            Value::Solid(solid) => (Some(solid), None),
             Value::Painted(part) => {
                 let part = (*part).clone();
-                (part.solid.clone(), Some(vec![part]))
+                let solid = match &part.geometry {
+                    PartGeometry::Solid(solid) => Some(solid.clone()),
+                    PartGeometry::Mesh(_) => None,
+                };
+                (solid, Some(vec![part]))
             }
             Value::Scene(parts) => {
                 let parts = (*parts).clone();
@@ -403,11 +408,27 @@ impl Engine {
                         Some(&loader),
                     ));
                 }
-                let solid = if parts.len() == 1 {
-                    parts[0].solid.clone()
+                let all_solids = parts
+                    .iter()
+                    .all(|part| matches!(&part.geometry, PartGeometry::Solid(_)));
+                let solid = if all_solids {
+                    if parts.len() == 1 {
+                        match &parts[0].geometry {
+                            PartGeometry::Solid(solid) => Some(solid.clone()),
+                            PartGeometry::Mesh(_) => None,
+                        }
+                    } else {
+                        let solids: Vec<&SolidShape> = parts
+                            .iter()
+                            .filter_map(|part| match &part.geometry {
+                                PartGeometry::Solid(solid) => Some(solid),
+                                PartGeometry::Mesh(_) => None,
+                            })
+                            .collect();
+                        Some(self.kernel.union_solids(&solids))
+                    }
                 } else {
-                    let solids: Vec<&SolidShape> = parts.iter().map(|part| &part.solid).collect();
-                    self.kernel.union_solids(&solids)
+                    None
                 };
                 (solid, Some(parts))
             }
@@ -430,29 +451,33 @@ impl Engine {
             .map(|part| part.color.clone())
             .unwrap_or(color);
 
-        if let Err(err) = self.kernel.status(&solid) {
-            return Err(failure_with_error(
-                LingError::from(err),
-                Some(&source),
-                &root_file,
-                Some(&loader),
-            ));
-        }
-        if self.kernel.is_empty_solid(&solid) {
-            return Err(failure_with_error(
-                LingError::new("EMPTY_MODEL", "最终几何体是空的。").with_hint(
-                    "常见原因：差集把实体全部切掉了、尺寸为负/为零、旋转后没有重叠、半径过大。",
-                ),
-                Some(&source),
-                &root_file,
-                Some(&loader),
-            ));
+        if let Some(solid) = &solid {
+            if let Err(err) = self.kernel.status(solid) {
+                return Err(failure_with_error(
+                    LingError::from(err),
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ));
+            }
+            if self.kernel.is_empty_solid(solid) {
+                return Err(failure_with_error(
+                    LingError::new("EMPTY_MODEL", "最终几何体是空的。").with_hint(
+                        "常见原因：差集把实体全部切掉了、尺寸为负/为零、旋转后没有重叠、半径过大。",
+                    ),
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ));
+            }
         }
 
         let extract_start = Instant::now();
         let mesh = match &parts {
             Some(parts) => combine_part_meshes(self.kernel.as_ref(), parts),
-            None => self.kernel.solid_mesh(&solid),
+            None => self
+                .kernel
+                .solid_mesh(solid.as_ref().expect("solid root has a solid handle")),
         };
         if mesh.indices.is_empty() {
             return Err(failure_with_error(
@@ -463,7 +488,11 @@ impl Engine {
                 Some(&loader),
             ));
         }
-        let bbox = match self.kernel.solid_bounding_box(&solid) {
+        let bbox = match &solid {
+            Some(solid) => self.kernel.solid_bounding_box(solid),
+            None => mesh_bounds(&mesh),
+        };
+        let bbox = match bbox {
             Some(bb) => bb,
             None => {
                 return Err(failure_with_error(
@@ -482,10 +511,21 @@ impl Engine {
             (max[1] + min[1]) / 2.0,
             (max[2] + min[2]) / 2.0,
         ];
-        let volume = self.kernel.solid_volume(&solid);
-        let surface_area = self.kernel.solid_surface_area(&solid);
+        let (volume, surface_area, bodies, genus) = match &solid {
+            Some(solid) => (
+                self.kernel.solid_volume(solid),
+                self.kernel.solid_surface_area(solid),
+                self.kernel.solid_decompose_count(solid),
+                Some(self.kernel.solid_genus(solid)),
+            ),
+            None => (
+                mesh_volume(&mesh).abs(),
+                mesh_surface_area(&mesh),
+                parts.as_ref().map(|parts| parts.len()).unwrap_or(1),
+                None,
+            ),
+        };
         let centroid = compute_centroid(&mesh.positions, &mesh.indices);
-        let bodies = self.kernel.solid_decompose_count(&solid);
         let extract_ms = extract_start.elapsed().as_secs_f64() * 1000.0;
 
         let name = program
@@ -515,6 +555,12 @@ impl Engine {
                 &format!("模型包含 {bodies} 个互不相连的实体；如果是有意装配可忽略。"),
             ));
         }
+        if solid.is_none() {
+            warnings.push(warning_json(
+                "MESH_ASSET",
+                "场景包含 OBJ 网格资产；体积/表面积是网格近似，STEP/SVG 导出不可用。",
+            ));
+        }
 
         let mut used_hashes = used
             .iter()
@@ -522,7 +568,7 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.41.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.42.0\0{source}\0{}\0{}\0{}\0{color}",
             serialize_params(&params),
             root_file.to_string_lossy(),
             used_hashes.join("|")
@@ -546,15 +592,20 @@ impl Engine {
             "triangles": mesh.triangle_count(),
             "vertices": mesh.vertex_count(),
             "bodies": bodies,
-            "genus": round_to(self.kernel.solid_genus(&solid) as f64, 6),
+            "genus": genus.map(|value| json!(value)).unwrap_or(JsonValue::Null),
             "units": { "length": "mm", "area": "mm^2", "volume": "mm^3" },
         });
         let parts_json = match &parts {
             Some(parts) => json!(parts
                 .iter()
                 .map(|part| json!({
+                    "name": part.name,
                     "color": part.color,
                     "material": part.material,
+                    "geometry": match &part.geometry {
+                        PartGeometry::Solid(_) => "solid",
+                        PartGeometry::Mesh(_) => "mesh",
+                    },
                 }))
                 .collect::<Vec<_>>()),
             None => JsonValue::Null,
@@ -562,6 +613,7 @@ impl Engine {
         let model = json!({
             "name": name,
             "color": color,
+            "solid": solid.is_some(),
             "parts": parts_json,
             "multiColor": parts.is_some(),
             "params": display_params.iter().map(|p| p.to_json()).collect::<Vec<_>>(),
@@ -680,6 +732,64 @@ fn compute_centroid(positions: &[f64], indices: &[u32]) -> Option<[f64; 3]> {
     Some([cx / (4.0 * v6), cy / (4.0 * v6), cz / (4.0 * v6)])
 }
 
+fn mesh_bounds(mesh: &Mesh) -> Option<([f64; 3], [f64; 3])> {
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    for chunk in mesh.positions.chunks_exact(3) {
+        for axis in 0..3 {
+            min[axis] = min[axis].min(chunk[axis]);
+            max[axis] = max[axis].max(chunk[axis]);
+        }
+    }
+    min[0].is_finite().then_some((min, max))
+}
+
+fn mesh_surface_area(mesh: &Mesh) -> f64 {
+    let mut area = 0.0;
+    for triangle in mesh.indices.chunks_exact(3) {
+        let a = triangle[0] as usize * 3;
+        let b = triangle[1] as usize * 3;
+        let c = triangle[2] as usize * 3;
+        let ab = [
+            mesh.positions[b] - mesh.positions[a],
+            mesh.positions[b + 1] - mesh.positions[a + 1],
+            mesh.positions[b + 2] - mesh.positions[a + 2],
+        ];
+        let ac = [
+            mesh.positions[c] - mesh.positions[a],
+            mesh.positions[c + 1] - mesh.positions[a + 1],
+            mesh.positions[c + 2] - mesh.positions[a + 2],
+        ];
+        let cross = [
+            ab[1] * ac[2] - ab[2] * ac[1],
+            ab[2] * ac[0] - ab[0] * ac[2],
+            ab[0] * ac[1] - ab[1] * ac[0],
+        ];
+        area += 0.5 * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    }
+    area
+}
+
+fn mesh_volume(mesh: &Mesh) -> f64 {
+    let mut volume6 = 0.0;
+    for triangle in mesh.indices.chunks_exact(3) {
+        let a = triangle[0] as usize * 3;
+        let b = triangle[1] as usize * 3;
+        let c = triangle[2] as usize * 3;
+        let ax = mesh.positions[a];
+        let ay = mesh.positions[a + 1];
+        let az = mesh.positions[a + 2];
+        let bx = mesh.positions[b];
+        let by = mesh.positions[b + 1];
+        let bz = mesh.positions[b + 2];
+        let cx = mesh.positions[c];
+        let cy = mesh.positions[c + 1];
+        let cz = mesh.positions[c + 2];
+        volume6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    }
+    volume6 / 6.0
+}
+
 fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
     let mut positions = Vec::new();
     let mut normals = Vec::new();
@@ -689,7 +799,10 @@ fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> Mesh {
     let mut material_palette: Vec<String> = Vec::new();
     let mut all_normals = true;
     for part in parts {
-        let mesh = kernel.solid_mesh(&part.solid);
+        let mesh = match &part.geometry {
+            PartGeometry::Solid(solid) => kernel.solid_mesh(solid),
+            PartGeometry::Mesh(mesh) => (**mesh).clone(),
+        };
         let vertex_count = mesh.positions.len() / 3;
         let base_vertex = (positions.len() / 3) as u32;
         positions.extend(mesh.positions);

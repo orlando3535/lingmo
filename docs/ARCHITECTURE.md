@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.41.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.42.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -160,7 +160,7 @@ enum Value {
 ### `export.rs`
 - 二进制 STL：80 字节头 + `u32` 三角数 + 每面 50 字节（法线、三顶点、属性）。
 - OBJ：`v`、`vn`（若有）、`f`。
-- 无 3MF/GLB；STEP 由 OCCT 内核通过 Kernel trait 直接读写，不走网格导出器。
+- 无 3MF/GLB；STEP 由 OCCT 内核通过 Kernel trait 直接读写，不走网格导出器。OBJ 还可通过 `import-obj` 作为 CG 场景网格资产导入。
 
 ### `drawing.rs`
 - 三个正交视图：TOP（原 XY）、FRONT（X/Z）、RIGHT（Y/Z）；旋转实体后调用 `Kernel::view_paths`/`hidden_view_paths`（OCCT 的 `hlr_paths`/`hlr_hidden_paths`，或 Manifold 的 `project` + `section_paths`）取可见/隐藏折线。
@@ -231,7 +231,7 @@ pub struct LingError {
 - **商业渲染**：用 `material`（product/plastic、matte、metal、chrome、rubber、glossy）与 `shadow` 出 1600×1200 商拍主图，支持透明底和 360° 商拍拼图。
 - **360°**：`ling_render`/`lingmo turntable` 生成 12–24 帧 360° 拼图，技能脚本再合成 GIF。
 - **交付**：`brief.md`、`.ling`（可复现）、STL/OBJ（OCCT 内核另可导出 STEP）、商拍图、360° 图/GIF、工程图 SVG（三视图 + 中面剖视，OCCT 含虚线隐藏线）、`report.md`（假设、证据、置信度）。
-- **多色分件**：模型可用 `paint`/`scene` 为分件设置颜色和可选材质；引擎把分件网格合并为带 `colors`/`materials` 的渲染网格，metrics/STEP 使用分件并集。
+- **多色分件与网格资产**：模型可用 `paint`/`scene` 为 CAD 分件设置颜色和可选材质，也可用 `import-obj` 引入 OBJ 网格；引擎把分件网格合并为带 `colors`/`materials` 的渲染网格。全 CAD 场景仍用 B-rep 并集做 metrics/STEP；含网格场景 `solid=None`，metrics 取组合网格近似，STEP/SVG 不可用。
 - **示例**：`examples/briefs/desk-charger.md` → `examples/desk-charger.ling` → `docs/assets/desk-charger-hero.png`，覆盖纯文字需求到商拍图的完整路径。
 
 这是“AI 理解/视觉推理 + 参数化建模”的闭环，不是摄影测量或摄影测量级扫描：可见结构由参考视图约束，背面/内部必须推断并标记。技能会把这一边界写进报告；引擎只提供建模、渲染、比对和 360° 能力。

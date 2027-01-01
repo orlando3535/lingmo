@@ -15,6 +15,7 @@ pub mod kernel;
 pub mod loader;
 pub mod mcp;
 pub mod model;
+pub mod obj;
 #[cfg(feature = "occt")]
 pub mod occt;
 pub mod parser;

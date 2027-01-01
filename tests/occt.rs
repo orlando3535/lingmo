@@ -128,6 +128,7 @@ fn occt_standard_library_examples_build() {
         "(use \"mech\") (part \"k\" (keyed-shaft :d 20 :length 60 :key-w 6 :key-depth 3))",
         include_str!("../examples/desk-charger.ling"),
         include_str!("../examples/two-tone.ling"),
+        include_str!("../examples/cg-scene.ling"),
     ] {
         let success = build(source);
         assert!(volume(&success) > 0.0, "source: {source}");
@@ -614,7 +615,7 @@ fn occt_step_via_engine_and_import_builtin() {
         })
         .unwrap();
     let bytes = engine
-        .export_step(&[&success.solid])
+        .export_step(&[success.solid.as_ref().unwrap()])
         .expect("export from model solid");
     assert!(bytes.starts_with(b"ISO-10303-21"));
     let path = std::env::temp_dir().join(format!("lingmo-occt-{}.step", std::process::id()));
@@ -634,8 +635,13 @@ fn occt_step_via_engine_and_import_builtin() {
 fn occt_drawing_export_uses_hlr_outlines() {
     let e = engine();
     let success = build("(part \"box\" (box [20 30 40]))");
-    let svg = lingmo::drawing::drawing_svg(e.kernel(), &success.solid, "box", &success.params)
-        .expect("OCCT drawing");
+    let svg = lingmo::drawing::drawing_svg(
+        e.kernel(),
+        success.solid.as_ref().unwrap(),
+        "box",
+        &success.params,
+    )
+    .expect("OCCT drawing");
     assert!(svg.starts_with("<svg"));
     for label in ["TOP", "FRONT", "RIGHT", "SECTION A-A", "MID-Z CUT"] {
         assert!(svg.contains(label), "missing {label} view");
@@ -648,15 +654,25 @@ fn occt_drawing_export_uses_hlr_outlines() {
     let flange = build(
         "(use \"mech\") (part \"flange\" (flange :od 80 :bore 30 :thickness 8 :bolt-circle 60 :bolt-count 6 :bolt-d 8))",
     );
-    let svg = lingmo::drawing::drawing_svg(e.kernel(), &flange.solid, "flange", &flange.params)
-        .expect("OCCT flange drawing");
+    let svg = lingmo::drawing::drawing_svg(
+        e.kernel(),
+        flange.solid.as_ref().unwrap(),
+        "flange",
+        &flange.params,
+    )
+    .expect("OCCT flange drawing");
     assert!(svg.contains("class=\"outline\""));
     assert!(svg.contains("80.00"));
 
     let drilled =
         build("(part \"drilled\" (subtract (box [40 30 10]) (cylinder :h 14 :r 5 :center true)))");
-    let svg = lingmo::drawing::drawing_svg(e.kernel(), &drilled.solid, "drilled", &drilled.params)
-        .expect("OCCT hidden-line drawing");
+    let svg = lingmo::drawing::drawing_svg(
+        e.kernel(),
+        drilled.solid.as_ref().unwrap(),
+        "drilled",
+        &drilled.params,
+    )
+    .expect("OCCT hidden-line drawing");
     assert!(
         svg.contains("class=\"hidden\""),
         "drilled part should include hidden HLR lines"

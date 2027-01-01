@@ -188,6 +188,27 @@ const blockedAi = await fetch(base + '/api/ai/chat', {
 });
 assert(blockedAi.status === 403, 'AI proxy should reject non-workbench requests');
 
+const cgExample = await getJson('/api/examples/cg-scene');
+const cgRunResponse = await fetch(base + '/api/run', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ source: cgExample.json.source }),
+});
+const cgRun = await cgRunResponse.json();
+assert(
+  cgRun.ok && cgRun.model.solid === false && cgRun.model.parts[1].geometry === 'mesh',
+  'mesh scene should not claim a B-rep solid',
+);
+assert(cgRun.model.parts[1].name === 'robot', 'mesh scene part name');
+assert(!cgRun.links.step && !cgRun.links.svg, 'mesh scene should omit step/svg links');
+const cgStl = await fetch(`${base}/api/model/${cgRun.id}/export?format=stl`);
+assert(cgStl.ok && (await cgStl.arrayBuffer()).byteLength > 1000, 'mesh scene STL export');
+if (health.json.supportsStep) {
+  const cgStep = await fetch(`${base}/api/model/${cgRun.id}/export?format=step`);
+  assert(cgStep.status === 400, 'mesh scene STEP should be rejected');
+}
+console.log('mesh scene:', cgRun.model.parts.length, 'parts (CAD + OBJ)');
+
 const mock = createServer((request, response) => {
   let body = '';
   request.on('data', (chunk) => {

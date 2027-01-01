@@ -389,9 +389,10 @@ function updateModelPanel(data) {
       const copy = document.createElement('div');
       copy.className = 'part-copy';
       const title = document.createElement('strong');
-      title.textContent = `分件 ${index + 1}`;
+      title.textContent = part.name || `分件 ${index + 1}`;
       const detail = document.createElement('span');
-      detail.textContent = `${part.color || '—'} · ${part.material || '继承全局材质'}`;
+      const geometryLabel = part.geometry === 'mesh' ? 'OBJ 网格' : 'CAD 实体';
+      detail.textContent = `${geometryLabel} · ${part.color || '—'} · ${part.material || '继承全局材质'}`;
       copy.append(title, detail);
       row.append(swatch, copy);
       partsList.append(row);
@@ -534,6 +535,7 @@ async function runSource() {
     state.modelId = data.id;
     updateModelPanel(data);
     await loadMesh(data.id);
+    clearRenderPreview();
     setStatus(`已构建 ${state.model.name || 'model'} · ${data.id}`, 'ok');
     setStatusRight(data);
     $('render-status').textContent = '模型已更新，可以渲染或切换视角。';
@@ -570,6 +572,19 @@ function renderParams() {
   params.set('shadow', $('render-shadow').checked ? '1' : '0');
   params.set('gradient', $('render-gradient').checked ? '1' : '0');
   return params;
+}
+
+function clearRenderPreview() {
+  if (state.previewUrl) {
+    URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = null;
+  }
+  const image = $('render-preview');
+  image.removeAttribute('src');
+  image.classList.remove('visible');
+  const status = $('render-status');
+  status.textContent = '模型已更新，可以渲染。';
+  status.className = 'inline-status';
 }
 
 function requireModel() {

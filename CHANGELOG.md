@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.42.0 — OBJ mesh assets in CG scenes
+
+- Added `(import-obj "path.obj" :name :color :material :translate :rotate :scale)` returning a scene part whose geometry is `PartGeometry::Mesh`.
+- Added an OBJ parser for `v`, `vn` and `f` (n-gons triangulated); missing normals are computed as smooth normals. OBJ UVs, material libraries and object names are intentionally ignored.
+- `ColoredPart` now carries `PartGeometry::Solid` or `PartGeometry::Mesh`; `paint` gained an optional `:name`.
+- Scenes mixing CAD solids and OBJ meshes no longer pretend to have a B-rep: `ModelSuccess.solid` is optional, `model.solid=false`, metrics use the combined mesh, and STEP/SVG links/exports are omitted or rejected while STL/OBJ/rendering still work.
+- Added `examples/assets/robot.obj` and `examples/cg-scene.ling`; the workbench parts tree shows names and geometry type.
+- Updated CLI/MCP/HTTP export handling for mesh scenes, plus language, protocol, workbench, roadmap and smoke tests.
+- Tests: 61 (36 default-engine + 22 OCCT + 3 bytecode).
+- Still open for CG/game: GLB/FBX/GLTF, scene hierarchy, transform editor, sculpting/rigging/animation, UVs and node materials.
+
 ## 0.41.0 — Local CG workbench and domestic-model AI proxy
 
 - Added an embedded local CG workbench served by `lingmo serve` at `/`: Bambu Studio-inspired layout with examples, Ling source editor, Three.js 3D viewport, model/part inspector, render preview and 360° turntable.

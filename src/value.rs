@@ -3,15 +3,24 @@ use std::sync::Arc;
 use serde_json::{json, Value as JsonValue};
 
 use crate::error::LingError;
-use crate::kernel::{SectionShape, SolidShape};
+use crate::kernel::{Mesh, SectionShape, SolidShape};
 
-/// One colored solid part of a multi-color render scene.
+/// Geometry held by a scene part: either a CAD solid or an imported mesh asset.
+#[derive(Clone)]
+pub enum PartGeometry {
+    Solid(SolidShape),
+    Mesh(Arc<Mesh>),
+}
+
+/// One colored part of a render scene.
 #[derive(Clone)]
 pub struct ColoredPart {
-    pub solid: SolidShape,
+    pub geometry: PartGeometry,
     pub color: String,
     /// Optional per-part render material preset; None inherits the scene material.
     pub material: Option<String>,
+    /// Optional display name for the workbench object tree.
+    pub name: Option<String>,
 }
 
 /// Runtime values of Ling 2.
@@ -101,11 +110,13 @@ impl Value {
             Value::Painted(part) => json!({
                 "painted": part.color,
                 "material": part.material,
+                "name": part.name,
             }),
             Value::Scene(parts) => {
                 json!({ "scene": parts.iter().map(|part| json!({
                     "color": part.color,
                     "material": part.material,
+                    "name": part.name,
                 })).collect::<Vec<_>>() })
             }
             Value::Function { .. } => json!("<function>"),
