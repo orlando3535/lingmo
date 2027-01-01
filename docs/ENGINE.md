@@ -39,6 +39,7 @@
 0.37.0 增加环境预设 `studio`/`soft`/`dark`/`none` 和背景渐变开关 `gradient`，并通过 CLI/HTTP/MCP 暴露。  
 0.38.0 加入 `paint`/`scene` 分件颜色：`Mesh.colors` 保存逐顶点颜色，模型把各分件网格合并为带色渲染网格；metrics/STEP 使用分件并集。  
 0.39.0 为 `paint` 增加可选 `:material`：`Mesh.materials` 保存逐顶点材质索引，`material_palette` 保存材质 preset；渲染器按分件材质切换响应。  
+0.40.0 在屏幕空间投射阴影上增加近地接触层（只让靠近地面的三角面参与垂直投影，单独模糊后与投射阴影合成），并加入首个可复现的 Blender 5.3.1 对照基准。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -126,7 +127,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-40|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-41|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Painted`（带颜色分件）、`Scene`（多材质分件场景）、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
@@ -200,7 +201,7 @@ pub trait Kernel: Send + Sync {
   - 0.37 的环境预设：`studio`（默认棚拍）、`soft`（更亮更平）、`dark`（暗环境、强对比）、`none`（关闭环境反射）；背景渐变可用 `gradient` 开关关闭为纯色。
   - 材质：`product`/`plastic`、`matte`、`metal`/`steel`、`chrome`、`rubber`、`glossy`/`gloss`；金属/铬材质会用模型颜色给高光染色。
   - 入口：CLI `render/turntable --material`、HTTP `/render?material=`、MCP `ling_run`/`ling_set`/`ling_render` 的 `material`。
-  - 地面投影：把网格三角面沿主光投到 z=min_z 的地面，栅格化成遮罩，再做两次（水平/垂直）box blur 并压暗背景；它是屏幕空间投影近似，透明背景跳过；`--no-shadow`/HTTP `shadow=0`/MCP `shadow:false` 可关闭。
+  - 地面阴影：把网格三角面沿主光投到 z=min_z 的地面，栅格化成遮罩，再做两次（水平/垂直）box blur 并压暗背景；同时把靠近地面的三角面垂直投影成更紧的接触层，独立 blur 后与投射层合成。它是屏幕空间近似，透明背景跳过；`--no-shadow`/HTTP `shadow=0`/MCP `shadow:false` 可关闭。
 - 节点缓存 namespace 包含内核名字和版本。
 - 非均匀实体缩放已通过 vendored cadrum 的 `BRepBuilderAPI_GTransform` 支持；平面/多面体结果精确，曲面结果由 OCCT 转为 B-spline，存在其近似误差。`slice` 通过半空间布尔提取真实平面 Face（保留孔），存入原生 section。原生 section 可 extrude/revolve（直接对 Face 使用 `BRepPrimAPI_MakePrism`/`MakeRevol`），也可做原生布尔、变换、倒圆/倒角以及 round/miter/bevel/square `offset`（round=Arc，miter=Intersection，bevel/square 在 miter 面上用 `BRepFilletAPI_MakeFillet2d`；该 2D 算法只处理直线/圆弧边界，B-spline 边界可能失败）；2D hull 仍返回 `KERNEL_UNSUPPORTED`。`project` 使用 OCCT HLR 提取可见轮廓（outline，必要时回退 visible sharp edges），对闭合轮廓按面积选择外轮廓，并用垂直射线是否穿过实体区分孔与凸台轮廓；结果存入原生 section。普通截面的 2D hull 仍委托 Manifold；简单截面（square/circle/poly）保留精确 OCCT profile。
 - `:twist/:scale/:div` 通过多截面 loft 实现；均匀缩放圆保持解析圆，非均匀缩放圆会离散为多边形。独立 `loft` 通过显式 `:z` 高度放置截面；当前只接受单轮廓截面，带孔、多轮廓或多面截面返回 `KERNEL_UNSUPPORTED`。独立 `sweep` 先把截面法线对齐到路径首段切线，再平移到路径起点，沿折线路径用 `Frame` 扫掠；当前同样只接受单轮廓截面。`hole` 通过旋转/平移圆柱或沉孔圆柱后做实体减运算实现，`:at`/`:axis` 定义开口与法线，`:through` 用实体包围盒确定切刀长度，两个内核都支持。`thread` 先切大径孔，再沿 OCCT `Edge::helix` 用 `Frame::Torsion` 扫掠封闭三角牙型截面得到螺旋脊，最后与孔后的实体并合；`thread-rod` 则从 `r - tooth` 的小径圆柱出发，沿螺旋线并合向外牙型脊，再与外径/长度的圆柱求交裁切。二者都是简化牙型，不是带公差的 ISO 标准。选择器支持边/面方向、法线、最近点、TShape ID 与迭代索引；`solids_from` 使用浅拷贝以保持 TShape ID 在同一实体节点内跨 builtin 调用稳定，但 ID 不跨构建保证。实体 `hull` 从输入网格顶点计算凸包再缝合为平面 B-rep：多面体输入精确，曲面输入跟随其三角化近似。`fillet`/`chamfer` 的选择器支持方向、法线和最近点，但还不是任意边 ID/名称拾取。

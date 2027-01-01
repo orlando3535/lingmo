@@ -710,12 +710,15 @@ fn draw_ground_shadow(
         return;
     }
     let mut ground_z = f64::INFINITY;
+    let mut top_z = f64::NEG_INFINITY;
     for chunk in mesh.positions.chunks_exact(3) {
         ground_z = ground_z.min(chunk[2]);
+        top_z = top_z.max(chunk[2]);
     }
     if !ground_z.is_finite() {
         return;
     }
+    let model_height = (top_z - ground_z).max(1e-6);
     let ground_z = ground_z - 0.002;
     let mut mask = vec![0u8; width * height];
     for tri in mesh.indices.chunks_exact(3) {
@@ -742,13 +745,41 @@ fn draw_ground_shadow(
         }
     }
     let radius = (((width.min(height) as f64) * 0.012).round() as usize).max(1);
+
+    // A second, tighter mask supplies a soft contact shadow directly under the
+    // base. Only triangles close to the ground contribute, so a floating part
+    // does not get a false dark patch far below it.
+    let contact_limit = ground_z + (model_height * 0.12).max(1e-3);
+    let mut contact_mask = vec![0u8; width * height];
+    for tri in mesh.indices.chunks_exact(3) {
+        let mut pts = [[0.0f64; 2]; 3];
+        let mut nearest_z = f64::INFINITY;
+        for (slot, vertex) in tri.iter().enumerate() {
+            let index = *vertex as usize;
+            let x = mesh.positions[index * 3];
+            let y = mesh.positions[index * 3 + 1];
+            let z = mesh.positions[index * 3 + 2];
+            nearest_z = nearest_z.min(z);
+            let (px, py) = cam.project_point([x, y, ground_z]);
+            pts[slot] = [px, py];
+        }
+        if nearest_z <= contact_limit {
+            raster_shadow_triangle(&mut contact_mask, width, height, pts);
+        }
+    }
+
     let blurred = blur_mask(&mask, width, height, radius);
-    let strength = 0.20;
-    for (index, coverage) in blurred.iter().enumerate() {
-        if *coverage == 0 {
+    let contact_radius = ((radius as f64) * 0.35).round().max(1.0) as usize;
+    let contact_blurred = blur_mask(&contact_mask, width, height, contact_radius);
+    for (index, (coverage, contact_coverage)) in
+        blurred.iter().zip(contact_blurred.iter()).enumerate()
+    {
+        if *coverage == 0 && *contact_coverage == 0 {
             continue;
         }
-        let amount = (*coverage as f64 / 255.0) * strength;
+        let cast = (*coverage as f64 / 255.0) * 0.20;
+        let contact = (*contact_coverage as f64 / 255.0) * 0.22;
+        let amount = 1.0 - (1.0 - cast) * (1.0 - contact);
         let offset = index * 4;
         rgba[offset] = (rgba[offset] as f64 * (1.0 - amount)).round() as u8;
         rgba[offset + 1] = (rgba[offset + 1] as f64 * (1.0 - amount)).round() as u8;

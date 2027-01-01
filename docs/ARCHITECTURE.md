@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.39.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.40.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -150,7 +150,7 @@ enum Value {
 - 透明背景：背景 alpha 置 0，下采样时按 alpha 加权，输出 RGBA PNG，便于与参考照片叠加。
 - 准备阶段：逐顶点法线（有则用，无则面积加权平均）、逐面法线、合并位置相同但法线拆分的顶点后识别特征边（二面角阈值默认 25°）。
 - 光栅化：边缘函数 + 重心坐标；透视无关；深度缓冲；逐像素插值法线；主光/补光/轮廓光 + 环境光 + 漫反射 + 高光/轮廓光；程序化棚拍环境反射（studio/soft/dark/none）+ Fresnel + 金属度/粗糙度；材质预设（product/plastic、matte、metal、chrome、rubber、glossy）；分件颜色从 `Mesh.colors` 按三角形取色；分件材质从 `Mesh.materials`/`material_palette` 选择 preset；双面处理。
-- 地面投影：将网格沿主光投影到 z=min_z 地面，栅格化遮罩、box blur 后压暗背景；透明背景不绘制；只用于非透明渲染。
+- 地面阴影：将网格沿主光投影到 z=min_z 地面，栅格化遮罩、box blur 后压暗背景；再把靠近地面的三角面垂直投影成更紧的接触层并单独 blur，与投射层合成；透明背景不绘制；只用于非透明渲染。
 - 特征边：DDA 画线，深度测试带 bias；线宽随超采样缩放。
 - 抗锯齿：2×（可配到 4×）超采样后 box downsample。
 - 背景：可关闭的垂直渐变（`gradient`）；纯色背景仍由 `background` 控制。

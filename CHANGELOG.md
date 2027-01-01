@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased — First reproducible Blender benchmark
+## 0.40.0 — Soft contact shadow and first Blender benchmark
 
-- Installed Blender 5.3.1 and added a reproducible flange benchmark under `benchmarks/blender/`.
-- Compared LingMo v0.39.0 and Blender Cycles at 1200×900 with the same model, orthographic iso camera, base color, metallic 0.85 and roughness 0.28.
-- Recorded process times (LingMo 0.733 s, Blender 20.172 s; 17.774 s render) and visual differences in `docs/BLENDER.md`.
-- Added side-by-side assets: `benchmark-flange-lingmo.png`, `benchmark-flange-blender.png`, `benchmark-flange-compare.png`.
-- This is a single-scene baseline with approximate Blender lighting, not evidence of superiority.
+- Added a tighter screen-space contact-shadow layer under the existing cast shadow: only triangles near the ground participate in a vertical projection, which is blurred separately and composited with the cast mask.
+- Added the first reproducible Blender 5.3.1 Cycles benchmark for a flange at 1200×900, with matching orthographic iso camera, base color, metallic and roughness; median of 3 runs: LingMo 0.582 s vs Blender 20.161 s (17.835 s render), with approximate lighting documented.
+- Added `benchmarks/blender/` script and README, plus `docs/assets/benchmark-flange-*.png` comparison assets.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: HDRI/IBL, ambient occlusion, shadow maps, textures/UV, and a broader multi-scene Blender benchmark.
 
 ## 0.39.0 — Per-part material presets
 
