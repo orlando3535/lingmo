@@ -9,6 +9,8 @@ description: Use when the user describes a product in text or gives one or more 
 
 引擎是 **LingMo（灵模）**：Rust + OCCT/Manifold 双内核，用 Ling 语言建模，MCP/HTTP/CLI 调用。优先使用已连接的 LingMo MCP 工具；没有 MCP 时使用本机 CLI。
 
+可视化工作台（可选）：运行 `lingmo serve` 后打开 `http://127.0.0.1:4317/`，可编辑源码、查看 3D 视口、调材质/阴影并预览渲染；AI 面板可接 DeepSeek/通义/GLM/Kimi。自动化流程仍优先 MCP/CLI。
+
 ---
 
 ## 0. 先认清边界（不要虚假承诺）

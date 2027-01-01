@@ -26,6 +26,7 @@ LingMo 的文档按“语言 → 引擎 → 协议 → 产品边界”组织。�
 - [机械零件库](../lib/mech.ling)
 - [机械零件库示例](../examples/flange.ling)
 - [示例](../examples)
+- [CG 工作台与国产模型接入](WORKBENCH.md)
 - [LingMo 与 Blender 的诚实差距报告](BLENDER.md)
 - [Blender 对照脚本与复现命令](../benchmarks/blender/README.md)
 - [文字/参考图/照片/视频建模与商业渲染技能](../skills/product-360-reconstruct/SKILL.md)

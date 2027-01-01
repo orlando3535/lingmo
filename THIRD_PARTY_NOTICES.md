@@ -18,6 +18,10 @@ software:
     bevel/square 2D joins), face-based extrude/revolve, HLR projection and raw
     visible/hidden HLR path helpers; the vendored crate retains its MIT license
     in `vendor/cadrum/LICENSE`.
+- **Three.js 0.160.0** — MIT — <https://threejs.org/>
+  - License: `web/vendor/LICENSE-three.txt`
+  - Vendored under `web/vendor/` and embedded into the `lingmo serve` workbench for the local 3D viewport.
+- **ureq** (HTTP client for the OpenAI-compatible AI proxy) — MIT/Apache-2.0 — <https://crates.io/crates/ureq>
 - Rust crates listed in `Cargo.lock` retain their own licenses.
 
 The `occt` Cargo feature is enabled by default. Builds can exclude it with

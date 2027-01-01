@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.41.0 — Local CG workbench and domestic-model AI proxy
+
+- Added an embedded local CG workbench served by `lingmo serve` at `/`: Bambu Studio-inspired layout with examples, Ling source editor, Three.js 3D viewport, model/part inspector, render preview and 360° turntable.
+- Added an AI assistant panel with DeepSeek, Qwen (DashScope compatible), Zhipu GLM, Kimi/Moonshot and custom OpenAI-compatible presets.
+- Added `POST /api/ai/chat`, a local OpenAI-compatible proxy; API keys are forwarded only from the browser and are not written to the repo or logs.
+- Extended `GET /api/model/<id>/mesh` with `colors`, `materials` and `materialPalette`.
+- Fixed HTTP query parsing to percent-decode values, so colors such as `%234b5563` reach the renderer correctly.
+- Vendored Three.js 0.160.0 and OrbitControls under `web/vendor/` with their MIT license; UI assets are embedded in the binary.
+- Added `docs/WORKBENCH.md`, updated protocol/architecture/roadmap/limits and smoke tests; the new UI path is covered by Playwright against a mock OpenAI-compatible provider.
+- Tests: 60 cargo tests plus HTTP/MCP smoke; `cargo test --all-targets` and `--no-default-features` pass.
+- Still open for CG/game: character sculpting/rigging/animation, OBJ/GLB/FBX asset import, scene hierarchies, UVs and node materials.
+
 ## 0.40.0 — Soft contact shadow and first Blender benchmark
 
 - Added a tighter screen-space contact-shadow layer under the existing cast shadow: only triangles near the ground participate in a vertical projection, which is blurred separately and composited with the cast mask.

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Value as JsonValue};
 use tiny_http::{Header, Request, Response, Server, StatusCode};
@@ -14,6 +15,27 @@ use crate::model::{build_model, BuildOptions, Mesh, ModelSuccess};
 use crate::render::{encode_png, render_png, render_turntable, RenderOptions};
 use crate::store::Store;
 use crate::value::Value;
+
+const UI_INDEX: &str = include_str!("../web/index.html");
+const UI_STYLES: &str = include_str!("../web/styles.css");
+const UI_APP: &str = include_str!("../web/app.js");
+const UI_THREE: &str = include_str!("../web/vendor/three.module.js");
+const UI_ORBIT: &str = include_str!("../web/vendor/OrbitControls.js");
+const UI_THREE_LICENSE: &str = include_str!("../web/vendor/LICENSE-three.txt");
+
+fn static_asset(path: &str) -> Option<(&'static str, &'static [u8])> {
+    match path {
+        "/" | "/index.html" => Some(("text/html; charset=utf-8", UI_INDEX.as_bytes())),
+        "/styles.css" => Some(("text/css; charset=utf-8", UI_STYLES.as_bytes())),
+        "/app.js" => Some(("text/javascript; charset=utf-8", UI_APP.as_bytes())),
+        "/vendor/three.module.js" => Some(("text/javascript; charset=utf-8", UI_THREE.as_bytes())),
+        "/vendor/OrbitControls.js" => Some(("text/javascript; charset=utf-8", UI_ORBIT.as_bytes())),
+        "/vendor/LICENSE-three.txt" => {
+            Some(("text/plain; charset=utf-8", UI_THREE_LICENSE.as_bytes()))
+        }
+        _ => None,
+    }
+}
 
 fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("valid header")
@@ -59,6 +81,188 @@ fn send_error(request: Request, status: u16, code: &str, message: &str) {
     );
 }
 
+fn read_json_body(request: &mut Request, limit: usize) -> Result<JsonValue, String> {
+    let mut body = String::new();
+    request
+        .as_reader()
+        .read_to_string(&mut body)
+        .map_err(|err| format!("无法读取请求体：{err}"))?;
+    if body.len() > limit {
+        return Err(format!("请求体过大（上限 {limit} 字节）。"));
+    }
+    serde_json::from_str(&body).map_err(|err| format!("请求体不是合法 JSON：{err}"))
+}
+
+fn chat_content(value: &JsonValue) -> String {
+    let content = &value["choices"][0]["message"]["content"];
+    if let Some(text) = content.as_str() {
+        return text.to_string();
+    }
+    if let Some(parts) = content.as_array() {
+        let mut out = String::new();
+        for part in parts {
+            if let Some(text) = part["text"].as_str() {
+                out.push_str(text);
+            } else if let Some(text) = part.as_str() {
+                out.push_str(text);
+            }
+        }
+        return out;
+    }
+    String::new()
+}
+
+fn handle_ai_chat(mut request: Request) {
+    let from_workbench = request.headers().iter().any(|header| {
+        header
+            .field
+            .as_str()
+            .as_str()
+            .eq_ignore_ascii_case("x-lingmo-ui")
+            && header.value.as_str() == "1"
+    });
+    if !from_workbench {
+        send_json(
+            request,
+            403,
+            &json!({ "ok": false, "error": "AI 代理只接受本地工作台请求（缺少 X-LingMo-UI 头）。" }),
+        );
+        return;
+    }
+    let parsed = match read_json_body(&mut request, 2_000_000) {
+        Ok(value) => value,
+        Err(message) => {
+            send_json(request, 400, &json!({ "ok": false, "error": message }));
+            return;
+        }
+    };
+    let base_url = parsed["baseUrl"].as_str().unwrap_or("").trim().to_string();
+    let model = parsed["model"].as_str().unwrap_or("").trim().to_string();
+    let api_key = parsed["apiKey"].as_str().unwrap_or("");
+    let messages = parsed["messages"].clone();
+    let temperature = parsed["temperature"]
+        .as_f64()
+        .unwrap_or(0.2)
+        .clamp(0.0, 2.0);
+    if base_url.is_empty()
+        || model.is_empty()
+        || !messages.as_array().is_some_and(|v| !v.is_empty())
+    {
+        send_json(
+            request,
+            400,
+            &json!({ "ok": false, "error": "AI 请求需要 baseUrl、model 和非空 messages。" }),
+        );
+        return;
+    }
+    if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+        send_json(
+            request,
+            400,
+            &json!({ "ok": false, "error": "Base URL 必须以 http:// 或 https:// 开头。" }),
+        );
+        return;
+    }
+    let endpoint = if base_url
+        .trim_end_matches('/')
+        .ends_with("/chat/completions")
+    {
+        base_url.trim_end_matches('/').to_string()
+    } else {
+        format!("{}/chat/completions", base_url.trim_end_matches('/'))
+    };
+    let payload = json!({
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "stream": false,
+    });
+    let mut builder = ureq::post(&endpoint)
+        .timeout(Duration::from_secs(120))
+        .set("Content-Type", "application/json");
+    if !api_key.is_empty() {
+        builder = builder.set("Authorization", &format!("Bearer {api_key}"));
+    }
+    match builder.send_json(payload) {
+        Ok(response) => match response.into_json::<JsonValue>() {
+            Ok(value) => {
+                let content = chat_content(&value);
+                if content.trim().is_empty() {
+                    send_json(
+                        request,
+                        502,
+                        &json!({ "ok": false, "error": "上游模型返回了空内容或无法识别的响应结构。" }),
+                    );
+                } else {
+                    let returned_model = value["model"].as_str().unwrap_or(&model).to_string();
+                    send_json(
+                        request,
+                        200,
+                        &json!({ "ok": true, "content": content, "model": returned_model }),
+                    );
+                }
+            }
+            Err(err) => send_json(
+                request,
+                502,
+                &json!({ "ok": false, "error": format!("上游响应不是合法 JSON：{err}") }),
+            ),
+        },
+        Err(ureq::Error::Status(code, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            let message = serde_json::from_str::<JsonValue>(&body)
+                .ok()
+                .and_then(|value| {
+                    value["error"]["message"]
+                        .as_str()
+                        .or_else(|| value["message"].as_str())
+                        .map(|text| text.to_string())
+                })
+                .unwrap_or_else(|| {
+                    if body.is_empty() {
+                        format!("上游返回 HTTP {code}")
+                    } else {
+                        body.chars().take(500).collect()
+                    }
+                });
+            send_json(
+                request,
+                502,
+                &json!({ "ok": false, "error": format!("上游模型返回 HTTP {code}：{message}") }),
+            );
+        }
+        Err(err) => send_json(
+            request,
+            502,
+            &json!({ "ok": false, "error": format!("无法连接上游模型：{err}") }),
+        ),
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                out.push((high * 16 + low) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        if bytes[index] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(bytes[index]);
+        }
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn parse_query(query: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for pair in query.split('&') {
@@ -66,7 +270,7 @@ fn parse_query(query: &str) -> HashMap<String, String> {
             continue;
         }
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        map.insert(key.to_string(), value.to_string());
+        map.insert(percent_decode(key), percent_decode(value));
     }
     map
 }
@@ -81,6 +285,9 @@ fn mesh_json(mesh: &Mesh) -> JsonValue {
         "positions": mesh.positions,
         "indices": mesh.indices,
         "normals": mesh.normals,
+        "colors": mesh.colors,
+        "materials": mesh.materials,
+        "materialPalette": mesh.material_palette,
         "vertexCount": mesh.vertex_count(),
         "triangleCount": mesh.triangle_count(),
     })
@@ -98,6 +305,13 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
     if method == "OPTIONS" {
         send(request, 204, "text/plain", Vec::new(), vec![]);
         return;
+    }
+
+    if method == "GET" {
+        if let Some((content_type, data)) = static_asset(path) {
+            send(request, 200, content_type, data.to_vec(), vec![]);
+            return;
+        }
     }
 
     if method == "GET" && path == "/api/health" {
@@ -155,6 +369,11 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
             ),
             None => send_error(request, 404, "NO_EXAMPLE", "找不到这个示例。"),
         }
+        return;
+    }
+
+    if method == "POST" && path == "/api/ai/chat" {
+        handle_ai_chat(request);
         return;
     }
 
@@ -440,7 +659,7 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
         request,
         404,
         "NOT_FOUND",
-        "接口不存在。LingMo 是无头引擎：请使用 /api/*、CLI 或 MCP；不提供 Web UI。",
+        "接口不存在。请访问 / 打开 LingMo CG 工作台，或使用 /api/*、CLI 或 MCP。",
     );
 }
 
@@ -475,10 +694,14 @@ pub fn serve(host: &str, port: u16) -> Result<(), String> {
     let addr = format!("{host}:{port}");
     let server = Server::http(&addr).map_err(|e| format!("无法监听 {addr}：{e}"))?;
     let store = Arc::new(Store::new(32));
-    println!("LingMo 灵模 v{} — 无头 HTTP API 已启动", crate::VERSION);
+    println!(
+        "LingMo 灵模 v{} — CG 工作台与 HTTP API 已启动",
+        crate::VERSION
+    );
     println!("  内核: {}", crate::model::kernel_version_string());
-    println!("  API:  http://{addr}/api/health");
-    println!("  说明: 无 Web UI；AI 请优先使用 MCP/CLI，程序化客户端使用 /api/*。");
+    println!("  工作台: http://{addr}/");
+    println!("  API:    http://{addr}/api/health");
+    println!("  说明: 浏览器打开工作台；AI 可继续使用 MCP/CLI，程序化客户端使用 /api/*。");
     for request in server.incoming_requests() {
         let store = Arc::clone(&store);
         let _ = thread::Builder::new()

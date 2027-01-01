@@ -130,7 +130,7 @@ enum Value {
    - 质心用四面体体积加权从网格计算
    - 三角面/顶点数来自 `to_mesh_f64()`
 6. 哈希：
-   - `id` = SHA-256(`"lingmo-v0.40.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
+   - `id` = SHA-256(`"lingmo-v0.41.0"` + source + 排序参数 + 根文件 + 依赖哈希 + 颜色) 前 16 位
    - `geometryHash` = 将顶点按 0.0001mm 取整后与索引一起哈希
 7. 错误补全：
    - 根据 `loc.file` 选择根源码或库源码，生成 `snippet`；
@@ -168,13 +168,15 @@ enum Value {
 - 输出 A4 横向 420×297 mm SVG：图框、标题栏、总体投影尺寸、参数 `:tol` 表；OCCT 隐藏线以虚线绘制，曲线离散化，不含剖面线/GD&T。
 
 ### 服务端（可选）
-- `server.rs`：无头 `tiny_http` API，每个请求一个线程；`Store`（Mutex + LRU 32）。路由见 `docs/PROTOCOL.md`。不提供 Web UI/静态页面。
+- `server.rs`：`tiny_http` 服务端，每个请求一个线程；`Store`（Mutex + LRU 32）。同时提供 `/api/*` 和 `/` 的本地 CG 工作台。工作台由 `web/` 源码通过 `include_str!` 内嵌进二进制，不依赖外部 CDN。
+- 本地 CG 工作台：左侧示例/源码编辑，中间 Three.js 3D 视口，右侧模型/渲染/AI 检查器；AI 面板通过 `/api/ai/chat` 转发 OpenAI-compatible 请求。
+- `server.rs` 对父进程传入的 AI Base URL 和 Key 做最小校验；Key 不写入磁盘/日志。
 - `mcp.rs`：stdio 行分隔 JSON-RPC；有会话状态（源码、参数、上次成功模型）。
   - **提交策略**：`ling_run` 提供 source 时更新源码；构建成功才提交参数并更新上次模型。失败时回滚参数、清空上次模型，但保留源码以便重试。
   - `ling_set` 合并参数；`replace: true` 替换；同样只在成功时提交。
   - 成功结果返回文本 JSON + base64 PNG；失败返回 `isError: true`。
 - `store.rs`：只有模型结果和网格，渲染不缓存。
-- Web UI 已移除；引擎不自带界面。
+- `web/`：内嵌的本地 CG 工作台源码（HTML/CSS/JS + vendored Three.js 0.160.0）；这是引擎的本地客户端，不是第二套几何内核。
 
 ---
 

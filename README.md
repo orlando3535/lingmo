@@ -6,7 +6,7 @@
 
 **让 AI 用自己的语言，直接指挥一个精确的产品建模引擎。**
 
-开源、面向 AI agent、代码即模型的产品建模引擎：Ling 2 语言 · OCCT B-rep / Manifold 双内核 · MCP · 无头渲染。
+开源、面向 AI agent、代码即模型的建模引擎：Ling 2 语言 · OCCT B-rep / Manifold 双内核 · MCP · 本地 CG 工作台 · 无头渲染。
 
 > 给 AI 一段文字需求、一张参考图或几张产品照片，它就能建模、看渲染、读指标、自己迭代。模型是可版本管理的代码，而不是鼠标操作。
 
@@ -23,16 +23,16 @@
 
 </div>
 
-> **当前阶段（v0.40.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、按语义名称选择边/面、圆柱/锥形沉孔、外螺纹圆杆、MCP/HTTP/CLI、带头部/补光/轮廓光、程序化环境反射与 studio/soft/dark/none 环境预设、渐变/纯色背景控制、paint/scene 分件颜色与分件材质、材质预设、柔和投射阴影 + 接触阴影的无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库（含六角螺母、键槽轴）、单点/单轴 `mate` 装配配合、带虚线隐藏线和中面剖视的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移，以及带可复现文字示例的文字/参考图/照片/视频建模与商业渲染技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.41.0）**：在原有参数化产品建模、OCCT/Manifold 双内核、paint/scene 分件颜色与材质、PBR 风格棚拍渲染、柔和阴影和 Blender 基准之上，新增**本地可视化 CG 工作台**：示例/源码编辑、Three.js 3D 视口、模型/分件检查、渲染预览，以及接入 DeepSeek、通义千问、智谱 GLM、Kimi/Moonshot 的 OpenAI-compatible AI 助手。LLM 只生成 Ling 2 源码，由本地引擎编译、校验、建模和渲染。它仍不是完整替代 SolidWorks 的高端 CAD，也不是 Blender 级 CG 套件，边界见[当前限制](#limits)。
 
 ---
 
-LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的产品建模引擎。它把产品建模拆成一组 AI 能可靠调用的原语：
+LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的建模引擎，当前覆盖参数化产品建模并开始提供 CG/游戏工作台能力。它把建模拆成一组 AI 能可靠调用的原语：
 
 - **Ling**：面向 LLM 设计的建模语言（S 表达式、参数化、可复用组件、自检、单位安全）
 - **引擎**：Rust + Kernel ABI；默认 OCCT B-rep（OpenCASCADE 8.0.2），可回退 Manifold 网格 CSG；布尔、变换、阵列、倒圆/倒角、抽壳、STEP 读写
 - **反馈**：每次构建都返回体积/表面积/包围盒/质心/连通体/亏格/三角面数 + 渲染图 + 结构化错误
-- **接口**：MCP（AI 直接调用）、CLI、可选无头 HTTP API——**引擎本身没有界面**
+- **接口**：MCP（AI 直接调用）、CLI、HTTP API、以及内嵌的本地浏览器 CG 工作台
 - **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ/工程图 SVG，或在 OCCT 内核下导出 STEP B-rep
 
 ![LingMo 示例：手机支架](docs/assets/phone-stand.png)
@@ -61,7 +61,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 
 | 能力 | 你能得到什么 |
 |---|---|
-| **AI 原生接口** | MCP、CLI 和无头 HTTP；每次运行返回体积、表面积、包围盒、质心、亏格、三角面数、PNG 视图和稳定错误结构 |
+| **AI 原生接口** | MCP、CLI、HTTP API 和本地 CG 工作台；每次运行返回体积、表面积、包围盒、质心、亏格、三角面数、PNG 视图和稳定错误结构 |
 | **Ling 语言** | S 表达式、参数化组件、`use` 标准库、`if` 惰性、`assert` 自检、Length/Angle 单位与编译期维度检查 |
 | **字节码执行层** | 功能图 IR 编译为按节点调用的字节码 VM；共享节点按内容哈希缓存，支持增量重算 |
 | **OCCT B-rep 内核** | 精确图元、布尔、倒圆/倒角、抽壳、原生截面、HLR 投影、STEP 读写、凸包和机械特征 |
@@ -71,7 +71,8 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 | **工程图导出** | 基于内核 HLR 的 TOP/FRONT/RIGHT 三视图 + 中面 SECTION A-A 剖视 SVG：A4 横向图框、标题栏、投影尺寸、参数公差表；OCCT 同时输出虚线隐藏线，剖视为未填充剖面线的切面投影，曲线在 SVG 中离散化 |
 | **产品建模与渲染技能** | `product-360-reconstruct`：文字需求简报、参考图/照片/视频证据、尺度判断、Ling 建模、商拍材质/阴影、360° 转台 |
 | **可复现与安全** | 结果 `id` 由源码/参数/依赖/颜色决定；`use` 路径白名单；MCP 导出只写 `out/` |
-| **工程接口** | 无头 HTTP API、MCP stdio、Python/Node 冒烟脚本、可插拔 Kernel ABI、标准组件库 |
+| **CG 工作台** | `lingmo serve` 的内嵌本地 Web 工作台：示例/源码编辑、Three.js 3D 视口、模型/分件检查、渲染预览、360° 转台、DeepSeek/通义/GLM/Kimi 等国产模型接入 |
+| **工程接口** | HTTP API、MCP stdio、Python/Node 冒烟脚本、可插拔 Kernel ABI、标准组件库 |
 
 <a id="kernels"></a>
 
@@ -118,23 +119,27 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 - **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样 + 主光/补光/轮廓光 + 屏幕空间柔和投射阴影/接触阴影 + 程序化棚拍环境反射），输出 PNG；环境预设 `studio`/`soft`/`dark`/`none`；材质预设 `product/plastic`、`matte`、`metal`、`chrome`、`rubber`、`glossy`，按金属度/Fresnel/粗糙度调整直接光和环境反射；`paint`/`scene` 支持按分件着色和按分件指定材质 preset（写入顶点色 + 材质 palette）；背景可用颜色 + 渐变开关控制；不需要浏览器或 GPU。
 - **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、`--material`、`--environment`、`--no-shadow`、`--no-gradient`、透明背景 `--transparent`，以及 `sheet` 四视图。
 - **文字/参考图/照片/视频建模与渲染技能**：`product-360-reconstruct` 把「文字需求/参考图/看视频 → 建模 → 商业渲染 → 预测整圈 360°」固化成可复用的 agent 技能；带文字简报、抽帧、网格、参考对比、转台 GIF 工具脚本。
-- **无头引擎**：核心是库 + CLI + MCP；`lingmo serve` 仅提供**无 Web UI** 的程序化 HTTP API。界面不是引擎的一部分。
+- **引擎核心与工作台**：核心是库 + CLI + MCP；`lingmo serve` 现在同时提供 `/api/*` 和本地 CG 工作台。工作台是同一引擎的客户端，不修改几何/编译语义。
 - **导出**：二进制 STL、OBJ（含法线）、三视图 + 中面剖视 **SVG 工程图**（OCCT 含虚线隐藏线，Manifold 只含可见轮廓）；在 OCCT 内核下还可导出 **STEP AP214/AP203 实体**（B-rep，非网格）。工程图曲线在 SVG 中按内核轮廓离散化；剖视为未填充剖面线的中面切面投影，还没有 GD&T。
 - **可复现**：结果 `id` 由源码、参数、依赖和颜色决定；`geometryHash` 标识网格。
 - **安全加载**：`use` 只能读取允许目录；MCP 导出只写入 `out/`。
 
 ---
 
-## 引擎是 headless 的
+## 引擎核心与本地 CG 工作台
 
-LingMo 不附带 Web UI。引擎由四部分组成：
+引擎核心仍然由四部分组成：
 
 1. **Rust 库**：`Engine::build()`、编译器、IR、求值器、几何/渲染/导出；
 2. **CLI**：`lingmo run/check/ir/render/turntable/export/...`；
 3. **MCP**：`lingmo mcp`，给 AI agent 直接调用；
-4. **可选无头 HTTP API**：`lingmo serve`，只暴露 `/api/*`，`/` 返回“无 Web UI”。
+4. **HTTP API + 本地工作台**：`lingmo serve` 同时暴露 `/api/*` 和 `/`。
 
-之前的 Web 工作台只是开发期的 demo 客户端，已从引擎仓库移除，避免把“客户端”误当成“引擎”。模型结果用 PNG / STL / OBJ / STEP / SVG 工程图直接交付，交互由调用方自己决定。
+`lingmo serve` 启动后，浏览器打开 `http://127.0.0.1:4317/` 即可使用 CG 工作台：左侧示例与 Ling 源码编辑，中间 3D 视口，右侧模型/渲染/AI 助手。工作台是引擎的本地客户端，不是另一套几何内核。
+
+![LingMo CG 工作台](docs/assets/workbench.png)
+
+AI 面板支持 DeepSeek、通义千问（DashScope 兼容模式）、智谱 GLM、Kimi/Moonshot 和自定义 OpenAI-compatible 端点；API Key 只在本机浏览器和本地 `/api/ai/chat` 转发中使用，不写入仓库或日志。详见 [docs/WORKBENCH.md](docs/WORKBENCH.md)。
 
 ---
 
@@ -228,9 +233,10 @@ cargo build --release
 ### 启动
 
 ```powershell
-# 1) 无头 HTTP API（没有 Web UI，只有 /api/*）
+# 1) CG 工作台 + HTTP API
 .\target\release\lingmo.exe serve
-# API: http://127.0.0.1:4317/api/health
+# 工作台: http://127.0.0.1:4317/
+# API:    http://127.0.0.1:4317/api/health
 
 # 2) 直接跑一个模型
 .\target\release\lingmo.exe run examples\phone-stand.ling
@@ -284,6 +290,8 @@ AI 会自行循环：`ling_run` → 看渲染图 → 读指标 → 修正 → `l
 
 MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手册原文在 [docs/ai-manual.md](docs/ai-manual.md)。
 
+也可以直接在工作台的 AI 助手面板选择 DeepSeek / 通义 / 智谱 / Kimi，填入 API Key 并描述需求；工作台会把手册作为系统提示交给模型，只接受可运行的 Ling 2 源码，然后由本机引擎校验和渲染。
+
 ---
 
 <a id="download"></a>
@@ -294,10 +302,10 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.40.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.40.0/lingmo-v0.40.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.41.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.41.0/lingmo-v0.41.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
-当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
+当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制包含内嵌 CG 工作台，同时继续支持 CLI、MCP 和 HTTP API。
 
 ---
 
@@ -422,7 +430,8 @@ Ling 源码 / params
 - `src/render.rs`：软件渲染 + PNG
 - `src/export.rs`：STL / OBJ
 - `src/drawing.rs`：HLR 可见/隐藏轮廓三视图 + 中面剖视工程图 SVG（A4、标题栏、尺寸、参数公差表）
-- `src/server.rs`：无头 HTTP API 服务端（tiny_http，无 Web UI）
+- `src/server.rs`：HTTP API 与内嵌 CG 工作台服务端（tiny_http；AI 代理 `/api/ai/chat`）
+- `web/`：内嵌 CG 工作台前端（HTML/CSS/JS + vendored Three.js）
 - `src/mcp.rs`：MCP stdio 服务器与会话状态
 - `src/store.rs`：HTTP 模型 LRU 缓存
 - `lib/std.ling`：标准组件库
@@ -437,18 +446,19 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.40.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.41.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔、`thread` 内螺纹和 `thread-rod` 外螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread`/`thread-rod` 是简化三角牙型 B-rep 内外螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。
 - **2D 截面**：`slice` 产生 OCCT 原生截面（Face，包含孔），可 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer` 都已走原生 OCCT 路径（截面挤出临时棱柱 → 3D 操作 → 重新切片为原生 Face）。`offset` 的 `round`/`miter`/`bevel`/`square` 四种 join 都走原生 OCCT（round=Arc、miter=Intersection，bevel/square 在 miter 面上用 `BRepFilletAPI_MakeFillet2d` 倒角；`:seg`/`:miter` 不生效）；2D `hull` 仍未原生。BRepFillet2d 只处理直线和圆弧边界，含 B-spline 边界的原生截面 bevel/square 可能返回错误。
 - 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 Manifold 的网格 CSG/Minkowski 形态学倒圆时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
 - 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、多色装配树、文字实体；工程图目前是带虚线隐藏线的 HLR 三视图 SVG，并带中面 SECTION A-A 剖视投影，但剖视未填充剖面线，尚无 GD&T、尺寸链与自动公差标注；Manifold 工程的工程图不含隐藏线；参数公差以表格形式出现，尚未做尺寸链分析；没有 Blender 那样的通用建模/雕刻/动画能力。
+- **CG/游戏工作台边界**：当前工作台是参数化建模/检查/渲染客户端；还没有从零角色建模、雕刻、绑定、动画、毛发/布料/模拟，也没有 OBJ/GLB/FBX 多边形资产导入、场景层级、UV/节点材质。AI 面板只生成 Ling 2 源码，需用户自行提供模型 API Key；不会把“有网页界面”等同于“已经是完整 CG 套件”。
 - 渲染材质是程序化的 PBR 风格近似（含金属度/Fresnel/粗糙度和程序化环境反射），不是 HDRI/路径追踪级 PBR 或真实环境反射；地面阴影是屏幕空间投射近似 + 接触层（透明背景不绘制），没有真正的自阴影贴图、环境遮蔽、全局光照或景深；`paint`/`scene` 支持分件颜色和分件材质 preset，但没有贴图/UV 或每面材质。
 - 已有一个可复现的单场景 Blender 基准（flange，同相机/同尺寸；无 HDRI/无地面/近似灯光，见 [docs/BLENDER.md](docs/BLENDER.md) 和 [benchmarks/blender](benchmarks/blender/README.md)），但它不是全面像素级基准，也不构成“超越 Blender”的证据。
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-name`/`:face-name`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
-- 无网络/云服务；引擎在本机运行。
+- 引擎本体在本机运行；只有用户在 AI 面板配置并调用外部国产模型 API 时才会访问网络。
 - 文字/参考图/照片/视频重建是**AI 理解 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于输入信息、视角覆盖与尺度参照；不可见区域是推断。
 - 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现；运行时标签化 ADT 变体/`match`、顶层一等函数值/`lambda`/闭包、直接递归与块内前向引用/互递归已实现；但泛型/静态类型参数仍未实现。
 - 组件递归在 Ling 2 中仍被明确拒绝（`RECURSION_UNSUPPORTED`）；递归通过顶层/part `defun` 的函数表实现。闭包只捕获函数帧内实际用到的局部值（在 lambda 值创建时求值），顶层/part 绑定仍通过节点引用；函数值不能序列化到参数/文件；函数调用深度上限 256。
@@ -481,7 +491,8 @@ v0.40.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 | [docs/LANGUAGE.md](docs/LANGUAGE.md) | Ling 2 语法、单位、维度和内建操作 |
 | [docs/ENGINE.md](docs/ENGINE.md) | 编译器、功能图、字节码 VM、缓存与内核设计 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块地图、数据流与工程边界 |
-| [docs/PROTOCOL.md](docs/PROTOCOL.md) | HTTP API 与 MCP 协议 |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | HTTP API、MCP 协议与 AI 代理 |
+| [docs/WORKBENCH.md](docs/WORKBENCH.md) | CG 工作台、视图/渲染面板、国产模型接入与当前 CG 边界 |
 | [docs/BLENDER.md](docs/BLENDER.md) | LingMo 与 Blender 的诚实能力差距、首个可复现基准与后续计划 |
 | [benchmarks/blender](benchmarks/blender/README.md) | Blender 5.3.1 Cycles 对照脚本与复现命令 |
 | [docs/MECHANICAL.md](docs/MECHANICAL.md) | `mech` 机械零件库和参数/公差元数据 |

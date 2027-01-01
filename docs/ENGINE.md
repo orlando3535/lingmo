@@ -40,6 +40,7 @@
 0.38.0 加入 `paint`/`scene` 分件颜色：`Mesh.colors` 保存逐顶点颜色，模型把各分件网格合并为带色渲染网格；metrics/STEP 使用分件并集。  
 0.39.0 为 `paint` 增加可选 `:material`：`Mesh.materials` 保存逐顶点材质索引，`material_palette` 保存材质 preset；渲染器按分件材质切换响应。  
 0.40.0 在屏幕空间投射阴影上增加近地接触层（只让靠近地面的三角面参与垂直投影，单独模糊后与投射阴影合成），并加入首个可复现的 Blender 5.3.1 对照基准。
+0.41.0 增加内嵌本地 CG 工作台、`/api/model/<id>/mesh` 的逐顶点颜色/材质字段、URL 查询解码，以及 OpenAI-compatible 的 `/api/ai/chat` 代理；工作台支持 DeepSeek/通义/GLM/Kimi 等国产模型。
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -127,7 +128,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-41|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-42|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Painted`（带颜色分件）、`Scene`（多材质分件场景）、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 

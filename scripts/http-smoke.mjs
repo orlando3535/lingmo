@@ -1,5 +1,7 @@
 // HTTP smoke test for a running LingMo server.
 // Usage: node scripts/http-smoke.mjs [baseUrl]
+import { createServer } from 'node:http';
+
 const base = (process.argv[2] || 'http://127.0.0.1:4317').replace(/\/$/, '');
 
 function assert(condition, message) {
@@ -68,6 +70,26 @@ assert(png.headers.get('content-type') === 'image/png', 'render content type');
 assert(pngBytes[0] === 0x89 && pngBytes[1] === 0x50 && pngBytes[2] === 0x4e && pngBytes[3] === 0x47, 'png magic');
 console.log('render:', pngBytes.length, 'bytes');
 
+const red = new Uint8Array(
+  await (
+    await fetch(
+      `${base}/api/model/${id}/render?view=iso&w=200&h=150&color=%23ff0000&background=%23ffffff&shadow=0&gradient=0`,
+    )
+  ).arrayBuffer(),
+);
+const green = new Uint8Array(
+  await (
+    await fetch(
+      `${base}/api/model/${id}/render?view=iso&w=200&h=150&color=%2300ff00&background=%23ffffff&shadow=0&gradient=0`,
+    )
+  ).arrayBuffer(),
+);
+assert(
+  red.length !== green.length || red.some((byte, index) => byte !== green[index]),
+  'query color decoding',
+);
+console.log('query colors: differ');
+
 const sheet = await fetch(`${base}/api/model/${id}/render?sheet=1&w=800&h=600`);
 const sheetBytes = new Uint8Array(await sheet.arrayBuffer());
 assert(sheetBytes[0] === 0x89 && sheetBytes.length > 5000, 'sheet png');
@@ -133,8 +155,85 @@ assert(missing.status === 404, 'missing model 404');
 
 const root = await fetch(base + '/');
 const rootText = await root.text();
-assert(root.status === 404 && rootText.includes('无头'), 'engine should expose no Web UI');
+assert(root.status === 200 && rootText.includes('CG 工作台'), 'UI root should be served');
+const appJs = await fetch(base + '/app.js');
+assert(appJs.ok && (await appJs.text()).includes('OrbitControls'), 'UI app asset');
+const threeJs = await fetch(base + '/vendor/three.module.js');
+assert(threeJs.ok, 'Three.js vendor asset');
 
-console.log('headless: no Web UI at /');
+console.log('ui: 200');
+
+const sceneSource = `
+(part "http-tone"
+  (scene
+    (paint "#ff0000" (box [10 10 10]) :material "matte")
+    (paint "#0000ff" (move [20 0 0] (box [10 10 10])) :material "glossy")))`;
+const sceneRunResponse = await fetch(base + '/api/run', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ source: sceneSource }),
+});
+const sceneRun = await sceneRunResponse.json();
+assert(sceneRun.ok && sceneRun.model.multiColor && sceneRun.model.parts.length === 2, 'scene run');
+const sceneMesh = await getJson(`/api/model/${sceneRun.id}/mesh`);
+assert(sceneMesh.json.colors.length === sceneMesh.json.positions.length / 3, 'mesh colors');
+assert(sceneMesh.json.materials.length === sceneMesh.json.positions.length / 3, 'mesh materials');
+assert(sceneMesh.json.materialPalette.join(',') === 'matte,glossy', 'material palette');
+console.log('scene mesh: colors + materials');
+
+const blockedAi = await fetch(base + '/api/ai/chat', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ baseUrl: 'http://127.0.0.1:1', model: 'x', messages: [{ role: 'user', content: 'hi' }] }),
+});
+assert(blockedAi.status === 403, 'AI proxy should reject non-workbench requests');
+
+const mock = createServer((request, response) => {
+  let body = '';
+  request.on('data', (chunk) => {
+    body += chunk;
+  });
+  request.on('end', () => {
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          id: 'mock',
+          model: 'mock-lingmo',
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: '(part "mock-ai" (box [10 10 10]))',
+              },
+            },
+          ],
+        }),
+      );
+    } else {
+      response.writeHead(404, { 'Content-Type': 'application/json' });
+      response.end('{}');
+    }
+  });
+});
+await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve));
+const mockPort = mock.address().port;
+try {
+  const aiResponse = await fetch(base + '/api/ai/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-LingMo-UI': '1' },
+    body: JSON.stringify({
+      baseUrl: `http://127.0.0.1:${mockPort}/v1`,
+      model: 'mock-model',
+      apiKey: 'test-key',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  const ai = await aiResponse.json();
+  assert(ai.ok && ai.content.includes('mock-ai') && ai.model === 'mock-lingmo', 'AI proxy');
+  console.log('ai proxy:', ai.model, ai.content.length, 'chars');
+} finally {
+  await new Promise((resolve) => mock.close(resolve));
+}
 
 console.log('HTTP smoke: OK');

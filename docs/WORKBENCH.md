@@ -1,0 +1,48 @@
+# LingMo CG 工作台（v0.41.0）
+
+LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工作台：
+
+```powershell
+.\target\release\lingmo.exe serve --host 127.0.0.1 --port 4317
+```
+
+浏览器打开 `http://127.0.0.1:4317/`。工作台参考 Bambu Studio 的布局：左侧项目/源码，中间 3D 视口，右侧模型/渲染/AI 检查器，顶部工具栏和底部状态栏。
+
+## 当前可用
+
+- 示例项目列表：从 `/api/examples` 读取 12 个示例，点击后加载源码并运行。
+- Ling 源码编辑：可编辑完整 `.ling` 文件，`Ctrl+Enter` 或“运行”按钮构建模型。
+- 3D 视口：Three.js 轨道控制、ISO/前/顶/右视图、网格、边线、转台旋转、选中分件颜色（逐顶点颜色）。
+- 模型检查器：体积、表面积、三角面数、分件数量/颜色/材质、警告、包围盒。
+- 渲染面板：材质、环境、颜色、背景、地面阴影、背景渐变、宽高；可导出单帧 PNG 或 360° 转台拼图，预览直接显示在右栏。
+- AI 助手：支持 DeepSeek、通义千问（DashScope 兼容模式）、智谱 GLM、Kimi/Moonshot 和自定义 OpenAI-compatible 端点；由本地 `/api/ai/chat` 转发，生成 Ling 源码后可自动运行。
+- 文件安全：UI 资源由二进制内嵌，不依赖外部 CDN；AI Key 由浏览器 localStorage 保存，使用共享电脑时请自行清理。
+
+## 国产模型
+
+工作台预设：
+
+| 供应商 | Base URL | 默认模型 |
+|---|---|---|
+| DeepSeek | `https://api.deepseek.com` | `deepseek-chat` |
+| 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
+| 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-plus` |
+| Kimi / Moonshot | `https://api.moonshot.cn/v1` | `moonshot-v1-8k` |
+| 自定义 | 任意 `http(s)://` OpenAI-compatible Base URL | 自定义 |
+
+说明：
+
+- AI 面板会把 `docs/ai-manual.md` 作为系统提示的一部分，要求模型只输出可运行的 Ling 2 源码。
+- 代理接口只接受 OpenAI-compatible 的 `/chat/completions` 请求；密钥不会写入仓库或日志。
+- 当前没有内置模型凭据，测试使用本地 mock 和真实的 401 错误路径验证；实际生成质量取决于所选模型和提示词。
+
+## 与 CG/游戏目标的距离
+
+当前工作台优先解决“AI 操作参数化建模引擎”的可用性；它还没有达到 Blender 的通用 CG 能力：
+
+- 还没有从零建模人物/雕刻/绑定/动画/毛发/布料/模拟；
+- 还没有 OBJ/GLB/FBX 等多边形资产导入和场景层级编辑；
+- 还没有蒙皮、骨骼、UV 编辑、节点材质和纹理；
+- 现在的“场景”是 Ling 的 `paint`/`scene` 渲染分件，不是完整的 CG 场景图。
+
+这些是下一阶段的工作，不应把当前工作台宣传成完整 CG 套件。详见 `docs/ROADMAP.md`。

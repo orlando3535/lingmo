@@ -3,7 +3,7 @@
 LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 Ling 语言：
 
 - **CLI**：人/脚本使用（`lingmo [--kernel occt|manifold] run/render/export/serve/mcp`）
-- **HTTP**：无头 API，供程序化 HTTP 客户端使用（不提供 Web UI）
+- **HTTP**：浏览器 CG 工作台 + 程序化 API（`/api/*`）
 - **MCP**：AI 客户端通过 stdio 使用（推荐给 AI）
 
 所有模型构建共享同一组语义与结果结构，详见 `docs/LANGUAGE.md`。
@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.40.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.41.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -77,10 +77,14 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
   "positions": [x,y,z,...],
   "indices": [i,j,k,...],
   "normals": [nx,ny,nz,...] | null,
+  "colors": [[r,g,b], ...] | null,
+  "materials": [0, 1, 0, ...] | null,
+  "materialPalette": ["matte", "glossy"],
   "vertexCount": 123,
   "triangleCount": 456
 }
 ```
+`colors` 是逐顶点 sRGB 颜色（单色模型为 `null`）；`materials` 是逐顶点材质 palette 索引（0 表示继承渲染器全局材质）；`materialPalette` 是分件材质 preset 名列表。
 
 ### `GET /api/model/<id>/render`
 查询参数：
@@ -98,7 +102,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 - `turntable=1` 或 `frames=<n>`：360° 转台拼图；`frames` 默认 12，范围 3..72
 - `elevation`：turntable 的相机仰角；默认 20
 
-返回 `image/png`。模型构建时会按 `model.color` 自动使用颜色。
+返回 `image/png`。模型构建时会按 `model.color` 自动使用颜色。查询参数会进行 URL 百分号解码（例如 `color=%23ff0000`）。
 
 示例：
 ```text
@@ -111,8 +115,23 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ### `GET /api/model/<id>/export?format=stl|obj|step|svg`
 返回二进制 STL、文本 OBJ、STEP B-rep 或三视图 + 中面剖视工程图 SVG；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`。`svg` 是 A4 横向图框 + 标题栏 + 三视图尺寸 + 中面 `SECTION A-A` + 参数公差表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化；剖视未填充剖面线，不含 GD&T。
 
-### 无 Web UI
-引擎不提供静态页面。`GET /` 返回 404，并说明请使用 `/api/*`、CLI 或 MCP。
+### 浏览器 CG 工作台
+`GET /` 返回内嵌的 CG 工作台（源码见 `web/`）：示例项目、Ling 源码编辑、Three.js 3D 视口、模型指标/分件树、渲染面板与 AI 助手。`/app.js`、`/styles.css`、`/vendor/three.module.js`、`/vendor/OrbitControls.js` 都由二进制内嵌，不依赖外部 CDN 或网络。
+
+### `POST /api/ai/chat`
+OpenAI-compatible 聊天代理，供工作台调用国产模型（DeepSeek、通义千问 DashScope 兼容模式、智谱 GLM、Kimi/Moonshot 或自定义 Base URL）。
+
+请求头必须带 `X-LingMo-UI: 1`（只允许本地工作台使用，避免任意网页把这个端点当代理）；请求体：
+```json
+{
+  "baseUrl": "https://api.deepseek.com",
+  "model": "deepseek-chat",
+  "apiKey": "sk-...",
+  "temperature": 0.2,
+  "messages": [{"role": "user", "content": "..."}]
+}
+```
+返回 `{"ok":true,"content":"...","model":"..."}`；失败返回 `{"ok":false,"error":"..."}`。后端把请求转发到 `{baseUrl}/chat/completions`（如果 Base URL 已经以 `/chat/completions` 结尾则不重复拼接），API Key 只在本机转发，不写入仓库或日志。API Key 由浏览器 localStorage 保存，使用共享电脑时请自行清理。
 
 模型缓存为最近 32 个，过期后返回 404（重新运行即可）。
 

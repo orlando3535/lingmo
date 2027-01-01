@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LingMo 灵模 · CG 工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e9f6e'/%3E%3Cpath d='M18 16v32h26v-8H28V16z' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">L</span>
+        <div class="brand-copy">
+          <strong>LingMo 灵模</strong>
+          <span>AI-Native CG Workbench</span>
+        </div>
+      </div>
+      <nav class="top-tabs" aria-label="工作台模式">
+        <button class="top-tab active" data-inspector-tab="model">建模</button>
+        <button class="top-tab" data-inspector-tab="render">渲染</button>
+        <button class="top-tab" data-inspector-tab="ai">AI</button>
+      </nav>
+      <div class="top-actions">
+        <span id="kernel-badge" class="badge">连接中…</span>
+        <button id="run-btn" class="primary" type="button">运行 <kbd>Ctrl+Enter</kbd></button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="left-panel">
+        <section class="panel-section examples-section">
+          <div class="section-title">
+            <span>示例项目</span>
+            <span id="example-count" class="muted"></span>
+          </div>
+          <div id="example-list" class="example-list">
+            <div class="empty-note">正在读取示例…</div>
+          </div>
+        </section>
+        <section class="panel-section editor-section">
+          <div class="section-title">
+            <span>Ling 源码</span>
+            <span class="muted">可编辑</span>
+          </div>
+          <textarea id="source-editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="在这里输入 Ling 2 源码…"></textarea>
+          <div class="editor-actions">
+            <button id="clear-btn" class="ghost" type="button">清空</button>
+            <button id="run-btn-inline" class="secondary" type="button">运行当前源码</button>
+          </div>
+        </section>
+      </aside>
+
+      <section class="viewport-shell">
+        <div id="viewport"></div>
+        <div class="viewport-toolbar">
+          <button class="chip active" data-view="iso" type="button">ISO</button>
+          <button class="chip" data-view="front" type="button">前</button>
+          <button class="chip" data-view="top" type="button">顶</button>
+          <button class="chip" data-view="right" type="button">右</button>
+          <span class="toolbar-divider"></span>
+          <button id="toggle-edges" class="chip active" type="button">边线</button>
+          <button id="toggle-rotate" class="chip" type="button">转台</button>
+        </div>
+        <div class="viewport-hint">左键旋转 · 右键平移 · 滚轮缩放</div>
+        <div id="viewport-empty" class="viewport-empty">
+          <div class="empty-glyph">◻</div>
+          <strong>还没有模型</strong>
+          <span>选择左侧示例，或在源码区运行一段 Ling 2 代码。</span>
+        </div>
+      </section>
+
+      <aside class="right-panel">
+        <div class="inspector-tabs" role="tablist">
+          <button class="inspector-tab active" data-inspector-tab="model" type="button">模型</button>
+          <button class="inspector-tab" data-inspector-tab="render" type="button">渲染</button>
+          <button class="inspector-tab" data-inspector-tab="ai" type="button">AI 助手</button>
+        </div>
+
+        <div id="inspector-model" class="inspector-page active">
+          <section class="panel-block">
+            <div class="block-title">模型指标</div>
+            <div class="metrics-grid">
+              <div class="metric"><span>体积</span><strong id="metric-volume">—</strong></div>
+              <div class="metric"><span>表面积</span><strong id="metric-area">—</strong></div>
+              <div class="metric"><span>三角面</span><strong id="metric-triangles">—</strong></div>
+              <div class="metric"><span>分件</span><strong id="metric-bodies">—</strong></div>
+              <div class="metric"><span>尺寸</span><strong id="metric-size">—</strong></div>
+              <div class="metric"><span>颜色模式</span><strong id="metric-color-mode">—</strong></div>
+            </div>
+          </section>
+          <section class="panel-block">
+            <div class="block-title">对象 / 分件</div>
+            <div id="parts-list" class="parts-list">
+              <div class="empty-note">运行模型后显示分件。</div>
+            </div>
+          </section>
+          <section class="panel-block">
+            <div class="block-title">检查</div>
+            <div id="warnings-list" class="warnings-list">
+              <div class="empty-note">暂无警告。</div>
+            </div>
+          </section>
+          <section class="panel-block">
+            <div class="block-title">当前模型</div>
+            <div class="kv-list">
+              <div><span>名称</span><code id="model-name">—</code></div>
+              <div><span>ID</span><code id="model-id">—</code></div>
+              <div><span>包络</span><code id="model-bbox">—</code></div>
+            </div>
+          </section>
+        </div>
+
+        <div id="inspector-render" class="inspector-page">
+          <section class="panel-block">
+            <div class="block-title">镜头与材质</div>
+            <label class="field">
+              <span>材质预设</span>
+              <select id="render-material">
+                <option value="product">product / 塑料</option>
+                <option value="matte">matte / 哑光</option>
+                <option value="metal">metal / 金属</option>
+                <option value="chrome">chrome / 铬</option>
+                <option value="rubber">rubber / 橡胶</option>
+                <option value="glossy">glossy / 高光</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>环境反射</span>
+              <select id="render-environment">
+                <option value="studio">studio</option>
+                <option value="soft">soft</option>
+                <option value="dark">dark</option>
+                <option value="none">none</option>
+              </select>
+            </label>
+            <div class="field-row">
+              <label class="field">
+                <span>模型色</span>
+                <input id="render-color" type="color" value="#5b8def" />
+              </label>
+              <label class="field">
+                <span>背景色</span>
+                <input id="render-background" type="color" value="#f4f6fb" />
+              </label>
+            </div>
+            <div class="field-row checks">
+              <label class="check"><input id="render-shadow" type="checkbox" checked /> 地面阴影</label>
+              <label class="check"><input id="render-gradient" type="checkbox" checked /> 背景渐变</label>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>宽</span>
+                <input id="render-width" type="number" min="64" max="4096" value="900" />
+              </label>
+              <label class="field">
+                <span>高</span>
+                <input id="render-height" type="number" min="64" max="4096" value="675" />
+              </label>
+            </div>
+            <div class="button-row">
+              <button id="render-btn" class="primary" type="button">渲染图像</button>
+              <button id="turntable-btn" class="secondary" type="button">360° 转台</button>
+            </div>
+            <div id="render-status" class="inline-status">渲染结果会显示在这里。</div>
+          </section>
+          <section class="panel-block">
+            <div class="block-title">预览</div>
+            <div class="preview-frame">
+              <img id="render-preview" alt="LingMo 渲染预览" />
+            </div>
+          </section>
+        </div>
+
+        <div id="inspector-ai" class="inspector-page">
+          <section class="panel-block">
+            <div class="block-title">国产模型接入 <span class="muted">OpenAI-compatible</span></div>
+            <label class="field">
+              <span>供应商</span>
+              <select id="ai-provider">
+                <option value="deepseek">DeepSeek</option>
+                <option value="qwen">通义千问（DashScope 兼容模式）</option>
+                <option value="glm">智谱 GLM</option>
+                <option value="moonshot">Kimi / Moonshot</option>
+                <option value="custom">自定义 OpenAI-compatible</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Base URL</span>
+              <input id="ai-base-url" type="text" placeholder="https://api.deepseek.com" />
+            </label>
+            <label class="field">
+              <span>模型</span>
+              <input id="ai-model" type="text" placeholder="deepseek-chat" />
+            </label>
+            <label class="field">
+              <span>API Key</span>
+              <input id="ai-api-key" type="password" placeholder="只保存在本机浏览器" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>提示词</span>
+              <textarea id="ai-prompt" rows="4" placeholder="描述你要的模型，例如：一个双色外壳的桌面充电座，带圆形充电盘和靠背。"></textarea>
+            </label>
+            <label class="check"><input id="ai-auto-run" type="checkbox" checked /> 生成后自动运行</label>
+            <div class="button-row">
+              <button id="ai-generate-btn" class="primary" type="button">生成 Ling 代码</button>
+              <button id="ai-clear-btn" class="ghost" type="button">清空</button>
+            </div>
+            <div id="ai-status" class="inline-status">尚未调用模型。</div>
+          </section>
+          <section class="panel-block">
+            <div class="block-title">说明</div>
+            <p class="hint-copy">AI 只负责生成 Ling 2 源码，模型会在本地编译、校验、建模和渲染。API Key 仅通过本机 <code>/api/ai/chat</code> 转发，不会写入仓库或日志。</p>
+            <p class="hint-copy">角色/场景资产导入与多边形编辑仍在路线图；当前工作台已支持参数化模型、分件颜色/材质和视图检查。</p>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status-dot" class="status-dot"></span>
+      <span id="status-text">正在连接 LingMo 引擎…</span>
+      <span id="status-right" class="status-right"></span>
+    </footer>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

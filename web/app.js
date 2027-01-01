@@ -1,0 +1,891 @@
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  model: null,
+  modelId: null,
+  examples: [],
+  manual: '',
+  currentView: 'iso',
+  showEdges: true,
+  autoRotate: false,
+  previewUrl: null,
+};
+
+const PROVIDERS = {
+  deepseek: {
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-chat',
+  },
+  qwen: {
+    label: '通义千问',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus',
+  },
+  glm: {
+    label: '智谱 GLM',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4-plus',
+  },
+  moonshot: {
+    label: 'Kimi / Moonshot',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    model: 'moonshot-v1-8k',
+  },
+  custom: {
+    label: '自定义',
+    baseUrl: '',
+    model: '',
+  },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Three.js viewport                                                          */
+/* -------------------------------------------------------------------------- */
+
+const viewportElement = $('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewportElement.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x151a23);
+
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100000);
+camera.position.set(100, 100, 100);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.screenSpacePanning = true;
+controls.rotateSpeed = 0.8;
+controls.zoomSpeed = 0.85;
+
+const hemisphere = new THREE.HemisphereLight(0xffffff, 0x3a4658, 1.15);
+scene.add(hemisphere);
+
+const keyLight = new THREE.DirectionalLight(0xfff7eb, 2.2);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+scene.add(keyLight);
+scene.add(keyLight.target);
+
+const fillLight = new THREE.DirectionalLight(0xdce8ff, 0.8);
+scene.add(fillLight);
+scene.add(fillLight.target);
+
+const rimLight = new THREE.DirectionalLight(0xffffff, 1.2);
+scene.add(rimLight);
+scene.add(rimLight.target);
+
+const turntable = new THREE.Group();
+scene.add(turntable);
+const modelGroup = new THREE.Group();
+modelGroup.rotation.x = -Math.PI / 2;
+turntable.add(modelGroup);
+
+let groundGroup = null;
+let currentMesh = null;
+let currentEdges = null;
+let currentMaterial = null;
+
+function sampleColor(hex, fallback = 0x5b8def) {
+  try {
+    return new THREE.Color(hex || fallback);
+  } catch {
+    return new THREE.Color(fallback);
+  }
+}
+
+function normalizeHex(value) {
+  if (typeof value !== 'string') return '#5b8def';
+  const hex = value.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#5b8def';
+}
+
+function srgbToLinear(value) {
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function updateGround(box) {
+  if (groundGroup) {
+    scene.remove(groundGroup);
+    groundGroup.traverse((child) => {
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    });
+    groundGroup = null;
+  }
+  if (box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z) || 100;
+  const y = box.min.y - maxDim * 0.004;
+
+  groundGroup = new THREE.Group();
+  const grid = new THREE.GridHelper(maxDim * 4.2, 24, 0x33445a, 0x253142);
+  grid.position.y = y;
+  groundGroup.add(grid);
+
+  const planeGeometry = new THREE.PlaneGeometry(maxDim * 7, maxDim * 7);
+  const planeMaterial = new THREE.ShadowMaterial({ opacity: 0.28 });
+  const plane = new THREE.Mesh(planeGeometry, planeMaterial);
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.y = y - maxDim * 0.002;
+  plane.receiveShadow = true;
+  groundGroup.add(plane);
+  scene.add(groundGroup);
+}
+
+function updateLightRig(box) {
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z) || 100;
+  const distance = maxDim * 2.6;
+
+  const keyDir = new THREE.Vector3(1.1, 1.7, 1.3).normalize();
+  const fillDir = new THREE.Vector3(-1.2, 0.7, 1.0).normalize();
+  const rimDir = new THREE.Vector3(-0.4, 1.1, -1.5).normalize();
+
+  for (const [light, dir] of [
+    [keyLight, keyDir],
+    [fillLight, fillDir],
+    [rimLight, rimDir],
+  ]) {
+    light.position.copy(center).addScaledVector(dir, distance);
+    light.target.position.copy(center);
+    light.target.updateMatrixWorld();
+  }
+
+  const shadowSize = maxDim * 2.4;
+  keyLight.shadow.camera.left = -shadowSize;
+  keyLight.shadow.camera.right = shadowSize;
+  keyLight.shadow.camera.top = shadowSize;
+  keyLight.shadow.camera.bottom = -shadowSize;
+  keyLight.shadow.camera.near = maxDim * 0.01;
+  keyLight.shadow.camera.far = distance * 4;
+  keyLight.shadow.camera.updateProjectionMatrix();
+  keyLight.shadow.bias = -0.0005;
+}
+
+function setView(view) {
+  if (!currentMesh) return;
+  state.currentView = view;
+  turntable.rotation.y = 0;
+
+  const box = new THREE.Box3().setFromObject(turntable);
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const radius = Math.max(sphere.radius, 1);
+  const directions = {
+    iso: new THREE.Vector3(1, 1, 1).normalize(),
+    front: new THREE.Vector3(0, 0, 1),
+    top: new THREE.Vector3(0, 1, 0),
+    right: new THREE.Vector3(1, 0, 0),
+  };
+  const direction = directions[view] || directions.iso;
+
+  camera.up.set(0, 1, 0);
+  if (view === 'top') camera.up.set(0, 0, -1);
+  const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
+  const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * Math.max(camera.aspect, 0.01));
+  const limitingHalfFov = Math.min(verticalHalfFov, horizontalHalfFov);
+  const distance = (radius / Math.sin(limitingHalfFov)) * 1.22;
+  camera.near = radius * 0.001;
+  camera.far = radius * 40;
+  camera.position.copy(center).addScaledVector(direction, distance);
+  camera.updateProjectionMatrix();
+  controls.target.copy(sphere.center);
+  controls.minDistance = radius * 0.15;
+  controls.maxDistance = radius * 10;
+  controls.update();
+
+  document.querySelectorAll('.viewport-toolbar [data-view]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.view === view);
+  });
+}
+
+function disposeMeshes() {
+  currentMesh = null;
+  currentEdges = null;
+  currentMaterial = null;
+  for (const child of [...modelGroup.children]) {
+    child.geometry?.dispose();
+    if (Array.isArray(child.material)) {
+      child.material.forEach((material) => material.dispose());
+    } else {
+      child.material?.dispose();
+    }
+    modelGroup.remove(child);
+  }
+}
+
+function createMesh(data) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(data.positions), 3));
+  if (data.indices && data.indices.length) {
+    geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(data.indices), 1));
+  }
+  if (data.normals && data.normals.length === data.positions.length) {
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(data.normals), 3));
+  } else {
+    geometry.computeVertexNormals();
+  }
+
+  const vertexCount = Math.floor(data.positions.length / 3);
+  const colorsNested = Array.isArray(data.colors) && Array.isArray(data.colors[0]);
+  const hasVertexColors = colorsNested
+    ? data.colors.length === vertexCount
+    : Array.isArray(data.colors) && data.colors.length === data.positions.length;
+  if (hasVertexColors) {
+    const colorArray = new Float32Array(vertexCount * 3);
+    if (colorsNested) {
+      for (let index = 0; index < vertexCount; index += 1) {
+        const color = data.colors[index];
+        colorArray[index * 3] = srgbToLinear(color[0] / 255);
+        colorArray[index * 3 + 1] = srgbToLinear(color[1] / 255);
+        colorArray[index * 3 + 2] = srgbToLinear(color[2] / 255);
+      }
+    } else {
+      for (let index = 0; index < colorArray.length; index += 1) {
+        colorArray[index] = srgbToLinear(data.colors[index] / 255);
+      }
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colorArray, 3));
+  }
+
+  currentMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: hasVertexColors,
+    color: hasVertexColors ? 0xffffff : sampleColor(state.model?.color),
+    roughness: 0.52,
+    metalness: 0.08,
+    flatShading: false,
+  });
+  currentMesh = new THREE.Mesh(geometry, currentMaterial);
+  currentMesh.castShadow = true;
+  currentMesh.receiveShadow = true;
+  modelGroup.add(currentMesh);
+
+  const edgeGeometry = new THREE.EdgesGeometry(geometry, 28);
+  currentEdges = new THREE.LineSegments(
+    edgeGeometry,
+    new THREE.LineBasicMaterial({
+      color: 0xe6efff,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    }),
+  );
+  currentEdges.visible = state.showEdges;
+  modelGroup.add(currentEdges);
+
+  const box = new THREE.Box3().setFromObject(turntable);
+  updateGround(box);
+  updateLightRig(box);
+  setView(state.currentView);
+  $('viewport-empty').classList.add('hidden');
+}
+
+async function loadMesh(id) {
+  const data = await fetchJson(`/api/model/${encodeURIComponent(id)}/mesh`);
+  disposeMeshes();
+  createMesh(data);
+}
+
+/* -------------------------------------------------------------------------- */
+/* API / status                                                               */
+/* -------------------------------------------------------------------------- */
+
+async function fetchJson(url, options) {
+  const response = await fetch(url, options);
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`服务返回了非 JSON 响应（${response.status}）：${text.slice(0, 120)}`);
+  }
+  if (!response.ok && data.ok !== false) {
+    throw new Error(data.message || `请求失败（${response.status}）`);
+  }
+  return data;
+}
+
+function setStatus(text, kind = '') {
+  const dot = $('status-dot');
+  dot.classList.remove('ok', 'error');
+  if (kind) dot.classList.add(kind);
+  $('status-text').textContent = text;
+}
+
+function showToast(message, isError = false) {
+  const toast = $('toast');
+  toast.textContent = message;
+  toast.classList.toggle('error', isError);
+  toast.classList.add('visible');
+  window.clearTimeout(showToast.timer);
+  showToast.timer = window.setTimeout(() => toast.classList.remove('visible'), 4200);
+}
+
+function formatNumber(value, digits = 2) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  return value.toLocaleString('zh-CN', {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: digits,
+  });
+}
+
+function errorText(data) {
+  const first = data?.errors?.[0];
+  if (!first) return '构建失败。';
+  const message = first.message || '构建失败。';
+  const hint = first.hint ? ` ${first.hint}` : '';
+  return `${message}${hint}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Model inspector                                                            */
+/* -------------------------------------------------------------------------- */
+
+function updateModelPanel(data) {
+  const model = data.model || {};
+  const metrics = model.metrics || {};
+  const parts = Array.isArray(model.parts) ? model.parts : [];
+
+  $('model-name').textContent = model.name || 'model';
+  $('model-id').textContent = data.id || '—';
+  $('model-bbox').textContent = metrics.boundingBox
+    ? `[${metrics.boundingBox.min.map((v) => Math.round(v * 100) / 100).join(', ')}] → [${metrics.boundingBox.max
+        .map((v) => Math.round(v * 100) / 100)
+        .join(', ')}]`
+    : '—';
+
+  $('metric-volume').textContent = metrics.volume !== undefined ? `${formatNumber(metrics.volume)} mm³` : '—';
+  $('metric-area').textContent = metrics.surfaceArea !== undefined ? `${formatNumber(metrics.surfaceArea)} mm²` : '—';
+  $('metric-triangles').textContent =
+    metrics.triangles !== undefined ? formatNumber(metrics.triangles, 0) : '—';
+  $('metric-bodies').textContent = parts.length ? String(parts.length) : String(metrics.bodies ?? '—');
+  $('metric-size').textContent = metrics.size
+    ? `${formatNumber(metrics.size.x, 1)} × ${formatNumber(metrics.size.y, 1)} × ${formatNumber(metrics.size.z, 1)}`
+    : '—';
+  $('metric-color-mode').textContent = model.multiColor ? '分件颜色 / 材质' : '单色';
+
+  const partsList = $('parts-list');
+  partsList.innerHTML = '';
+  if (parts.length) {
+    parts.forEach((part, index) => {
+      const row = document.createElement('div');
+      row.className = 'part-row';
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.style.background = normalizeHex(part.color);
+      const copy = document.createElement('div');
+      copy.className = 'part-copy';
+      const title = document.createElement('strong');
+      title.textContent = `分件 ${index + 1}`;
+      const detail = document.createElement('span');
+      detail.textContent = `${part.color || '—'} · ${part.material || '继承全局材质'}`;
+      copy.append(title, detail);
+      row.append(swatch, copy);
+      partsList.append(row);
+    });
+  } else {
+    const row = document.createElement('div');
+    row.className = 'part-row';
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = normalizeHex(model.color);
+    const copy = document.createElement('div');
+    copy.className = 'part-copy';
+    const title = document.createElement('strong');
+    title.textContent = model.name || '模型';
+    const detail = document.createElement('span');
+    detail.textContent = `${model.color || '—'} · 单材质`;
+    copy.append(title, detail);
+    row.append(swatch, copy);
+    partsList.append(row);
+  }
+
+  const warningsList = $('warnings-list');
+  warningsList.innerHTML = '';
+  const warnings = Array.isArray(model.warnings) ? model.warnings : [];
+  if (!warnings.length) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = '暂无警告。';
+    warningsList.append(note);
+  } else {
+    warnings.forEach((warning) => {
+      const row = document.createElement('div');
+      row.className = 'warning-row';
+      row.textContent = typeof warning === 'string' ? warning : warning.message || JSON.stringify(warning);
+      warningsList.append(row);
+    });
+  }
+
+  $('render-color').value = normalizeHex(model.color);
+}
+
+function showBuildErrors(data) {
+  const warningsList = $('warnings-list');
+  warningsList.innerHTML = '';
+  const errors = Array.isArray(data.errors) ? data.errors : [];
+  if (!errors.length) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = '构建失败，但没有返回错误详情。';
+    warningsList.append(note);
+    return;
+  }
+  errors.forEach((error) => {
+    const row = document.createElement('div');
+    row.className = 'warning-row';
+    row.textContent = `${error.message || '构建失败'}${error.hint ? ` ${error.hint}` : ''}`;
+    warningsList.append(row);
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Examples and running                                                       */
+/* -------------------------------------------------------------------------- */
+
+async function loadExamples() {
+  const list = $('example-list');
+  try {
+    const data = await fetchJson('/api/examples');
+    state.examples = data.examples || [];
+    list.innerHTML = '';
+    $('example-count').textContent = `${state.examples.length} 个`;
+    if (!state.examples.length) {
+      const note = document.createElement('div');
+      note.className = 'empty-note';
+      note.textContent = '没有可用示例。';
+      list.append(note);
+      return;
+    }
+    state.examples.forEach((example) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'example-item';
+      button.dataset.example = example.name;
+      const title = document.createElement('strong');
+      title.textContent =
+        example.title && example.title !== 'Untitled model' ? example.title : example.name;
+      const name = document.createElement('span');
+      name.textContent = example.name;
+      button.append(title, name);
+      button.addEventListener('click', () => loadExample(example.name));
+      list.append(button);
+    });
+  } catch (error) {
+    list.innerHTML = '';
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = `示例读取失败：${error.message}`;
+    list.append(note);
+  }
+}
+
+async function loadExample(name) {
+  try {
+    const data = await fetchJson(`/api/examples/${encodeURIComponent(name)}`);
+    $('source-editor').value = data.source || '';
+    document.querySelectorAll('.example-item').forEach((button) => {
+      button.classList.toggle('active', button.dataset.example === name);
+    });
+    await runSource();
+  } catch (error) {
+    setStatus(`加载示例失败：${error.message}`, 'error');
+    showToast(`加载示例失败：${error.message}`, true);
+  }
+}
+
+async function runSource() {
+  const source = $('source-editor').value.trim();
+  if (!source) {
+    showToast('源码为空，先写一段 Ling 2 或选择一个示例。', true);
+    setStatus('源码为空。', 'error');
+    return;
+  }
+  setStatus('正在编译并构建模型…');
+  $('run-btn').disabled = true;
+  $('run-btn-inline').disabled = true;
+  try {
+    const data = await fetchJson('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source }),
+    });
+    if (!data.ok) {
+      setStatus(errorText(data), 'error');
+      showBuildErrors(data);
+      $('render-status').textContent = '模型未生成。';
+      $('render-status').className = 'inline-status error';
+      return;
+    }
+    state.model = data.model || {};
+    state.modelId = data.id;
+    updateModelPanel(data);
+    await loadMesh(data.id);
+    setStatus(`已构建 ${state.model.name || 'model'} · ${data.id}`, 'ok');
+    setStatusRight(data);
+    $('render-status').textContent = '模型已更新，可以渲染或切换视角。';
+    $('render-status').className = 'inline-status success';
+  } catch (error) {
+    setStatus(`请求失败：${error.message}`, 'error');
+    showToast(`请求失败：${error.message}`, true);
+  } finally {
+    $('run-btn').disabled = false;
+    $('run-btn-inline').disabled = false;
+  }
+}
+
+function setStatusRight(data) {
+  const metrics = data.model?.metrics;
+  if (!metrics) return;
+  const kernel = $('kernel-badge').textContent;
+  $('status-right').textContent = `${kernel} · ${metrics.triangles} tris · ${data.id}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Render panel                                                               */
+/* -------------------------------------------------------------------------- */
+
+function renderParams() {
+  const params = new URLSearchParams();
+  params.set('view', state.currentView);
+  params.set('w', $('render-width').value || '900');
+  params.set('h', $('render-height').value || '675');
+  params.set('material', $('render-material').value);
+  params.set('environment', $('render-environment').value);
+  params.set('color', $('render-color').value);
+  params.set('background', $('render-background').value);
+  params.set('shadow', $('render-shadow').checked ? '1' : '0');
+  params.set('gradient', $('render-gradient').checked ? '1' : '0');
+  return params;
+}
+
+function requireModel() {
+  if (!state.modelId) {
+    showToast('先在左侧运行一个模型。', true);
+    return false;
+  }
+  return true;
+}
+
+async function requestRender(turntable = false) {
+  if (!requireModel()) return;
+  const params = renderParams();
+  if (turntable) {
+    params.set('turntable', '1');
+    params.set('frames', '12');
+  }
+  const status = $('render-status');
+  status.className = 'inline-status';
+  status.textContent = turntable ? '正在渲染 360° 转台…' : '正在渲染…';
+  $('render-btn').disabled = true;
+  $('turntable-btn').disabled = true;
+  try {
+    const response = await fetch(
+      `/api/model/${encodeURIComponent(state.modelId)}/render?${params.toString()}`,
+    );
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(text || `HTTP ${response.status}`);
+    }
+    const blob = await response.blob();
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = URL.createObjectURL(blob);
+    const image = $('render-preview');
+    image.src = state.previewUrl;
+    image.classList.add('visible');
+    status.textContent = turntable ? '360° 转台已生成。' : '渲染完成。';
+    status.className = 'inline-status success';
+  } catch (error) {
+    status.textContent = `渲染失败：${error.message}`;
+    status.className = 'inline-status error';
+  } finally {
+    $('render-btn').disabled = false;
+    $('turntable-btn').disabled = false;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Domestic-model AI panel                                                    */
+/* -------------------------------------------------------------------------- */
+
+const AI_STORAGE_KEY = 'lingmo.ai.settings';
+
+function currentProvider() {
+  return PROVIDERS[$('ai-provider').value] || PROVIDERS.deepseek;
+}
+
+function applyProviderPreset(provider) {
+  const preset = PROVIDERS[provider] || PROVIDERS.deepseek;
+  $('ai-base-url').value = preset.baseUrl;
+  $('ai-model').value = preset.model;
+}
+
+function loadAiSettings() {
+  let saved = {};
+  try {
+    saved = JSON.parse(window.localStorage.getItem(AI_STORAGE_KEY) || '{}');
+  } catch {
+    saved = {};
+  }
+  const provider = PROVIDERS[saved.provider] ? saved.provider : 'deepseek';
+  $('ai-provider').value = provider;
+  const preset = PROVIDERS[provider];
+  $('ai-base-url').value = saved.baseUrl || preset.baseUrl;
+  $('ai-model').value = saved.model || preset.model;
+  $('ai-api-key').value = saved.apiKey || '';
+  $('ai-prompt').value = saved.prompt || '';
+  $('ai-auto-run').checked = saved.autoRun !== false;
+}
+
+function saveAiSettings() {
+  try {
+    window.localStorage.setItem(
+      AI_STORAGE_KEY,
+      JSON.stringify({
+        provider: $('ai-provider').value,
+        baseUrl: $('ai-base-url').value.trim(),
+        model: $('ai-model').value.trim(),
+        apiKey: $('ai-api-key').value,
+        prompt: $('ai-prompt').value,
+        autoRun: $('ai-auto-run').checked,
+      }),
+    );
+  } catch {
+    // Local storage can be unavailable in private/embedded contexts; the UI
+    // still works for the current session.
+  }
+}
+
+function stripCodeFence(text) {
+  const trimmed = text.trim();
+  const fence = trimmed.match(/^```(?:[a-zA-Z0-9_-]+)?\s*\n([\s\S]*?)\n```\s*$/);
+  return fence ? fence[1].trim() : trimmed;
+}
+
+async function ensureManual() {
+  if (state.manual) return state.manual;
+  try {
+    const response = await fetch('/api/manual');
+    if (response.ok) state.manual = await response.text();
+  } catch {
+    state.manual = '';
+  }
+  return state.manual;
+}
+
+async function generateWithAi() {
+  if ($('ai-generate-btn').disabled) return;
+  const baseUrl = $('ai-base-url').value.trim();
+  const model = $('ai-model').value.trim();
+  const prompt = $('ai-prompt').value.trim();
+  if (!baseUrl || !model) {
+    setStatus('AI 需要 Base URL 和模型名。', 'error');
+    showToast('在 AI 助手面板里填写 Base URL 和模型名。', true);
+    return;
+  }
+  if (!prompt) {
+    showToast('先写一句需求，例如“双色桌面充电座”。', true);
+    setStatus('AI 提示词为空。', 'error');
+    return;
+  }
+
+  const button = $('ai-generate-btn');
+  const status = $('ai-status');
+  button.disabled = true;
+  status.className = 'inline-status';
+  status.textContent = `正在调用 ${currentProvider().label} ${model} …`;
+  setStatus('AI 正在生成 Ling 源码…');
+  try {
+    const manual = await ensureManual();
+    const currentSource = $('source-editor').value.trim();
+    const system = [
+      '你是 LingMo 灵模的建模助手。只输出一段可以直接运行的 Ling 2 源码。',
+      '要求：源码必须包含一个 (part "...")，必须是可编译的完整文件；不要输出 Markdown 代码围栏，不要解释，不要写多余文本。',
+      'LingMo 是参数化产品建模引擎，单位是 mm；优先使用标准库与内置操作，避免不存在的操作。',
+      '需要分件颜色/材质时使用 (paint "...") 和 (scene ...)；布尔做在 paint 之前。',
+      '如果需求无法完整建模，先给出可运行的最小版本，并在注释中说明简化。',
+      manual ? `\n以下是当前 Ling / API 手册，请以它为准：\n${manual}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const user = [
+      currentSource ? `当前源码（可修改）：\n${currentSource}` : '',
+      `用户需求：\n${prompt}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const data = await fetchJson('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-LingMo-UI': '1' },
+      body: JSON.stringify({
+        provider: $('ai-provider').value,
+        baseUrl,
+        apiKey: $('ai-api-key').value,
+        model,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    });
+    if (!data.ok) {
+      throw new Error(data.error || 'AI 调用失败。');
+    }
+    const content = stripCodeFence(data.content || '');
+    if (!content) throw new Error('模型返回了空内容。');
+    $('source-editor').value = content;
+    status.textContent = `已生成（${data.model || model}）。`;
+    status.className = 'inline-status success';
+    setStatus('AI 已生成 Ling 源码。', 'ok');
+    if ($('ai-auto-run').checked) {
+      await runSource();
+    }
+  } catch (error) {
+    status.textContent = `AI 失败：${error.message}`;
+    status.className = 'inline-status error';
+    setStatus(`AI 失败：${error.message}`, 'error');
+    showToast(`AI 调用失败：${error.message}`, true);
+  } finally {
+    button.disabled = false;
+    saveAiSettings();
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Wire-up                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function setInspectorTab(tab) {
+  document.querySelectorAll('[data-inspector-tab]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.inspectorTab === tab);
+  });
+  document.querySelectorAll('.inspector-page').forEach((page) => {
+    page.classList.toggle('active', page.id === `inspector-${tab}`);
+  });
+}
+
+function onResize() {
+  const width = viewportElement.clientWidth;
+  const height = viewportElement.clientHeight;
+  if (!width || !height) return;
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+
+async function bootstrap() {
+  resizeObserver.observe(viewportElement);
+  onResize();
+
+  document.querySelectorAll('[data-inspector-tab]').forEach((button) => {
+    button.addEventListener('click', () => setInspectorTab(button.dataset.inspectorTab));
+  });
+  document.querySelectorAll('.viewport-toolbar [data-view]').forEach((button) => {
+    button.addEventListener('click', () => setView(button.dataset.view));
+  });
+
+  $('run-btn').addEventListener('click', runSource);
+  $('run-btn-inline').addEventListener('click', runSource);
+  $('clear-btn').addEventListener('click', () => {
+    $('source-editor').value = '';
+    $('source-editor').focus();
+  });
+  $('toggle-edges').addEventListener('click', (event) => {
+    state.showEdges = !state.showEdges;
+    event.currentTarget.classList.toggle('active', state.showEdges);
+    if (currentEdges) currentEdges.visible = state.showEdges;
+  });
+  $('toggle-rotate').addEventListener('click', (event) => {
+    state.autoRotate = !state.autoRotate;
+    event.currentTarget.classList.toggle('active', state.autoRotate);
+  });
+  $('render-btn').addEventListener('click', () => requestRender(false));
+  $('turntable-btn').addEventListener('click', () => requestRender(true));
+
+  $('ai-provider').addEventListener('change', () => {
+    if ($('ai-provider').value !== 'custom') {
+      applyProviderPreset($('ai-provider').value);
+      saveAiSettings();
+    }
+  });
+  for (const id of [
+    'ai-base-url',
+    'ai-model',
+    'ai-api-key',
+    'ai-prompt',
+    'ai-auto-run',
+    'render-material',
+    'render-environment',
+    'render-color',
+    'render-background',
+    'render-shadow',
+    'render-gradient',
+    'render-width',
+    'render-height',
+  ]) {
+    $(id).addEventListener('change', () => {
+      if (id.startsWith('ai-')) saveAiSettings();
+    });
+  }
+  $('ai-generate-btn').addEventListener('click', generateWithAi);
+  $('ai-clear-btn').addEventListener('click', () => {
+    $('ai-prompt').value = '';
+    $('ai-status').textContent = '尚未调用模型。';
+    $('ai-status').className = 'inline-status';
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      runSource();
+    }
+  });
+
+  loadAiSettings();
+  setInspectorTab('model');
+
+  try {
+    const health = await fetchJson('/api/health');
+    const kernel = health.kernel || 'unknown kernel';
+    $('kernel-badge').textContent = `${health.kernelName || 'kernel'} · v${health.version || '?'}`;
+    $('kernel-badge').title = kernel;
+    setStatus('已连接 LingMo 引擎。', 'ok');
+  } catch (error) {
+    setStatus(`无法连接引擎：${error.message}`, 'error');
+  }
+
+  await loadExamples();
+  if (state.examples.length) {
+    const preferred =
+      state.examples.find((example) => example.name.includes('desk-charger')) || state.examples[0];
+    await loadExample(preferred.name);
+  }
+}
+
+const resizeObserver = new ResizeObserver(onResize);
+
+function animate() {
+  requestAnimationFrame(animate);
+  if (state.autoRotate) turntable.rotation.y += 0.006;
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+bootstrap();
+animate();
