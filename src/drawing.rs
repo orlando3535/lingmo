@@ -18,6 +18,7 @@ const VIEW_MAX_HEIGHT: f64 = 55.0;
 struct View {
     label: &'static str,
     paths: Vec<Vec<[f64; 2]>>,
+    hidden: Vec<Vec<[f64; 2]>>,
     min: [f64; 2],
     max: [f64; 2],
     /// Exact overall extents of the rotated solid in the view plane.
@@ -45,12 +46,15 @@ fn view(
         .solid_bounding_box(&rotated)
         .ok_or_else(|| format!("{label} 视图无法计算包围盒。"))?;
     let dims = [bounds.1[0] - bounds.0[0], bounds.1[1] - bounds.0[1]];
-    let paths = kernel
+    let visible = kernel
         .view_paths(&rotated)
-        .map_err(|error| format!("{label} 视图无法提取轮廓：{}", error.message))?;
+        .map_err(|error| format!("{label} 视图无法提取可见轮廓：{}", error.message))?;
+    let hidden = kernel
+        .hidden_view_paths(&rotated)
+        .map_err(|error| format!("{label} 视图无法提取隐藏线：{}", error.message))?;
     let mut min = [f64::INFINITY; 2];
     let mut max = [f64::NEG_INFINITY; 2];
-    for path in &paths {
+    for path in visible.iter().chain(hidden.iter()) {
         for point in path {
             if !point[0].is_finite() || !point[1].is_finite() {
                 continue;
@@ -66,7 +70,8 @@ fn view(
     }
     Ok(View {
         label,
-        paths,
+        paths: visible,
+        hidden,
         min,
         max,
         dims,
@@ -92,9 +97,9 @@ fn fmt_number(value: f64) -> String {
     format!("{value:.2}")
 }
 
-fn path_data(view: &View, center: [f64; 2], scale: f64) -> String {
+fn path_data(paths: &[Vec<[f64; 2]>], view: &View, center: [f64; 2], scale: f64) -> String {
     let mut out = String::new();
-    for path in &view.paths {
+    for path in paths {
         let mut first = true;
         for point in path {
             let x = center[0] + (point[0] - view.min[0] - view.width() / 2.0) * scale;
@@ -184,6 +189,7 @@ pub fn drawing_svg(
     let front = view(kernel, solid, "FRONT", [-90.0, 0.0, 0.0])?;
     let right = view(kernel, solid, "RIGHT", [0.0, -90.0, -90.0])?;
     let views = [&top, &front, &right];
+    let has_hidden = views.iter().any(|view| !view.hidden.is_empty());
     let max_width = views
         .iter()
         .map(|view| view.dims[0])
@@ -211,6 +217,7 @@ pub fn drawing_svg(
         out,
         "<style>\
          .outline{{fill:none;stroke:#111827;stroke-width:0.35;stroke-linecap:round;stroke-linejoin:round}}\
+         .hidden{{fill:none;stroke:#6b7280;stroke-width:0.18;stroke-dasharray:2.4 1.4;stroke-linecap:round;stroke-linejoin:round}}\
          .dim{{fill:none;stroke:#4b5563;stroke-width:0.16}}\
          .text{{fill:#111827;font-family:'Segoe UI','Noto Sans SC',sans-serif;font-size:3px}}\
          .small{{fill:#374151;font-family:'Segoe UI','Noto Sans SC',sans-serif;font-size:2.25px}}\
@@ -224,9 +231,14 @@ pub fn drawing_svg(
         out,
         "<rect class=\"border\" x=\"8\" y=\"8\" width=\"404\" height=\"281\"/>"
     );
+    let outline_note = if has_hidden {
+        "VISIBLE + HIDDEN HLR OUTLINES"
+    } else {
+        "VISIBLE HLR OUTLINES"
+    };
     let _ = writeln!(
         out,
-        "<text class=\"small\" x=\"12\" y=\"15\">LINGMO ENGINEERING DRAWING · VISIBLE HLR OUTLINES · CURVES DISCRETIZED · UNITS mm</text>"
+        "<text class=\"small\" x=\"12\" y=\"15\">LINGMO ENGINEERING DRAWING · {outline_note} · CURVES DISCRETIZED · UNITS mm</text>"
     );
 
     let placements = [
@@ -241,10 +253,17 @@ pub fn drawing_svg(
         let right_x = center[0] + half_w;
         let top_y = center[1] - half_h;
         let bottom_y = center[1] + half_h;
+        if !view.hidden.is_empty() {
+            let _ = writeln!(
+                out,
+                "<path class=\"hidden\" d=\"{}\"/>",
+                path_data(&view.hidden, view, center, scale)
+            );
+        }
         let _ = writeln!(
             out,
             "<path class=\"outline\" d=\"{}\"/>",
-            path_data(view, center, scale)
+            path_data(&view.paths, view, center, scale)
         );
         let _ = writeln!(
             out,
@@ -292,7 +311,10 @@ pub fn drawing_svg(
         out,
         "<text class=\"small\" x=\"274\" y=\"269\">UNITS: mm · THIRD-ANGLE PROJECTION</text>"
     );
-    let _ = writeln!(out, "<text class=\"small\" x=\"274\" y=\"274\">VISIBLE HLR OUTLINES · CURVES DISCRETIZED</text>");
+    let _ = writeln!(
+        out,
+        "<text class=\"small\" x=\"274\" y=\"274\">{outline_note} · CURVES DISCRETIZED</text>"
+    );
     let _ = writeln!(
         out,
         "<text class=\"small\" x=\"274\" y=\"279\">KERNEL: {} · LINGMO {}</text>",

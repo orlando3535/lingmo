@@ -1940,6 +1940,51 @@ rust::Vec<double> hlr_paths(const TopoDS_Solid& shape) {
     return out;
 }
 
+rust::Vec<double> hlr_hidden_paths(const TopoDS_Solid& shape) {
+    rust::Vec<double> out;
+    try {
+        Handle(HLRBRep_Algo) hlr = new HLRBRep_Algo();
+        hlr->Add(shape);
+        gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
+        HLRAlgo_Projector projector(axes);
+        hlr->Projector(projector);
+        hlr->Update();
+        hlr->Hide();
+        HLRBRep_HLRToShape extracted(hlr);
+
+        TopoDS_Shape outline = extracted.OutLineHCompound();
+        if (!outline.IsNull()) BRepLib::BuildCurves3d(outline);
+        TopoDS_Shape sharp = extracted.HCompound();
+        if (!sharp.IsNull()) BRepLib::BuildCurves3d(sharp);
+
+        TopoDS_Compound hidden;
+        BRep_Builder builder;
+        builder.MakeCompound(hidden);
+        if (!outline.IsNull()) builder.Add(hidden, outline);
+        if (!sharp.IsNull()) builder.Add(hidden, sharp);
+
+        bool any = false;
+        for (TopExp_Explorer ex(hidden, TopAbs_EDGE); ex.More(); ex.Next()) {
+            TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+            if (BRep_Tool::Degenerated(edge)) continue;
+            BRepAdaptor_Curve curve(edge);
+            GCPnts_TangentialDeflection approx(curve, 0.15, 0.1);
+            int count = approx.NbPoints();
+            if (count < 2) continue;
+            if (any) out.push_back(std::numeric_limits<double>::quiet_NaN());
+            for (int i = 1; i <= count; ++i) {
+                gp_Pnt p = approx.Value(i);
+                out.push_back(p.X());
+                out.push_back(p.Y());
+            }
+            any = true;
+        }
+    } catch (const Standard_Failure& e) {
+        throw std::runtime_error(e.what());
+    }
+    return out;
+}
+
 std::unique_ptr<TopoDS_Solid> extrude_face(
     const TopoDS_Face& face, double vx, double vy, double vz)
 {

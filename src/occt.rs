@@ -1670,6 +1670,37 @@ impl Kernel for OcctKernel {
         Ok(paths)
     }
 
+    fn hidden_view_paths(&self, solid: &SolidShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let _guard = lock_occt();
+        let solids = solids_from(solid)?;
+        let mut paths = Vec::new();
+        for solid in solids {
+            let flat = solid.hlr_hidden_paths().map_err(cadrum_error)?;
+            let mut current = Vec::new();
+            let mut index = 0;
+            while index < flat.len() {
+                if flat[index].is_nan() {
+                    if current.len() >= 2 {
+                        paths.push(std::mem::take(&mut current));
+                    } else {
+                        current.clear();
+                    }
+                    index += 1;
+                    continue;
+                }
+                if index + 1 >= flat.len() {
+                    break;
+                }
+                current.push([flat[index], flat[index + 1]]);
+                index += 2;
+            }
+            if current.len() >= 2 {
+                paths.push(current);
+            }
+        }
+        Ok(paths)
+    }
+
     fn fillet_solid(
         &self,
         shape: &SolidShape,

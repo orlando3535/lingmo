@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.21.0）
+# Ling 语言规范（Ling 2 / LingMo v0.22.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -169,7 +169,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
-- 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；只含 HLR 可见轮廓，曲线在 SVG 中离散化，不含隐藏线、剖视或 GD&T。
+- 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化，不含剖视或 GD&T。
 - OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID 和迭代索引，暂不支持按名称拾取。
 
 ### 数学
@@ -262,4 +262,4 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 精度为网格近似；圆/球用分段近似。
 - 不支持读取任意路径的库。
 
-路线图：B-rep / STEP 后端（Kernel ABI 已落地）、字节码执行后端（已落地）、泛型/ADT 类型系统、递归函数与一等函数、装配体与多色、草图约束、工程图（已有可见轮廓三视图）与标注、MCP 会话持久化、更多标准组件。
+路线图：B-rep / STEP 后端（Kernel ABI 已落地）、字节码执行后端（已落地）、泛型/ADT 类型系统、递归函数与一等函数、装配体与多色、草图约束、工程图（已有带隐藏线的三视图）与标注、MCP 会话持久化、更多标准组件。

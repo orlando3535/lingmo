@@ -618,6 +618,15 @@ fn occt_drawing_export_uses_hlr_outlines() {
         .expect("OCCT flange drawing");
     assert!(svg.contains("class=\"outline\""));
     assert!(svg.contains("80.00"));
+
+    let drilled =
+        build("(part \"drilled\" (subtract (box [40 30 10]) (cylinder :h 14 :r 5 :center true)))");
+    let svg = lingmo::drawing::drawing_svg(e.kernel(), &drilled.solid, "drilled", &drilled.params)
+        .expect("OCCT hidden-line drawing");
+    assert!(
+        svg.contains("class=\"hidden\""),
+        "drilled part should include hidden HLR lines"
+    );
 }
 
 #[test]

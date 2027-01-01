@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.21.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.22.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -104,7 +104,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```
 
 ### `GET /api/model/<id>/export?format=stl|obj|step|svg`
-返回二进制 STL、文本 OBJ、STEP B-rep 或可见 HLR 轮廓三视图工程图 SVG；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`。`svg` 是 A4 横向图框 + 标题栏 + 三视图尺寸 + 参数公差表；曲线在 SVG 中离散化，不含隐藏线/GD&T。
+返回二进制 STL、文本 OBJ、STEP B-rep 或三视图工程图 SVG；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`。`svg` 是 A4 横向图框 + 标题栏 + 三视图尺寸 + 参数公差表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化，不含剖视/GD&T。
 
 ### 无 Web UI
 引擎不提供静态页面。`GET /` 返回 404，并说明请使用 `/api/*`、CLI 或 MCP。

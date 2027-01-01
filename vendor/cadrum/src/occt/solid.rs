@@ -160,6 +160,11 @@ impl Solid {
 		ffi::hlr_paths(&self.inner).map_err(|e| Error::Project(e.what().into()))
 	}
 
+	/// Hidden HLR outline/sharp edges with NaN-separated open polylines.
+	pub fn hlr_hidden_paths(&self) -> Result<Vec<f64>, Error> {
+		ffi::hlr_hidden_paths(&self.inner).map_err(|e| Error::Project(e.what().into()))
+	}
+
 	/// Collect solids into the `std::vector` the multi-solid FFI calls take (shallow handle copies).
 	pub(super) fn to_ffi<'a>(solids: impl IntoIterator<Item = &'a Solid>) -> cxx::UniquePtr<cxx::CxxVector<ffi::TopoDS_Solid>> {
 		let mut vec = ffi::shape_vec_new();

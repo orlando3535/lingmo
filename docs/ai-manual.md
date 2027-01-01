@@ -219,7 +219,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - CLI：`lingmo export examples\flange.ling --format svg --out out\flange-drawing.svg`
 - MCP：`ling_export` 的 `format` 用 `"svg"`；HTTP：`/api/model/<id>/export?format=svg`。
 - 输出 A4 横向图框、标题栏、TOP/FRONT/RIGHT 三视图、投影总尺寸和参数公差表；尺寸单位 mm。
-- 只绘制内核 HLR 的可见轮廓，曲线在 SVG 中离散化；没有隐藏线、剖视图、GD&T 或尺寸链，不应把它当作完整制造图。
+- OCCT 绘制 HLR 可见轮廓和虚线隐藏线，Manifold 只绘制可见轮廓；曲线在 SVG 中离散化；没有剖视图、GD&T 或尺寸链，不应把它当作完整制造图。
 - 命令行等价：
   ```powershell
   lingmo turntable model.ling --frames 12 --elevation 20 --out out\360.png --frames-dir out\360-frames

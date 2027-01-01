@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.21.0）**：Ling 2 编译器、功能图字节码 VM、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合、可见轮廓三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.22.0）**：Ling 2 编译器、功能图字节码 VM、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合、带虚线隐藏线的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
 
 ---
 
@@ -68,7 +68,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 | **Manifold 回退内核** | 网格 CSG、Minkowski 倒圆/倒角/抽壳、截面偏移；无需 OCCT 链接即可工作 |
 | **机械特征** | `hole` 盲孔/通孔/沉孔、简化 `thread`、独立 `loft`、3D 折线路径 `sweep`、`pattern`/`ring`，以及单点/单轴 `mate` 装配对齐 |
 | **计算机辅助反馈** | 纯 Rust 软件光栅化、四视图 `sheet`、360° 转台、透明背景渲染；不需要浏览器或 GPU |
-| **工程图导出** | 基于内核 HLR 可见轮廓的 TOP/FRONT/RIGHT 三视图 SVG：A4 横向图框、标题栏、投影尺寸、参数公差表；曲线在 SVG 中离散化 |
+| **工程图导出** | 基于内核 HLR 的 TOP/FRONT/RIGHT 三视图 SVG：A4 横向图框、标题栏、投影尺寸、参数公差表；OCCT 同时输出虚线隐藏线，曲线在 SVG 中离散化 |
 | **产品重建技能** | `product-360-reconstruct`：照片/视频抽帧、尺度判断、Ling 建模、对照视角、转台导出 |
 | **可复现与安全** | 结果 `id` 由源码/参数/依赖/颜色决定；`use` 路径白名单；MCP 导出只写 `out/` |
 | **工程接口** | 无头 HTTP API、MCP stdio、Python/Node 冒烟脚本、可插拔 Kernel ABI、标准组件库 |
@@ -117,7 +117,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 - **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、透明背景 `--transparent`，以及 `sheet` 四视图。
 - **照片 / 视频重建技能**：`product-360-reconstruct` 把「看图/看视频 → 精准建模 → 预测整圈 360°」固化成可复用的 agent 技能；带抽帧、网格、参考对比、转台 GIF 工具脚本。
 - **无头引擎**：核心是库 + CLI + MCP；`lingmo serve` 仅提供**无 Web UI** 的程序化 HTTP API。界面不是引擎的一部分。
-- **导出**：二进制 STL、OBJ（含法线）、可见轮廓三视图 **SVG 工程图**；在 OCCT 内核下还可导出 **STEP AP214/AP203 实体**（B-rep，非网格）。工程图曲线在 SVG 中按内核轮廓离散化，不是隐藏线/GD&T 完整图。 
+- **导出**：二进制 STL、OBJ（含法线）、三视图 **SVG 工程图**（OCCT 含虚线隐藏线，Manifold 只含可见轮廓）；在 OCCT 内核下还可导出 **STEP AP214/AP203 实体**（B-rep，非网格）。工程图曲线在 SVG 中按内核轮廓离散化，还没有剖视图/GD&T。
 - **可复现**：结果 `id` 由源码、参数、依赖和颜色决定；`geometryHash` 标识网格。
 - **安全加载**：`use` 只能读取允许目录；MCP 导出只写入 `out/`。
 
@@ -284,7 +284,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.21.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.21.0/lingmo-v0.21.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.22.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.22.0/lingmo-v0.22.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
@@ -347,7 +347,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 | [cup.ling](examples/cup.ling) | 圆柱、抽壳式内腔、`ring` 圆周侧孔 |
 | [gear.ling](examples/gear.ling) | 圆周阵列齿形、中心孔、参数化 |
 | [flange.ling](examples/flange.ling) | `use "mech"`、机械零件库、`:tol` 公差元数据、圆周螺栓孔 |
-| [flange-drawing.svg](docs/assets/flange-drawing.svg) | 工程图导出示例：TOP/FRONT/RIGHT 三视图、总体尺寸、参数公差表 |
+| [flange-drawing.svg](docs/assets/flange-drawing.svg) | 工程图导出示例：TOP/FRONT/RIGHT 三视图、虚线隐藏线、总体尺寸、参数公差表 |
 
 渲染图在 `docs/assets/` 下：
 
@@ -403,7 +403,7 @@ Ling 源码 / params
 - `src/model.rs`：`Engine`、构建管线、指标、哈希、错误格式化
 - `src/render.rs`：软件渲染 + PNG
 - `src/export.rs`：STL / OBJ
-- `src/drawing.rs`：HLR 可见轮廓三视图工程图 SVG（A4、标题栏、尺寸、参数公差表）
+- `src/drawing.rs`：HLR 可见/隐藏轮廓三视图工程图 SVG（A4、标题栏、尺寸、参数公差表）
 - `src/server.rs`：无头 HTTP API 服务端（tiny_http，无 Web UI）
 - `src/mcp.rs`：MCP stdio 服务器与会话状态
 - `src/store.rs`：HTTP 模型 LRU 缓存
@@ -419,20 +419,20 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.21.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.22.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔与 `thread` 内螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread` 是简化三角牙型 B-rep 内螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID 和迭代索引，名称选择暂未实现。
 - **2D 截面**：`slice` 产生 OCCT 原生截面（Face，包含孔），可 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer` 都已走原生 OCCT 路径（截面挤出临时棱柱 → 3D 操作 → 重新切片为原生 Face）。`offset` 的 `round`/`miter`/`bevel`/`square` 四种 join 都走原生 OCCT（round=Arc、miter=Intersection，bevel/square 在 miter 面上用 `BRepFilletAPI_MakeFillet2d` 倒角；`:seg`/`:miter` 不生效）；2D `hull` 仍未原生。BRepFillet2d 只处理直线和圆弧边界，含 B-spline 边界的原生截面 bevel/square 可能返回错误。
 - 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 Manifold 的网格 CSG/Minkowski 形态学倒圆时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
-- 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、多色装配、文字实体；工程图目前是可见 HLR 轮廓三视图 SVG，尚无隐藏线、剖视图、GD&T、尺寸链与自动公差标注；参数公差以表格形式出现在图中，尚未做尺寸链分析；没有 Blender 那样的通用建模/雕刻/动画能力。
+- 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、多色装配、文字实体；工程图目前是带虚线隐藏线的 HLR 三视图 SVG，尚无剖视图、GD&T、尺寸链与自动公差标注；Manifold 工程的工程图不含隐藏线；参数公差以表格形式出现，尚未做尺寸链分析；没有 Blender 那样的通用建模/雕刻/动画能力。
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
 - 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现，但泛型组件、代数数据类型、用户自定义函数值与闭包仍未实现。
 - 组件递归在 Ling 2 中被明确拒绝（`RECURSION_UNSUPPORTED`；功能图是 DAG）；一等函数/闭包值未实现。
-- 机械精细建模需要按名称拾取、倒角特征库、完整装配图/多约束求解、隐藏线/剖视/GD&T 工程图和尺寸链；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
+- 机械精细建模需要按名称拾取、倒角特征库、完整装配图/多约束求解、剖视/GD&T 工程图和尺寸链；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 <a id="roadmap"></a>
 
@@ -444,9 +444,9 @@ v0.21.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 2. **机械特征库**：已新增 `lib/mech.ling`（法兰、阶梯轴、带法兰套筒、隔套、垫圈）；继续补键槽、轴承位、卡簧、倒角标注等参数化特征（优先在 OCCT 后端实现精确特征）。
 3. **泛型/ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件、代数数据类型、用户自定义函数值与闭包。
 4. **一等函数/递归与运行时层**：在字节码 VM 之上增加闭包、递归环境与更多优化。
-5. 完整装配图、实例、多约束求解、多色材质、尺寸链与隐藏线/剖视/GD&T 工程图（已有 `mate` 对齐原语和可见轮廓三视图 SVG）。
+5. 完整装配图、实例、多约束求解、多色材质、尺寸链与剖视/GD&T 工程图（已有 `mate` 对齐原语和带隐藏线的三视图 SVG）。
 6. 标准组件库扩展（外壳螺钉柱、铰链、卡扣、接口开孔）。
-7. 更强的视觉反馈（隐藏线/剖视工程图、GD&T 标注、爆炸图）。
+7. 更强的视觉反馈（剖视工程图、GD&T 标注、爆炸图）。
 
 ---
 

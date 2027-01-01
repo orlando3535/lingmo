@@ -127,6 +127,7 @@ mod ffi_bridge {
 		fn face_wire_count(face: &TopoDS_Face) -> u32;
 		fn project_face(solid: &TopoDS_Solid) -> Result<UniquePtr<TopoDS_Face>>;
 		fn hlr_paths(solid: &TopoDS_Solid) -> Result<Vec<f64>>;
+		fn hlr_hidden_paths(solid: &TopoDS_Solid) -> Result<Vec<f64>>;
 		fn extrude_face(face: &TopoDS_Face, vx: f64, vy: f64, vz: f64) -> Result<UniquePtr<TopoDS_Solid>>;
 		fn revolve_face(face: &TopoDS_Face, ox: f64, oy: f64, oz: f64, dx: f64, dy: f64, dz: f64, angle: f64) -> Result<UniquePtr<TopoDS_Solid>>;
 

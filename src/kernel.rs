@@ -268,6 +268,13 @@ pub trait Kernel: Send + Sync {
         )
     }
 
+    /// Export hidden HLR lines for a solid view. Backends without hidden-line
+    /// extraction return an empty list.
+    fn hidden_view_paths(&self, solid: &SolidShape) -> Result<Vec<Vec<[f64; 2]>>, KernelError> {
+        let _ = solid;
+        Ok(Vec::new())
+    }
+
     fn fillet_solid(&self, shape: &SolidShape, r: f64, seg: i32)
         -> Result<SolidShape, KernelError>;
 

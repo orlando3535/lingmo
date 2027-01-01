@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0 — Hidden HLR lines in engineering drawings
+
+- Added hidden-line HLR export in vendored cadrum (`hlr_hidden_paths` using `OutLineHCompound`/`HCompound`) and `Kernel::hidden_view_paths`.
+- Drawing SVG now renders hidden edges as dashed gray lines behind visible outlines; the title block switches between visible-only and visible+hidden notes.
+- OCCT drawings include hidden lines; Manifold drawings remain visible-only because its projector has no hidden-line extraction.
+- Added an OCCT assertion that a drilled box drawing contains hidden lines. `BRepFillet2d`-agnostic vector drawing behavior is unchanged.
+- Tests: 54 (31 default-engine + 22 OCCT + 1 bytecode).
+- Still open: native 2D hull, named topology selection, full assembly graph/multi-constraint solver, sections/GD&T/dimension chains, more mechanical features, language generics/ADT and first-class functions/recursion.
+
 ## 0.21.0 — Native OCCT 2D bevel and square offsets
 
 - Extended the vendored OCCT face offset to support bevel (join 3) and square (join 4) joins on planar sections: build the mitered offset face, then chamfer selected contour corners with `BRepFilletAPI_MakeFillet2d`.
