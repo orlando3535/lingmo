@@ -21,7 +21,7 @@ Open-source, AI-native product modeling: Ling 2 language · OCCT B-rep / Manifol
 
 </div>
 
-> **Current stage (v0.26.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
+> **Current stage (v0.27.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, MCP/HTTP/CLI, headless rendering, STEP I/O, standard components with `:tol` metadata, a mechanical parts library, point/axis `mate` assembly alignment, SVG engineering drawings with visible and dashed hidden HLR lines, native OCCT 2D bevel/square section offsets and the 360° photo/video reconstruction skill are usable. LingMo is not a complete replacement for high-end CAD; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -38,7 +38,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 | Capability | What you get |
 |---|---|
 | **AI-native interfaces** | MCP, CLI and headless HTTP; every build returns metrics, PNG views and structured errors |
-| **Ling language** | S-expressions, parameterized components, `use` libraries, runtime-tagged ADTs (`datatype`/`match`), `defun`/`lambda`/`apply` first-class functions with self-recursion, lazy `if`, `assert`, Length/Angle units and compile-time dimension checks |
+| **Ling language** | S-expressions, parameterized components, `use` libraries, runtime-tagged ADTs (`datatype`/`match`), `defun`/`lambda`/`apply` first-class functions, closures and self/mutual recursion, lazy `if`, `assert`, Length/Angle units and compile-time dimension checks |
 | **Bytecode execution** | Feature-graph IR is lowered to per-node bytecode; shared nodes use content-addressed caching for incremental rebuilds |
 | **OCCT B-rep kernel** | Exact primitives, booleans, fillet/chamfer, shell, native 2D sections, HLR projection, STEP I/O, hull and mechanical features |
 | **Manifold fallback** | Mesh CSG, Minkowski fillet/chamfer/shell and section offsets without linking OCCT |
@@ -129,7 +129,7 @@ Prebuilt Windows x64 binaries are published on [GitHub Releases](https://github.
 |---|---|---|---|
 | ![phone-stand](docs/assets/phone-stand.png) | ![gear](docs/assets/gear.png) | ![enclosure](docs/assets/enclosure.png) | ![flange](docs/assets/flange.png) |
 
-Example engineering drawing: [docs/assets/flange-drawing.svg](docs/assets/flange-drawing.svg). The [ADT example](examples/adt.ling) covers `datatype` constructors and `match`; the [functions example](examples/functions.ling) covers recursion and first-class function values, and the [lambda example](examples/lambdas.ling) covers anonymous functions passed as values.
+Example engineering drawing: [docs/assets/flange-drawing.svg](docs/assets/flange-drawing.svg). The [ADT example](examples/adt.ling) covers `datatype` constructors and `match`; the [functions example](examples/functions.ling) covers recursion and first-class function values, the [lambda example](examples/lambdas.ling) covers anonymous functions passed as values, and the [closure example](examples/closures.ling) returns a closure that captures a function parameter.
 
 ## Architecture
 
@@ -156,7 +156,7 @@ mesh + metrics + geometry hash → renderer / exporters / HTTP / MCP / CLI
 - `thread` is a simplified triangular B-rep internal thread, not an ISO tolerance-certified thread.
 - Topology selection supports direction, normal, nearest point, ID and index; named selection is not implemented.
 - No full assembly graph or multi-constraint solver (only a point/axis `mate` alignment primitive), sketch constraints or multi-colour assemblies. Engineering drawing export is a three-view HLR SVG: OCCT adds dashed hidden lines, Manifold only has visible outlines; no sections, GD&T, dimension chains or automatic tolerance placement. `:tol` appears in a parameter table.
-- Runtime-tagged ADT variants, `datatype` constructors, `match`, top-level first-class function values, anonymous `lambda`, direct recursion and block-level mutual/forward recursion are implemented. Generics/static type parameters, arbitrary-depth closures and further bytecode optimizations are still on the roadmap.
+- Runtime-tagged ADT variants, `datatype` constructors, `match`, top-level first-class function values, anonymous `lambda`, closures (including nested closures), direct recursion and block-level mutual/forward recursion are implemented. Generics/static type parameters and further bytecode optimizations are still on the roadmap.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and the Chinese [Current limits](./README.md#limits) for details.
 

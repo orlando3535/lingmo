@@ -373,6 +373,7 @@ fn infer_node(node: &Node, ctx: &mut InferCtx) -> Result<Option<DimExpr>, LingEr
         NodeKind::Seq { second, .. } => Ok(ctx.dim(*second)),
         NodeKind::Param(_)
         | NodeKind::FunctionRef(_)
+        | NodeKind::Closure { .. }
         | NodeKind::Call { .. }
         | NodeKind::Apply { .. } => Ok(Some(DimExpr::Any)),
     }

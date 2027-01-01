@@ -19,6 +19,10 @@ enum Instr {
     },
     PushParam(usize),
     PushFunction(usize),
+    MakeClosure {
+        function: usize,
+        capture_count: usize,
+    },
     CallUser {
         function: usize,
         argc: usize,
@@ -137,12 +141,22 @@ impl<'a> BytecodeEvaluator<'a> {
                     self.stack.push(value);
                 }
                 Instr::PushFunction(function) => {
-                    self.stack.push(Value::Function(function));
+                    self.stack.push(Value::Function {
+                        function,
+                        captures: Vec::new(),
+                    });
+                }
+                Instr::MakeClosure {
+                    function,
+                    capture_count,
+                } => {
+                    let captures = self.pop_args(capture_count)?;
+                    self.stack.push(Value::Function { function, captures });
                 }
                 Instr::CallUser { function, argc } => {
                     let args = self.pop_args(argc)?;
                     let loc = self.current_loc()?;
-                    let value = self.call_function(function, args, &loc)?;
+                    let value = self.call_function(function, args, Vec::new(), &loc)?;
                     self.stack.push(value);
                 }
                 Instr::ApplyUser { argc } => {
@@ -150,7 +164,9 @@ impl<'a> BytecodeEvaluator<'a> {
                     let loc = self.current_loc()?;
                     let callee = self.pop_value()?;
                     let value = match callee {
-                        Value::Function(function) => self.call_function(function, args, &loc)?,
+                        Value::Function { function, captures } => {
+                            self.call_function(function, args, captures, &loc)?
+                        }
                         other => {
                             return Err(LingError::new(
                                 "NOT_CALLABLE",
@@ -282,6 +298,7 @@ impl<'a> BytecodeEvaluator<'a> {
         &mut self,
         function: usize,
         args: Vec<Value>,
+        captures: Vec<Value>,
         loc: &Loc,
     ) -> Result<Value, LingError> {
         let Some(def) = self.program.functions.get(function) else {
@@ -303,6 +320,18 @@ impl<'a> BytecodeEvaluator<'a> {
             )
             .with_loc(loc.clone()));
         }
+        if captures.len() != def.capture_count {
+            return Err(LingError::new(
+                "FUNCTION_ARITY",
+                format!(
+                    "函数 '{}' 的闭包捕获数量不一致（期望 {}，收到 {}）。",
+                    def.name,
+                    def.capture_count,
+                    captures.len()
+                ),
+            )
+            .with_loc(loc.clone()));
+        }
         if self.depth >= MAX_FUNCTION_DEPTH {
             return Err(LingError::new(
                 "RECURSION_LIMIT",
@@ -311,11 +340,13 @@ impl<'a> BytecodeEvaluator<'a> {
             .with_hint("检查递归基例，或减少函数调用深度。")
             .with_loc(loc.clone()));
         }
+        let mut params = args;
+        params.extend(captures);
         let mut nested = BytecodeEvaluator::new_with_params(
             self.program,
             self.cache,
             self.kernel,
-            args,
+            params,
             self.depth + 1,
         );
         let result = nested.eval(def.body);
@@ -418,6 +449,19 @@ fn compile(program: &Program) -> (Vec<Instr>, Vec<usize>) {
             }
             NodeKind::FunctionRef(function) => {
                 code.push(Instr::PushFunction(*function));
+                code.push(Instr::Return);
+            }
+            NodeKind::Closure { function, captures } => {
+                for capture in captures {
+                    match capture {
+                        Some(source) => code.push(Instr::CallNode(*source)),
+                        None => code.push(Instr::PushNull),
+                    }
+                }
+                code.push(Instr::MakeClosure {
+                    function: *function,
+                    capture_count: captures.len(),
+                });
                 code.push(Instr::Return);
             }
             NodeKind::Call { function, args } => {

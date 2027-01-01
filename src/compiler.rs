@@ -21,6 +21,7 @@ enum ScopeKind {
     Root,
     Part,
     Component,
+    Function,
 }
 
 #[derive(Clone)]
@@ -33,14 +34,26 @@ struct Scope {
     vars: HashMap<String, Binding>,
     parent: Option<ScopeRef>,
     kind: ScopeKind,
+    /// Lexical function-frame ID; child scopes inherit it and a new function
+    /// body gets a fresh ID. Used to identify values that a closure must capture.
+    frame_id: usize,
 }
 
-fn new_scope(parent: Option<ScopeRef>, kind: ScopeKind) -> ScopeRef {
+fn new_scope_with_frame(parent: Option<ScopeRef>, kind: ScopeKind, frame_id: usize) -> ScopeRef {
     Rc::new(RefCell::new(Scope {
         vars: HashMap::new(),
         parent,
         kind,
+        frame_id,
     }))
+}
+
+fn new_scope(parent: Option<ScopeRef>, kind: ScopeKind) -> ScopeRef {
+    let frame_id = parent
+        .as_ref()
+        .map(|scope| scope.borrow().frame_id)
+        .unwrap_or(0);
+    new_scope_with_frame(parent, kind, frame_id)
 }
 
 fn scope_define(scope: &ScopeRef, name: impl Into<String>, binding: Binding) {
@@ -143,9 +156,8 @@ pub struct Compiler<'a> {
     function_names: HashMap<String, usize>,
     /// Function IDs whose bodies have actually been compiled.
     compiled_functions: HashSet<usize>,
-    /// Non-zero while compiling a defun/lambda body; nested lambdas would
-    /// need a closure environment, which this VM does not have yet.
-    function_body_depth: usize,
+    /// Next lexical function-frame ID used when compiling a defun/lambda body.
+    next_frame_id: usize,
 }
 
 impl<'a> Compiler<'a> {
@@ -168,7 +180,7 @@ impl<'a> Compiler<'a> {
             functions: Vec::new(),
             function_names: HashMap::new(),
             compiled_functions: HashSet::new(),
-            function_body_depth: 0,
+            next_frame_id: 0,
         };
         compiler.file_stack.push(root_file.to_path_buf());
         let root_scope = new_scope(None, ScopeKind::Root);
@@ -221,9 +233,10 @@ impl<'a> Compiler<'a> {
                 .unwrap_or(true)
         };
         match kind {
-            NodeKind::Const(value) => !matches!(value, Value::Function(_)),
+            NodeKind::Const(value) => !matches!(value, Value::Function { .. }),
             NodeKind::Param(_)
             | NodeKind::FunctionRef(_)
+            | NodeKind::Closure { .. }
             | NodeKind::Call { .. }
             | NodeKind::Apply { .. } => false,
             NodeKind::Vector(items) => items.iter().all(child_cacheable),
@@ -398,7 +411,7 @@ impl<'a> Compiler<'a> {
                 Value::Vector(_) => Type::Vector,
                 Value::Solid(_) => Type::Solid,
                 Value::Section(_) => Type::Section,
-                Value::Function(_) => Type::Any,
+                Value::Function { .. } => Type::Any,
                 Value::Null => Type::Null,
             },
             NodeKind::Vector(_) => Type::Vector,
@@ -420,6 +433,7 @@ impl<'a> Compiler<'a> {
             }
             NodeKind::Param(_)
             | NodeKind::FunctionRef(_)
+            | NodeKind::Closure { .. }
             | NodeKind::Call { .. }
             | NodeKind::Apply { .. } => Type::Any,
         }
@@ -840,6 +854,87 @@ impl<'a> Compiler<'a> {
         Ok(self.add_node(NodeKind::Apply { callee, args }, &node.loc))
     }
 
+    fn collect_frame_bindings(&self, scope: &ScopeRef) -> Vec<(String, NodeId)> {
+        let frame_id = scope.borrow().frame_id;
+        let mut seen = HashSet::new();
+        let mut entries = Vec::new();
+        let mut cursor = Some(scope.clone());
+        while let Some(current) = cursor {
+            let borrowed = current.borrow();
+            if borrowed.frame_id != frame_id {
+                break;
+            }
+            for (name, binding) in &borrowed.vars {
+                if let Binding::Value(node) = binding {
+                    if seen.insert(name.clone()) {
+                        entries.push((name.clone(), *node));
+                    }
+                }
+            }
+            cursor = borrowed.parent.clone();
+        }
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries
+    }
+
+    fn used_capture_slots(
+        &self,
+        root: NodeId,
+        arity: usize,
+        capture_count: usize,
+    ) -> HashSet<usize> {
+        let mut used = HashSet::new();
+        let mut visited = HashSet::new();
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let node = &self.nodes[id.index()];
+            match &node.kind {
+                NodeKind::Vector(items) => stack.extend(items.iter().copied()),
+                NodeKind::Op { pos, kw, .. } => {
+                    stack.extend(pos.iter().copied());
+                    stack.extend(kw.iter().map(|(_, id)| *id));
+                }
+                NodeKind::Select { cond, then, else_ } => {
+                    stack.push(*cond);
+                    stack.push(*then);
+                    if let Some(otherwise) = else_ {
+                        stack.push(*otherwise);
+                    }
+                }
+                NodeKind::Assert { cond, message } => {
+                    stack.push(*cond);
+                    if let Some(message) = message {
+                        stack.push(*message);
+                    }
+                }
+                NodeKind::Seq { first, second } => {
+                    stack.push(*first);
+                    stack.push(*second);
+                }
+                NodeKind::Param(index) if *index >= arity && *index < arity + capture_count => {
+                    used.insert(*index - arity);
+                }
+                NodeKind::Closure { captures, .. } => {
+                    for capture in captures {
+                        if let Some(source) = capture {
+                            stack.push(*source);
+                        }
+                    }
+                }
+                NodeKind::Call { args, .. } => stack.extend(args.iter().copied()),
+                NodeKind::Apply { callee, args } => {
+                    stack.push(*callee);
+                    stack.extend(args.iter().copied());
+                }
+                NodeKind::Const(_) | NodeKind::FunctionRef(_) | NodeKind::Param(_) => {}
+            }
+        }
+        used
+    }
+
     fn compile_lambda(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
         let items = node.list().unwrap_or(&[]);
         if items.len() < 3 {
@@ -847,14 +942,6 @@ impl<'a> Compiler<'a> {
                 "LAMBDA_SYNTAX",
                 "lambda 的写法是 (lambda (参数...) 函数体...)，至少需要一个函数体表达式。",
             )
-            .with_loc(node.loc.clone()));
-        }
-        if self.function_body_depth > 0 {
-            return Err(LingError::new(
-                "CLOSURE_UNSUPPORTED",
-                "函数体内不能定义 lambda（当前运行时还没有闭包环境）。",
-            )
-            .with_hint("把 lambda 定义在顶层/part，或改用命名函数并显式传入所需值。")
             .with_loc(node.loc.clone()));
         }
         let Some(param_nodes) = items[1].list() else {
@@ -887,24 +974,57 @@ impl<'a> Compiler<'a> {
         self.functions.push(FunctionDef {
             name: format!("lambda#{function_id}"),
             params: params.clone(),
+            capture_count: 0,
             body: NodeId(0),
         });
-        let child = new_scope(Some(scope.clone()), ScopeKind::Component);
+        let frame_id = self.next_frame_id + 1;
+        self.next_frame_id = frame_id;
+        let child = new_scope_with_frame(Some(scope.clone()), ScopeKind::Function, frame_id);
+        let param_names: HashSet<&str> = params.iter().map(|name| name.as_str()).collect();
+        let mut capture_nodes = Vec::new();
+        let outer_frame = scope.borrow().frame_id;
+        if outer_frame > 0 {
+            for (name, source) in self.collect_frame_bindings(scope) {
+                if param_names.contains(name.as_str()) {
+                    continue;
+                }
+                let slot = params.len() + capture_nodes.len();
+                let loc = self.nodes[source.index()].loc.clone();
+                let capture_node = self.add_node(NodeKind::Param(slot), &loc);
+                scope_define(&child, name, Binding::Value(capture_node));
+                capture_nodes.push(source);
+            }
+        }
+        let capture_count = capture_nodes.len();
+        self.functions[function_id].capture_count = capture_count;
         for (index, param_name) in params.iter().enumerate() {
             let node = self.add_node(NodeKind::Param(index), &param_nodes[index].loc);
             scope_define(&child, param_name.clone(), Binding::Value(node));
         }
-        self.function_body_depth += 1;
-        let block_result = self.compile_block(&items[2..], &child, true);
-        self.function_body_depth -= 1;
-        let block = block_result?;
+        let block = self.compile_block(&items[2..], &child, true)?;
         let Some(value) = block.value else {
             return Err(LingError::new("LAMBDA_SYNTAX", "lambda 没有返回表达式。")
                 .with_loc(node.loc.clone()));
         };
         let value = self.wrap_asserts(value, &block.asserts);
         self.functions[function_id].body = value;
-        Ok(self.add_node(NodeKind::FunctionRef(function_id), &node.loc))
+        let used = self.used_capture_slots(value, params.len(), capture_count);
+        let captures: Vec<Option<NodeId>> = capture_nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, source)| used.contains(&index).then_some(source))
+            .collect();
+        if capture_count == 0 {
+            Ok(self.add_node(NodeKind::FunctionRef(function_id), &node.loc))
+        } else {
+            Ok(self.add_node(
+                NodeKind::Closure {
+                    function: function_id,
+                    captures,
+                },
+                &node.loc,
+            ))
+        }
     }
 
     fn reject_constructor_name(&self, name: &str, what: &str, loc: &Loc) -> Result<(), LingError> {
@@ -945,10 +1065,10 @@ impl<'a> Compiler<'a> {
                 .with_loc(items[1].loc.clone()));
         };
         let scope_kind = scope.borrow().kind;
-        if scope_kind == ScopeKind::Component {
+        if matches!(scope_kind, ScopeKind::Component | ScopeKind::Function) {
             return Err(LingError::new(
                 "DEFUN_SCOPE",
-                "defun 只能在顶层或 part 中定义，不能在 component 内定义。",
+                "defun 只能在顶层或 part 中定义，不能在 component/函数内定义。",
             )
             .with_hint("把函数定义移到文件顶层或 part 的语句区。")
             .with_loc(node.loc.clone()));
@@ -1016,6 +1136,7 @@ impl<'a> Compiler<'a> {
         self.functions.push(FunctionDef {
             name: name.to_string(),
             params,
+            capture_count: 0,
             body: NodeId(0),
         });
         self.function_names.insert(name.to_string(), function_id);
@@ -1036,10 +1157,10 @@ impl<'a> Compiler<'a> {
                 .with_loc(items[1].loc.clone()));
         };
         let scope_kind = scope.borrow().kind;
-        if scope_kind == ScopeKind::Component {
+        if matches!(scope_kind, ScopeKind::Component | ScopeKind::Function) {
             return Err(LingError::new(
                 "DEFUN_SCOPE",
-                "defun 只能在顶层或 part 中定义，不能在 component 内定义。",
+                "defun 只能在顶层或 part 中定义，不能在 component/函数内定义。",
             )
             .with_hint("把函数定义移到文件顶层或 part 的语句区。")
             .with_loc(node.loc.clone()));
@@ -1123,20 +1244,20 @@ impl<'a> Compiler<'a> {
             self.functions.push(FunctionDef {
                 name: name.to_string(),
                 params: params.clone(),
+                capture_count: 0,
                 body: NodeId(0),
             });
             self.function_names.insert(name.to_string(), id);
             id
         };
-        let child = new_scope(Some(scope.clone()), ScopeKind::Component);
+        let frame_id = self.next_frame_id + 1;
+        self.next_frame_id = frame_id;
+        let child = new_scope_with_frame(Some(scope.clone()), ScopeKind::Function, frame_id);
         for (index, param_name) in params.iter().enumerate() {
             let node = self.add_node(NodeKind::Param(index), &param_nodes[index].loc);
             scope_define(&child, param_name.clone(), Binding::Value(node));
         }
-        self.function_body_depth += 1;
-        let block_result = self.compile_block(&items[3..], &child, true);
-        self.function_body_depth -= 1;
-        let block = block_result?;
+        let block = self.compile_block(&items[3..], &child, true)?;
         let Some(value) = block.value else {
             return Err(
                 LingError::new("DEFUN_SYNTAX", format!("函数 {name} 没有返回表达式。"))
@@ -1623,7 +1744,12 @@ impl<'a> Compiler<'a> {
         }
 
         let caller_kind = caller_scope.borrow().kind;
-        let child = new_scope(Some(component.closure.clone()), ScopeKind::Component);
+        let caller_frame = caller_scope.borrow().frame_id;
+        let child = new_scope_with_frame(
+            Some(component.closure.clone()),
+            ScopeKind::Component,
+            caller_frame,
+        );
         let mut bound: Vec<ParamBinding> = Vec::new();
         self.component_stack.push(component.clone());
         if let Some(file) = &component.file {

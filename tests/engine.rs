@@ -891,7 +891,7 @@ fn functions_recursion_and_first_class_errors() {
 }
 
 #[test]
-fn anonymous_lambdas_and_closure_limit() {
+fn anonymous_lambdas_and_closures() {
     let captured = build(
         "\
 (param w 10)
@@ -908,12 +908,48 @@ fn anonymous_lambdas_and_closure_limit() {
     );
     assert!((volume(&passed) - 7.0).abs() < 1e-6);
 
-    let closure = failure(
+    let closure = build(
         "\
-(defun f (x) (lambda (y) (+ x y)))
-(part \"closure\" (box [1 1 1]))",
+(defun make-adder (x) (lambda (y) (+ x y)))
+(part \"closure\"
+  (define add5 (make-adder 5))
+  (box [(add5 7) 1 1]))",
     );
-    assert_eq!(error_code(&closure), "CLOSURE_UNSUPPORTED");
+    assert!((volume(&closure) - 12.0).abs() < 1e-6);
+
+    let nested = build(
+        "\
+(defun make-adder (x)
+  (lambda (y) (lambda (z) (+ x y z))))
+(part \"nested-closure\"
+  (define add5 (make-adder 5))
+  (define add7 (add5 2))
+  (box [(add7 3) 1 1]))",
+    );
+    assert!((volume(&nested) - 10.0).abs() < 1e-6);
+
+    let local = build(
+        "\
+(defun make-scaled (x)
+  (define y (* x 2))
+  (lambda (z) (+ y z)))
+(part \"local-closure\"
+  (define add4 (make-scaled 2))
+  (box [(add4 1) 1 1]))",
+    );
+    assert!((volume(&local) - 5.0).abs() < 1e-6);
+
+    let component = build(
+        "\
+(component adder
+  (param base 10)
+  (lambda (x) (+ base x)))
+(defun make-adder (base) (adder :base base))
+(part \"component-closure\"
+  (define add5 (make-adder 5))
+  (box [(add5 7) 1 1]))",
+    );
+    assert!((volume(&component) - 12.0).abs() < 1e-6);
 }
 
 #[test]

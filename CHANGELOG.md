@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.27.0 — Closures and nested lambdas
+
+- Added lexical function-frame IDs (`frame_id`) and per-function frames; a `lambda` inside a function now captures the function-local bindings it actually uses.
+- Added `Closure { function, captures }` IR nodes and capture slots appended to the function frame; function calls pass explicit arguments plus captured values.
+- Unused capture slots are skipped by a reachability pass over the lambda body; captures are evaluated when the closure value is created.
+- Removed the function-body lambda restriction; nested lambdas and lambdas returned from functions/components are supported.
+- Added closure support to both `GraphEvaluator` and the bytecode VM (`MakeClosure`, capture values in function calls), with `Value::Function { function, captures }`.
+- Added `examples/closures.ling`; tests cover returned closures, nested closures, captured local `define`s, component-closure captures and Graph/bytecode equivalence.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: generics/static type parameters and the non-language geometry/assembly/drawing gaps.
+
 ## 0.26.0 — Function predeclaration, forward references and mutual recursion
 
 - `compile_block` now predeclares all `defun` forms at the start of a root/part block, so calls can refer to functions defined later in the same block and mutually recursive functions work.

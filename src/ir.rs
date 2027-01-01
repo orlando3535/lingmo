@@ -81,6 +81,11 @@ pub enum NodeKind {
     Param(usize),
     /// First-class reference to a function in `Program::functions`.
     FunctionRef(usize),
+    /// A closure value: function ID plus capture sources (None = unused slot).
+    Closure {
+        function: usize,
+        captures: Vec<Option<NodeId>>,
+    },
     /// Direct named function call.
     Call {
         function: usize,
@@ -97,6 +102,8 @@ pub enum NodeKind {
 pub struct FunctionDef {
     pub name: String,
     pub params: Vec<String>,
+    /// Number of captured frame values appended after explicit parameters.
+    pub capture_count: usize,
     pub body: NodeId,
 }
 
@@ -208,6 +215,16 @@ pub fn node_hash(kind: &NodeKind, node_hashes: &[String]) -> String {
         ]),
         NodeKind::Param(index) => hash_parts(&["param", &index.to_string()]),
         NodeKind::FunctionRef(function) => hash_parts(&["function", &function.to_string()]),
+        NodeKind::Closure { function, captures } => {
+            let mut parts = vec!["closure".to_string(), function.to_string()];
+            for capture in captures {
+                parts.push(match capture {
+                    Some(id) => id_of(*id, node_hashes),
+                    None => "<none>".to_string(),
+                });
+            }
+            hash_strings(&parts)
+        }
         NodeKind::Call { function, args } => {
             let mut parts = vec!["call".to_string(), function.to_string()];
             parts.extend(args.iter().map(|id| id_of(*id, node_hashes)));
@@ -272,6 +289,9 @@ pub fn format_node(kind: &NodeKind) -> String {
         NodeKind::Seq { first, second } => format!("seq #{} ; #{}", first.0, second.0),
         NodeKind::Param(index) => format!("param[{index}]"),
         NodeKind::FunctionRef(function) => format!("function @{function}"),
+        NodeKind::Closure { function, captures } => {
+            format!("closure @{function} ({} captures)", captures.len())
+        }
         NodeKind::Call { function, args } => format!(
             "call @{function}({})",
             args.iter()
@@ -334,6 +354,11 @@ impl Program {
                     NodeKind::FunctionRef(function) => {
                         json!({ "kind": "function-ref", "function": function })
                     }
+                    NodeKind::Closure { function, captures } => json!({
+                        "kind": "closure",
+                        "function": function,
+                        "captures": captures.iter().map(|id| id.map(|id| id.0)).collect::<Vec<_>>()
+                    }),
                     NodeKind::Call { function, args } => json!({
                         "kind": "call",
                         "function": function,
@@ -378,6 +403,7 @@ impl Program {
             "functions": self.functions.iter().map(|f| json!({
                 "name": f.name,
                 "params": f.params,
+                "captureCount": f.capture_count,
                 "body": f.body.0
             })).collect::<Vec<_>>(),
             "nodes": nodes

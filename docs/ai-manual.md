@@ -175,7 +175,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
   (box [(apply-twice inc (fact 3)) 1 1]))
 ```
 - `defun` 只能写在顶层或 part 中；参数按位置传递，不能写在 component/函数体内。
-- 匿名函数 `(lambda (x) ...)` 可以定义在顶层/part/component，并作为函数值传入/返回；函数体内不能定义 lambda（没有闭包环境，`CLOSURE_UNSUPPORTED`）。
+- 匿名函数 `(lambda (x) ...)` 可以定义在顶层/part/component 或函数体内，并作为函数值/闭包传入或返回；函数帧局部值在 lambda 值创建时按值捕获，嵌套 lambda 可用。
 - 函数名/lambda 可以作为值传入/返回；`(apply f x ...)` 或绑定调用 `(f x ...)` 可调用函数值。
 - 支持直接自递归、同一顶层/part 块内的前向引用和互递归（编译器先预声明该块的 `defun`）；递归深度上限 256。
 - 函数值依赖当前编译程序，不进入跨构建节点缓存。
@@ -307,7 +307,6 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - `FUNCTION_ARITY` / `CONSTRUCTOR_ARITY` / `UNKNOWN_CONSTRUCTOR`：函数/ADT 构造器参数数量或名字错误
 - `NOT_CALLABLE` / `RECURSION_LIMIT`：调用了非函数值，或函数递归超过 256 层
 - `DEFUN_SCOPE` / `DEFUN_SYNTAX` / `FUNCTION_NAME` / `LAMBDA_SYNTAX`：函数/lambda 定义位置、语法或函数名冲突
-- `CLOSURE_UNSUPPORTED`：在函数体内定义 lambda；当前运行时没有闭包环境
 - `EMPTY_MODEL`：布尔运算把模型切空了
 - `ASSERTION_FAILED`：模型里的 `assert` 没通过
 - `GEOMETRY_ERROR`：内核错误（检查最近构造）

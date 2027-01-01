@@ -74,3 +74,31 @@ fn recursive_functions_match_graph_and_bytecode() {
     );
     assert!((kernel.solid_volume(&graph_solid) - 120.0).abs() < 1e-9);
 }
+
+#[test]
+fn closures_match_graph_and_bytecode() {
+    let program = compile(
+        "\
+(defun make-adder (x) (lambda (y) (+ x y)))
+(part \"closure\"
+  (define add5 (make-adder 5))
+  (box [(add5 7) 1 1]))",
+    );
+    let kernel = ManifoldKernel;
+    let root = program.root.expect("root");
+    let graph_cache = NodeCache::new(64, "closure-test-graph");
+    let mut graph = GraphEvaluator::new(&program, &graph_cache, &kernel);
+    let graph_value = graph.eval(root).expect("graph eval");
+    let bytecode_cache = NodeCache::new(64, "closure-test-bytecode");
+    let mut bytecode = BytecodeEvaluator::new(&program, &bytecode_cache, &kernel);
+    let bytecode_value = bytecode.eval(root).expect("bytecode eval");
+
+    let (Value::Solid(graph_solid), Value::Solid(bytecode_solid)) = (graph_value, bytecode_value)
+    else {
+        panic!("expected solid results");
+    };
+    assert!(
+        (kernel.solid_volume(&graph_solid) - kernel.solid_volume(&bytecode_solid)).abs() < 1e-9
+    );
+    assert!((kernel.solid_volume(&graph_solid) - 12.0).abs() < 1e-9);
+}

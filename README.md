@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.26.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/互递归、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合、带虚线隐藏线的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
+> **当前阶段（v0.27.0）**：Ling 2 编译器、功能图字节码 VM、ADT 变体与 `match`、顶层一等函数值/匿名 `lambda`/闭包/互递归、OCCT/Manifold 双内核、MCP/HTTP/CLI、无头渲染、STEP 读写、带公差元数据的参数化标准库与机械零件库、单点/单轴 `mate` 装配配合、带虚线隐藏线的三视图工程图 SVG、OCCT 原生 2D bevel/square 截面偏移和 360° 照片/视频重建技能已可用。它不是完整替代 SolidWorks 的高端 CAD，完整边界见[当前限制](#limits)。
 
 ---
 
@@ -96,7 +96,7 @@ LingMo 反过来：**引擎本身就是为 AI 设计的**。
 - **Ling 语言**
   - `param` / `define` / `component` / `use` / `if` / `assert` / `color` / `datatype` / `match` / `defun` / `lambda` / `apply`
   - ADT：`datatype` 构造器、`match` 模式匹配、`variant`/`variant-tag`/`variant-field`（运行时标签化；暂无泛型/静态类型参数）
-  - 函数：顶层/part `defun`、匿名 `lambda`、位置参数、函数名作为一等值、`(apply f ...)`、绑定调用 `(f ...)`、直接自递归、块内前向引用/互递归；函数可捕获顶层/part/component 可见变量
+  - 函数：顶层/part `defun`、匿名 `lambda`、闭包、位置参数、函数名作为一等值、`(apply f ...)`、绑定调用 `(f ...)`、直接自递归、块内前向引用/互递归；函数体内的 lambda 捕获函数帧局部值，嵌套 lambda 可用
   - 实体：box/cube、cylinder、cone、sphere、torus
   - 截面：square、circle、poly，`extrude`（OCCT 下支持 `:twist/:scale/:div`）、`revolve`、`loft`、`sweep`、`slice`（OCCT 原生 Face 截面）
   - 机械特征：`hole` 盲孔/通孔/沉孔（`:at` 开口点、`:axis` 外法线、`:cbore [r depth]`）；`thread` 简化三角牙型内螺纹孔（`:r`、`:pitch`、`:depth`/`:through`、`:tooth`）
@@ -286,7 +286,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.26.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.26.0/lingmo-v0.26.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.27.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.27.0/lingmo-v0.27.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制本身不含 Web UI，通过 CLI、MCP 或无头 HTTP 使用。
@@ -352,6 +352,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 | [adt.ling](examples/adt.ling) | `datatype` 构造器、`match` 模式匹配、字段绑定 |
 | [functions.ling](examples/functions.ling) | `defun`、递归、函数值作为参数、`apply` 调用 |
 | [lambdas.ling](examples/lambdas.ling) | 匿名 `lambda`、函数值作为参数 |
+| [closures.ling](examples/closures.ling) | 函数返回闭包、捕获函数参数 |
 | [flange-drawing.svg](docs/assets/flange-drawing.svg) | 工程图导出示例：TOP/FRONT/RIGHT 三视图、虚线隐藏线、总体尺寸、参数公差表 |
 
 渲染图在 `docs/assets/` 下：
@@ -424,7 +425,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.26.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.27.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔与 `thread` 内螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread` 是简化三角牙型 B-rep 内螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID 和迭代索引，名称选择暂未实现。
@@ -435,8 +436,8 @@ v0.26.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
 - 照片/视频重建是**AI 视觉 + 参数化建模的闭环**，不是摄影测量/激光扫描：精度取决于视角覆盖与尺度参照；不可见区域是推断。
-- 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现；运行时标签化 ADT 变体/`match`、顶层一等函数值/`lambda`、直接递归与块内前向引用/互递归已实现；但泛型/静态类型参数、任意深度闭包仍未实现。
-- 组件递归在 Ling 2 中仍被明确拒绝（`RECURSION_UNSUPPORTED`）；递归通过顶层/part `defun` 的函数表实现。`lambda` 不能写在函数体内（无闭包环境，返回 `CLOSURE_UNSUPPORTED`）；函数值不能序列化到参数/文件；函数调用深度上限 256。
+- 静态检查已覆盖**几何种类 + Length/Angle 维度 + 向量元素维度**；字节码 VM 已实现；运行时标签化 ADT 变体/`match`、顶层一等函数值/`lambda`/闭包、直接递归与块内前向引用/互递归已实现；但泛型/静态类型参数仍未实现。
+- 组件递归在 Ling 2 中仍被明确拒绝（`RECURSION_UNSUPPORTED`）；递归通过顶层/part `defun` 的函数表实现。闭包只捕获函数帧内实际用到的局部值（在 lambda 值创建时求值），顶层/part 绑定仍通过节点引用；函数值不能序列化到参数/文件；函数调用深度上限 256。
 - 机械精细建模需要按名称拾取、倒角特征库、完整装配图/多约束求解、剖视/GD&T 工程图和尺寸链；边/面 ID 与索引拾取已支持，但 ID 是当前构建中的 OCCT TShape 句柄，不跨构建稳定；装配已有单点/单轴 `mate` 刚体对齐，但还不是多约束求解器；`thread` 只是简化 B-rep 内螺纹，不等于标准螺纹公差；这些仍是下一阶段，不应把当前 B-rep 后端宣传成已经超过 SolidWorks/Blender。
 
 <a id="roadmap"></a>
@@ -448,7 +449,7 @@ v0.26.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 1. **B-rep 功能对齐**：OCCT 原生 2D hull、按名称的边/面拾取、倒角特征库、抽壳开口、带孔 loft/sweep 与曲线路径。
 2. **机械特征库**：已新增 `lib/mech.ling`（法兰、阶梯轴、带法兰套筒、隔套、垫圈）；继续补键槽、轴承位、卡簧、倒角标注等参数化特征（优先在 OCCT 后端实现精确特征）。
 3. **泛型/静态 ADT 类型系统**：在几何种类 + 维度检查之上补齐泛型组件与静态类型参数；运行时 ADT 变体/`match` 已实现。
-4. **函数运行时**：顶层一等函数值、匿名 `lambda`、`apply`、直接递归与块内前向引用/互递归已实现；继续补任意深度闭包与更多字节码优化。
+4. **函数运行时**：顶层一等函数值、匿名 `lambda`、闭包、`apply`、直接递归与块内前向引用/互递归已实现；继续补类型系统和更多字节码优化。
 5. 完整装配图、实例、多约束求解、多色材质、尺寸链与剖视/GD&T 工程图（已有 `mate` 对齐原语和带隐藏线的三视图 SVG）。
 6. 标准组件库扩展（外壳螺钉柱、铰链、卡扣、接口开孔）。
 7. 更强的视觉反馈（剖视工程图、GD&T 标注、爆炸图）。

@@ -137,6 +137,7 @@ impl<'a> GraphEvaluator<'a> {
         &mut self,
         function: usize,
         args: Vec<Value>,
+        captures: Vec<Value>,
         loc: &Loc,
     ) -> Result<Value, LingError> {
         let Some(def) = self.program.functions.get(function) else {
@@ -158,6 +159,18 @@ impl<'a> GraphEvaluator<'a> {
             )
             .with_loc(loc.clone()));
         }
+        if captures.len() != def.capture_count {
+            return Err(LingError::new(
+                "FUNCTION_ARITY",
+                format!(
+                    "函数 '{}' 的闭包捕获数量不一致（期望 {}，收到 {}）。",
+                    def.name,
+                    def.capture_count,
+                    captures.len()
+                ),
+            )
+            .with_loc(loc.clone()));
+        }
         if self.depth >= MAX_FUNCTION_DEPTH {
             return Err(LingError::new(
                 "RECURSION_LIMIT",
@@ -166,8 +179,15 @@ impl<'a> GraphEvaluator<'a> {
             .with_hint("检查递归基例，或减少函数调用深度。")
             .with_loc(loc.clone()));
         }
-        let mut nested =
-            Self::new_with_params(self.program, self.cache, self.kernel, args, self.depth + 1);
+        let mut params = args;
+        params.extend(captures);
+        let mut nested = Self::new_with_params(
+            self.program,
+            self.cache,
+            self.kernel,
+            params,
+            self.depth + 1,
+        );
         let result = nested.eval(def.body);
         self.cache_hits += nested.cache_hits;
         self.cache_misses += nested.cache_misses;
@@ -252,13 +272,29 @@ impl<'a> GraphEvaluator<'a> {
                 LingError::new("VM_ERROR", format!("函数参数索引 {index} 超出当前调用帧。"))
                     .with_loc(node.loc.clone())
             }),
-            NodeKind::FunctionRef(function) => Ok(Value::Function(*function)),
+            NodeKind::FunctionRef(function) => Ok(Value::Function {
+                function: *function,
+                captures: Vec::new(),
+            }),
+            NodeKind::Closure { function, captures } => {
+                let mut values = Vec::with_capacity(captures.len());
+                for capture in captures {
+                    values.push(match capture {
+                        Some(source) => self.eval(*source)?,
+                        None => Value::Null,
+                    });
+                }
+                Ok(Value::Function {
+                    function: *function,
+                    captures: values,
+                })
+            }
             NodeKind::Call { function, args } => {
                 let mut values = Vec::with_capacity(args.len());
                 for arg in args {
                     values.push(self.eval(*arg)?);
                 }
-                self.call_function(*function, values, &node.loc)
+                self.call_function(*function, values, Vec::new(), &node.loc)
             }
             NodeKind::Apply { callee, args } => {
                 let callee = self.eval(*callee)?;
@@ -267,7 +303,9 @@ impl<'a> GraphEvaluator<'a> {
                     values.push(self.eval(*arg)?);
                 }
                 match callee {
-                    Value::Function(function) => self.call_function(function, values, &node.loc),
+                    Value::Function { function, captures } => {
+                        self.call_function(function, values, captures, &node.loc)
+                    }
                     other => Err(LingError::new(
                         "NOT_CALLABLE",
                         format!("值不是可调用函数：{}。", other.describe()),

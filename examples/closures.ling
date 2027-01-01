@@ -1,0 +1,7 @@
+; Closures capture function-local values.
+(defun make-adder (x)
+  (lambda (y) (+ x y)))
+
+(part "closures"
+  (define add5 (make-adder 5))
+  (box [(add5 7) 1 1]))
