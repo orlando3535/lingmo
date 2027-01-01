@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.42.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.43.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.42.0",
+  "version": "0.43.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -67,7 +67,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
   }
 }
 ```
-`step` 链接只在当前内核支持 STEP（OCCT）时出现。`step`/`svg` 链接只对含 B-rep 实体的场景出现；含 OBJ 网格资产的场景会在 `model.solid=false` 下省略这两个链接，并返回 `MESH_ASSET` 警告。`model.parts[]` 中每一项包含 `name`、`color`、`material`、`geometry`（`solid` 或 `mesh`）。
+`step` 链接只在当前内核支持 STEP（OCCT）时出现。`step`/`svg` 链接只对含 B-rep 实体的场景出现；含 OBJ/GLB 网格资产的场景会在 `model.solid=false` 下省略这两个链接，并返回 `MESH_ASSET` 警告。`model.parts[]` 中每一项包含 `name`、`color`、`material`、`geometry`（`solid` 或 `mesh`）。
 - 失败返回 `{"ok":false,"errors":[...]}`，HTTP 状态仍为 200（便于前端处理）。
 
 ### `GET /api/model/<id>/mesh`
@@ -113,7 +113,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```
 
 ### `GET /api/model/<id>/export?format=stl|obj|step|svg`
-返回二进制 STL、文本 OBJ、STEP B-rep 或三视图 + 中面剖视工程图 SVG；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`；网格场景没有 B-rep 实体，`step`/`svg` 返回 400（`STEP_UNSUPPORTED`/`DRAWING_UNSUPPORTED`），STL/OBJ 仍可用。`svg` 是 A4 横向图框 + 标题栏 + 三视图尺寸 + 中面 `SECTION A-A` + 参数公差表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化；剖视未填充剖面线，不含 GD&T。
+返回二进制 STL、文本 OBJ、STEP B-rep 或三视图 + 中面剖视工程图 SVG；`Content-Disposition` 为附件。`step` 需要 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`），否则返回 `STEP_UNSUPPORTED`；网格场景（含 OBJ/GLB）没有 B-rep 实体，`step`/`svg` 返回 400（`STEP_UNSUPPORTED`/`DRAWING_UNSUPPORTED`），STL/OBJ 仍可用。`svg` 是 A4 横向图框 + 标题栏 + 三视图尺寸 + 中面 `SECTION A-A` + 参数公差表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化；剖视未填充剖面线，不含 GD&T。
 
 ### 浏览器 CG 工作台
 `GET /` 返回内嵌的 CG 工作台（源码见 `web/`）：示例项目、Ling 源码编辑、Three.js 3D 视口、模型指标/分件树、渲染面板与 AI 助手。`/app.js`、`/styles.css`、`/vendor/three.module.js`、`/vendor/OrbitControls.js` 都由二进制内嵌，不依赖外部 CDN 或网络。

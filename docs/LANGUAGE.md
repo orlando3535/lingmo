@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.42.0）
+# Ling 语言规范（Ling 2 / LingMo v0.43.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -236,11 +236,12 @@ API / CLI / MCP 的 `params` 会覆盖：
 ### 网格资产 / CG
 
 - `(import-obj "model.obj" :name "hero" :color "#60a5fa" :material "glossy" :translate [0 0 0] :rotate [0 0 0] :scale 1)` 导入 Wavefront OBJ 网格，返回可放入 `scene` 的分件（`geometry = "mesh"`）。
+- `(import-glb "model.glb" ...)` 导入 glTF 2.0 二进制 GLB：支持三角形 POSITION/NORMAL/索引、节点层级、TRS 或 matrix 节点变换，以及 Y-up→Z-up 转换；忽略材质、纹理、UV、骨骼、动画、morph target 和 Draco/meshopt 压缩。
 - 路径相对进程工作目录；找不到时再尝试包根目录（例如 `examples/assets/robot.obj`）。
 - 变换顺序：先 scale（单个数或 `[sx sy sz]`），再按 XYZ 欧拉角旋转（角度制），最后 translate。`scale` 必须为正。
 - OBJ 解析支持 `v`、`vn`、`f`（三角面/多边形会扇形三角化），忽略 `vt`、材质库、对象/组名；缺少法线时按顶点累积计算平滑法线。
 - 含网格资产的场景：`model.solid=false`，体积/表面积是网格近似，STEP/工程图 SVG 链接不可用；STL/OBJ 导出和渲染可用。
-- 当前没有 GLB/GLTF/FBX、场景层级、UV 编辑、骨骼/蒙皮或节点材质；`import-obj` 是 CG 资产入口，不是从零角色建模器。
+- 当前支持 OBJ 与 GLB（GLB 可读取已有节点层级/TRS），但没有 FBX、外部 glTF、可编辑场景层级、UV 编辑、骨骼/蒙皮或节点材质；`import-obj`/`import-glb` 是 CG 资产入口，不是从零角色建模器。
 
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
@@ -347,7 +348,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 
 当前版本（Rust + Manifold 三角网格内核）：
 - 输出可制造性：STL/OBJ/工程图 SVG；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
-- 支持 `paint`/`scene` 分件颜色和分件材质 preset，并可用 `import-obj` 导入 OBJ 网格资产；但没有装配实例/多色装配树、GLB/FBX、贴图/UV 或每面材质。
+- 支持 `paint`/`scene` 分件颜色和分件材质 preset，并可用 `import-obj`/`import-glb` 导入 OBJ/GLB 网格资产；但没有装配实例/多色装配树、FBX、贴图/UV 或每面材质。
 - 无文字实体、无草图约束求解；装配层只有单点/单轴 `mate` 刚体对齐，没有装配图、零件实例引用和多约束求解器。
 - 参数 `:tol` 是 ± 长度元数据，写入 IR/模型 `params` 并在工程图参数表中展示；还不参与尺寸链分析或自动尺寸标注。
 - 精度为网格近似；圆/球用分段近似。

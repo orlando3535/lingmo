@@ -11,7 +11,7 @@ description: Use when the user describes a product in text or gives one or more 
 
 可视化工作台（可选）：运行 `lingmo serve` 后打开 `http://127.0.0.1:4317/`，可编辑源码、查看 3D 视口、调材质/阴影并预览渲染；AI 面板可接 DeepSeek/通义/GLM/Kimi。自动化流程仍优先 MCP/CLI。
 
-CG/角色资产：`(import-obj "examples/assets/robot.obj" :name "robot" :color "#60a5fa" :material "glossy")` 可导入 OBJ，并与 `paint` 的 CAD 分件放在同一个 `scene`。含 OBJ 的场景会省略 STEP/SVG；目前不支持 GLB/FBX、骨骼/蒙皮或从零角色建模。
+CG/角色资产：`import-obj` 可导入 OBJ，`import-glb` 可导入 glTF 2.0 GLB（支持节点层级/TRS）；两者都能与 `paint` 的 CAD 分件放在同一个 `scene`。含网格的场景会省略 STEP/SVG；目前不支持 FBX、骨骼/蒙皮或从零角色建模。
 
 ---
 

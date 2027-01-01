@@ -391,7 +391,7 @@ function updateModelPanel(data) {
       const title = document.createElement('strong');
       title.textContent = part.name || `分件 ${index + 1}`;
       const detail = document.createElement('span');
-      const geometryLabel = part.geometry === 'mesh' ? 'OBJ 网格' : 'CAD 实体';
+      const geometryLabel = part.geometry === 'mesh' ? '网格资产' : 'CAD 实体';
       detail.textContent = `${geometryLabel} · ${part.color || '—'} · ${part.material || '继承全局材质'}`;
       copy.append(title, detail);
       row.append(swatch, copy);

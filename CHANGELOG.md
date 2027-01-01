@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.43.0 — GLB mesh assets with node transforms
+
+- Added `(import-glb "path.glb" ...)` for glTF 2.0 binary assets; supports triangle POSITION/NORMAL/indices, node hierarchy, TRS or matrix transforms and Y-up→Z-up conversion.
+- GLB parser is dependency-free and intentionally ignores materials, textures, UVs, skinning, animation, morph targets and Draco/meshopt compression (the latter return an explicit error when detected).
+- Added `examples/assets/robot.glb`, a synthetic `node-transform.glb`, and `examples/cg-scene-glb.ling`; the workbench example list grows to 14.
+- Added GLB tests for node transforms, normalized mesh conversion and missing-file errors; OCCT example coverage now includes the GLB scene.
+- Updated README/website/roadmap/language/protocol/workbench docs for OBJ+GLB assets; title remains AI建模.
+- Tests: 62 (37 default-engine + 22 OCCT + 3 bytecode).
+- Still open for CG/game: FBX/external glTF, editable scene hierarchy, object transform editor, sculpting/rigging/animation, UVs and node materials.
+
 ## 0.42.0 — OBJ mesh assets in CG scenes
 
 - Added `(import-obj "path.obj" :name :color :material :translate :rotate :scale)` returning a scene part whose geometry is `PartGeometry::Mesh`.

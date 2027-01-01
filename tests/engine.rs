@@ -875,6 +875,38 @@ fn mesh_asset_scene_imports_obj_and_keeps_cad_pedestal() {
 }
 
 #[test]
+fn glb_import_applies_node_transforms() {
+    use_manifold();
+    let transformed = build("(part \"glb\" (import-glb \"examples/assets/node-transform.glb\"))");
+    assert!(transformed.solid.is_none());
+    assert_eq!(transformed.mesh.triangle_count(), 2);
+    assert_eq!(transformed.mesh.vertex_count(), 6);
+    assert!(
+        (transformed.result["model"]["metrics"]["size"]["x"]
+            .as_f64()
+            .unwrap()
+            - 20.0)
+            .abs()
+            < 1e-6
+    );
+    assert!(
+        (transformed.result["model"]["metrics"]["size"]["z"]
+            .as_f64()
+            .unwrap()
+            - 20.0)
+            .abs()
+            < 1e-6
+    );
+    let robot = build(
+        "(part \"robot\" (import-glb \"examples/assets/robot.glb\" :name \"glb-robot\" :color \"#60a5fa\"))",
+    );
+    assert!(robot.solid.is_none());
+    assert_eq!(robot.mesh.triangle_count(), 72);
+    let bad = failure("(part \"bad\" (import-glb \"examples/assets/no-such.glb\"))");
+    assert_eq!(error_code(&bad), "LOAD_ERROR");
+}
+
+#[test]
 fn every_example_builds() {
     use_manifold();
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");

@@ -129,6 +129,7 @@ fn occt_standard_library_examples_build() {
         include_str!("../examples/desk-charger.ling"),
         include_str!("../examples/two-tone.ling"),
         include_str!("../examples/cg-scene.ling"),
+        include_str!("../examples/cg-scene-glb.ling"),
     ] {
         let success = build(source);
         assert!(volume(&success) > 0.0, "source: {source}");

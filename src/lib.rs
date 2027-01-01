@@ -10,6 +10,7 @@ pub mod error;
 pub mod evaluator;
 pub mod examples;
 pub mod export;
+pub mod gltf;
 pub mod ir;
 pub mod kernel;
 pub mod loader;

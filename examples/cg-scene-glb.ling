@@ -1,0 +1,12 @@
+; title: CG 场景示例（GLB 角色 + 参数化底座）
+; 需要 examples/assets/robot.glb；GLB 可包含节点层级和 TRS 变换。
+(part "cg-scene-glb"
+  (scene
+    (paint "#1f2937" (cylinder :h 6 :r 55 :seg 64) :material "matte" :name "pedestal")
+    (import-glb "examples/assets/robot.glb"
+      :name "robot-glb"
+      :color "#60a5fa"
+      :material "glossy"
+      :translate [0 0 6]
+      :rotate [0 0 20]
+      :scale 1.0)))

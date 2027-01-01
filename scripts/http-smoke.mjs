@@ -209,6 +209,22 @@ if (health.json.supportsStep) {
 }
 console.log('mesh scene:', cgRun.model.parts.length, 'parts (CAD + OBJ)');
 
+const glbExample = await getJson('/api/examples/cg-scene-glb');
+const glbRunResponse = await fetch(base + '/api/run', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ source: glbExample.json.source }),
+});
+const glbRun = await glbRunResponse.json();
+assert(
+  glbRun.ok &&
+    glbRun.model.solid === false &&
+    glbRun.model.parts[1].geometry === 'mesh' &&
+    glbRun.model.parts[1].name === 'robot-glb',
+  'GLB mesh scene',
+);
+console.log('mesh scene:', glbRun.model.parts.length, 'parts (CAD + GLB)');
+
 const mock = createServer((request, response) => {
   let body = '';
   request.on('data', (chunk) => {

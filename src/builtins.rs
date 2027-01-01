@@ -7,6 +7,7 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::color::{normalize_color, DEFAULT_COLOR};
 use crate::error::LingError;
+use crate::gltf::load_glb;
 use crate::kernel::{EdgeSelection, JoinKind, Kernel, Mesh, SectionShape, SolidShape, SweepFrame};
 use crate::loader::find_package_root;
 use crate::obj::load_obj;
@@ -539,6 +540,13 @@ pub const BUILTINS: &[BuiltinDef] = &[
         aliases: &[],
     },
     BuiltinDef {
+        name: "import-glb",
+        group: "io",
+        sig: "(import-glb \"model.glb\" :name \"hero\" :color \"#60a5fa\" :material \"glossy\" :translate [0 0 0] :rotate [0 0 0] :scale 1)",
+        desc: "导入 glTF 2.0 二进制 GLB 的三角形几何作为 CG 场景分件；支持节点层级/TRS/matrix；忽略材质、纹理、UV、骨骼、动画和 Draco/meshopt 压缩。",
+        aliases: &[],
+    },
+    BuiltinDef {
         name: "import-step",
         group: "io",
         sig: "(import-step \"part.step\")",
@@ -833,6 +841,75 @@ fn transform_mesh(mut mesh: Mesh, translate: [f64; 3], rotate: [f64; 3], scale: 
         }
     }
     mesh
+}
+
+fn mesh_part_from_args(args: &Args, path: &Path, mesh: Mesh, op: &str) -> Result<Value, LingError> {
+    let translate = match pick(args, &["translate"])? {
+        Some(value) => {
+            let vector = num_vector_arg(value, 3, &format!("{op} 的 translate"))?;
+            [vector[0], vector[1], vector[2]]
+        }
+        None => [0.0, 0.0, 0.0],
+    };
+    let rotate = match pick(args, &["rotate"])? {
+        Some(value) => {
+            let vector = num_vector_arg(value, 3, &format!("{op} 的 rotate"))?;
+            [vector[0], vector[1], vector[2]]
+        }
+        None => [0.0, 0.0, 0.0],
+    };
+    let scale = match pick(args, &["scale"])? {
+        Some(value) => {
+            let vector = num_vec_or_number(value, 3, &format!("{op} 的 scale"))?;
+            [vector[0], vector[1], vector[2]]
+        }
+        None => [1.0, 1.0, 1.0],
+    };
+    if scale
+        .iter()
+        .any(|value| !value.is_finite() || *value <= 0.0)
+    {
+        return Err(fail(
+            "VALUE_RANGE",
+            format!("{op} 的 :scale 必须是正数（或 3 个正数）。"),
+            "例如 :scale 1 或 :scale [1 1 1]。",
+        ));
+    }
+    let mesh = transform_mesh(mesh, translate, rotate, scale);
+    let color = match pick(args, &["color"])? {
+        Some(value) => {
+            let raw = as_string(value, &format!("{op} 的 color"))?;
+            normalize_color(raw).ok_or_else(|| {
+                fail(
+                    "INVALID_COLOR",
+                    format!("无法识别 {op} 颜色 '{raw}'。"),
+                    "使用 #RGB/#RRGGBB 或常用颜色名。",
+                )
+            })?
+        }
+        None => DEFAULT_COLOR.to_string(),
+    };
+    let material = match pick(args, &["material"])? {
+        Some(value) => {
+            let name = as_string(value, &format!("{op} 的 material"))?.to_string();
+            validate_material(&name).map_err(|message| fail("VALUE_RANGE", message, ""))?;
+            Some(name)
+        }
+        None => None,
+    };
+    let name = match pick(args, &["name"])? {
+        Some(value) => Some(as_string(value, &format!("{op} 的 name"))?.to_string()),
+        None => path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(|stem| stem.to_string()),
+    };
+    Ok(Value::Painted(Arc::new(ColoredPart {
+        geometry: PartGeometry::Mesh(Arc::new(mesh)),
+        color,
+        material,
+        name,
+    })))
 }
 
 fn as_solid<'a>(value: &'a Value, what: &str) -> Result<&'a SolidShape, LingError> {
@@ -1534,90 +1611,39 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
         ));
     }
     match def.name {
-        "import-obj" => {
+        "import-obj" | "import-glb" => {
+            let op = if def.name == "import-glb" {
+                "import-glb"
+            } else {
+                "import-obj"
+            };
             unknown_kw(
                 &args,
                 &["name", "color", "material", "translate", "rotate", "scale"],
-                "import-obj",
+                op,
             )?;
             if args.pos.len() != 1 {
                 return Err(fail(
                     "ARG_COUNT",
-                    "import-obj 需要 1 个位置参数：OBJ 文件路径。",
-                    "例如 (import-obj \"examples/assets/robot.obj\")。",
+                    format!("{op} 需要 1 个位置参数：文件路径。"),
+                    format!(
+                        "例如 ({op} \"examples/assets/robot.{}\")。",
+                        if op == "import-glb" { "glb" } else { "obj" }
+                    ),
                 ));
             }
-            let raw_path = as_string(&args.pos[0], "import-obj 的路径")?.to_string();
+            let raw_path = as_string(&args.pos[0], &format!("{op} 的路径"))?.to_string();
             let path = resolve_asset_path(&raw_path);
-            let mesh = load_obj(&path).map_err(|message| {
-                fail("LOAD_ERROR", message, "请确认 OBJ 路径和文件内容有效。")
-            })?;
-            let translate = match pick(&args, &["translate"])? {
-                Some(value) => {
-                    let vector = num_vector_arg(value, 3, "import-obj 的 translate")?;
-                    [vector[0], vector[1], vector[2]]
-                }
-                None => [0.0, 0.0, 0.0],
+            let mesh = if op == "import-glb" {
+                load_glb(&path).map_err(|message| {
+                    fail("LOAD_ERROR", message, "请确认 GLB 路径和文件内容有效。")
+                })?
+            } else {
+                load_obj(&path).map_err(|message| {
+                    fail("LOAD_ERROR", message, "请确认 OBJ 路径和文件内容有效。")
+                })?
             };
-            let rotate = match pick(&args, &["rotate"])? {
-                Some(value) => {
-                    let vector = num_vector_arg(value, 3, "import-obj 的 rotate")?;
-                    [vector[0], vector[1], vector[2]]
-                }
-                None => [0.0, 0.0, 0.0],
-            };
-            let scale = match pick(&args, &["scale"])? {
-                Some(value) => {
-                    let vector = num_vec_or_number(value, 3, "import-obj 的 scale")?;
-                    [vector[0], vector[1], vector[2]]
-                }
-                None => [1.0, 1.0, 1.0],
-            };
-            if scale
-                .iter()
-                .any(|value| !value.is_finite() || *value <= 0.0)
-            {
-                return Err(fail(
-                    "VALUE_RANGE",
-                    "import-obj 的 :scale 必须是正数（或 3 个正数）。",
-                    "例如 :scale 1 或 :scale [1 1 1]。",
-                ));
-            }
-            let mesh = transform_mesh(mesh, translate, rotate, scale);
-            let color = match pick(&args, &["color"])? {
-                Some(value) => {
-                    let raw = as_string(value, "import-obj 的 color")?;
-                    normalize_color(raw).ok_or_else(|| {
-                        fail(
-                            "INVALID_COLOR",
-                            format!("无法识别 import-obj 颜色 '{raw}'。"),
-                            "使用 #RGB/#RRGGBB 或常用颜色名。",
-                        )
-                    })?
-                }
-                None => DEFAULT_COLOR.to_string(),
-            };
-            let material = match pick(&args, &["material"])? {
-                Some(value) => {
-                    let name = as_string(value, "import-obj 的 material")?.to_string();
-                    validate_material(&name).map_err(|message| fail("VALUE_RANGE", message, ""))?;
-                    Some(name)
-                }
-                None => None,
-            };
-            let name = match pick(&args, &["name"])? {
-                Some(value) => Some(as_string(value, "import-obj 的 name")?.to_string()),
-                None => path
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .map(|stem| stem.to_string()),
-            };
-            Ok(Value::Painted(Arc::new(ColoredPart {
-                geometry: PartGeometry::Mesh(Arc::new(mesh)),
-                color,
-                material,
-                name,
-            })))
+            mesh_part_from_args(&args, &path, mesh, op)
         }
         "import-step" => {
             no_kw(&args, "import-step")?;

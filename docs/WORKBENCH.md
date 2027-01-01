@@ -1,4 +1,4 @@
-# LingMo CG 工作台（v0.42.0）
+# LingMo CG 工作台（v0.43.0）
 
 LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工作台：
 
@@ -10,16 +10,18 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 
 ## 当前可用
 
-- 示例项目列表：从 `/api/examples` 读取 13 个示例，点击后加载源码并运行；其中 `cg-scene` 演示 OBJ 角色 + 参数化底座。
+- 示例项目列表：从 `/api/examples` 读取 14 个示例，点击后加载源码并运行；其中 `cg-scene` 演示 OBJ 角色 + 参数化底座，`cg-scene-glb` 演示 GLB 角色。
 - Ling 源码编辑：可编辑完整 `.ling` 文件，`Ctrl+Enter` 或“运行”按钮构建模型。
 - 3D 视口：Three.js 轨道控制、ISO/前/顶/右视图、网格、边线、转台旋转、选中分件颜色（逐顶点颜色）。
-- 网格资产：`import-obj` 导入 OBJ 角色/道具，可与 `paint` 的 CAD 分件组成 `scene`；界面分件树显示名称、颜色、材质和 `CAD 实体` / `OBJ 网格` 类型。
-
-![CG 场景：OBJ 角色 + 参数化底座](assets/workbench-cg.png)
+- 网格资产：`import-obj` / `import-glb` 导入 OBJ/GLB 角色/道具，可与 `paint` 的 CAD 分件组成 `scene`；GLB 支持节点层级与 TRS/matrix 变换；界面分件树显示名称、颜色、材质和 `CAD 实体` / `网格资产` 类型。
 - 模型检查器：体积、表面积、三角面数、分件数量/颜色/材质、警告、包围盒。
 - 渲染面板：材质、环境、颜色、背景、地面阴影、背景渐变、宽高；可导出单帧 PNG 或 360° 转台拼图，预览直接显示在右栏。
 - AI 助手：支持 DeepSeek、通义千问（DashScope 兼容模式）、智谱 GLM、Kimi/Moonshot 和自定义 OpenAI-compatible 端点；由本地 `/api/ai/chat` 转发，生成 Ling 源码后可自动运行。
 - 文件安全：UI 资源由二进制内嵌，不依赖外部 CDN；AI Key 由浏览器 localStorage 保存，使用共享电脑时请自行清理。
+
+![CG 场景：OBJ 角色 + 参数化底座](assets/workbench-cg.png)
+
+![CG 场景：GLB 角色 + 参数化底座](assets/workbench-glb.png)
 
 ## 国产模型
 
@@ -44,7 +46,7 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 当前工作台优先解决“AI 操作参数化建模引擎”的可用性；它还没有达到 Blender 的通用 CG 能力：
 
 - 还没有从零建模人物/雕刻/绑定/动画/毛发/布料/模拟；人物可以作为 OBJ 资产导入，但不是由 Ling 参数化生成；
-- 已支持 OBJ 网格导入，但还没有 GLB/FBX/GLTF、场景层级、对象变换编辑器和资产引用；
+- 已支持 OBJ/GLB 网格导入，但还没有 FBX/外部 glTF、可编辑场景层级、对象变换编辑器和资产引用；
 - 还没有蒙皮、骨骼、UV 编辑、节点材质和纹理；
 - 现在的“场景”是 Ling 的 `paint`/`import-obj`/`scene` 渲染分件，不是完整的 CG 场景图。
 
