@@ -756,3 +756,77 @@ fn configurable_gear_through_ling_set_equivalent() {
     );
     assert_eq!(second.result["model"]["params"][0]["name"], "teeth");
 }
+
+#[test]
+fn adt_variants_match_and_errors() {
+    let rect = build(
+        "\
+(datatype Shape (Circle r) (Rect w h))
+(part \"adt\"
+  (define shape (Rect 20 30))
+  (match shape
+    ((Circle r) (cylinder :h 5 :r r :seg 48))
+    ((Rect w h) (box [w h 5]))))",
+    );
+    assert!((volume(&rect) - 3000.0).abs() < 1e-6);
+
+    let circle = build(
+        "\
+(datatype Shape (Circle r) (Rect w h))
+(part \"adt\"
+  (define shape (Circle 10))
+  (match shape
+    ((Circle r) (cylinder :h 5 :r r :seg 64))
+    ((Rect w h) (box [w h 5]))))",
+    );
+    let circle_volume = volume(&circle);
+    assert!(
+        (1500.0..1600.0).contains(&circle_volume),
+        "circle payload volume {circle_volume}"
+    );
+
+    let wildcard = build(
+        "\
+(datatype Shape (Circle r) (Rect w h))
+(part \"adt\"
+  (define shape (Circle 3))
+  (match shape
+    ((Rect w h) (box [w h 1]))
+    (_ (box [2 3 4]))))",
+    );
+    assert!((volume(&wildcard) - 24.0).abs() < 1e-6);
+
+    let fields = build(
+        "\
+(datatype Boxed (Box x))
+(part \"adt\"
+  (define value (Box 7))
+  (assert (== (variant-tag value) \"Box\"))
+  (define n (variant-field value 0))
+  (box [n 2 3]))",
+    );
+    assert!((volume(&fields) - 42.0).abs() < 1e-6);
+
+    let unknown = failure(
+        "\
+(datatype Shape (Circle r))
+(part \"adt\"
+  (match (Circle 1)
+    ((Rect w) (box [w 1 1]))))",
+    );
+    assert_eq!(error_code(&unknown), "UNKNOWN_CONSTRUCTOR");
+
+    let arity = failure(
+        "\
+(datatype Shape (Circle r))
+(part \"adt\" (Circle 1 2))",
+    );
+    assert_eq!(error_code(&arity), "CONSTRUCTOR_ARITY");
+
+    let as_value = failure(
+        "\
+(datatype Shape (Circle r))
+(part \"adt\" Circle)",
+    );
+    assert_eq!(error_code(&as_value), "CONSTRUCTOR_AS_VALUE");
+}

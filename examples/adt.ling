@@ -1,0 +1,10 @@
+; ADT-style variants and pattern matching.
+(datatype Profile
+  (Disc r)
+  (Strip w h))
+
+(part "adt-profile"
+  (define profile (Disc 12))
+  (match profile
+    ((Disc r) (cylinder :h 8 :r r :seg 64))
+    ((Strip w h) (box [w h 8]))))

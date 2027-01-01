@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.0 — Runtime-tagged ADTs and match
+
+- Added `datatype` declarations for program-level ADT constructors with field counts, plus constructor calls compiled to tagged `variant` nodes.
+- Added `match` expressions with constructor patterns, field bindings, a final wildcard `_` arm, compile-time constructor/arity checks and lazy branch selection through `Select`.
+- Added `variant`, `variant-tag` and `variant-field` builtins; variants use a string tag plus field values and work across params, vectors, components and cached nodes.
+- Constructor names are checked against builtins and existing params/variables/components; patterns reject duplicate bindings and unknown constructors.
+- Added `examples/adt.ling` and engine tests for payload selection, wildcard fallback, field access and constructor error codes.
+- Tests: 55 (32 default-engine + 22 OCCT + 1 bytecode).
+- Still open: generics/static type parameters, first-class functions/closures and runtime recursion.
+
 ## 0.22.0 — Hidden HLR lines in engineering drawings
 
 - Added hidden-line HLR export in vendored cadrum (`hlr_hidden_paths` using `OutLineHCompound`/`HCompound`) and `Kernel::hidden_view_paths`.

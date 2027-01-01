@@ -35,6 +35,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 (param name default "描述" :tol 0.1) ; 可调参数；描述与 :tol 可省略
 (define name expr)              ; 局部常量/几何
 (component name ...)            ; 定义可复用组件；name 不带引号
+(datatype Name (Ctor field ...) ...) ; 注册 ADT 构造器；构造器是程序级名字
 (use "std")                     ; 编译期加载库；路径必须是字符串字面量
 (part "model-name" ... )        ; 命名模型；最后一条几何表达式为结果
 (color "#ffaa00")               ; 设置模型颜色；也支持 orange、silver 等常用名
@@ -62,6 +63,21 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 - 组件参数用**关键字**传：`:w 120`；也支持按顺序的位置参数。
 - 组件可以调用其他组件；组件调用在编译期**内联进功能图**，因此递归组件会被拒绝（`RECURSION_UNSUPPORTED`）。需要递归时请改用参数化的有限展开。
 - 组件体内最后一条几何表达式是返回值。
+
+ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
+```ling
+(datatype Shape (Circle r) (Rect w h))
+
+(part "plate"
+  (define shape (Rect 80 30))
+  (match shape
+    ((Circle r) (cylinder :h 5 :r r))
+    ((Rect w h) (box [w h 5]))
+    (_ (box [1 1 1]))))
+```
+- `(datatype 类型名 (构造器 字段...) ...)` 注册构造器；构造器名不能与内置操作、参数、变量或组件重名。
+- `(match expr ((构造器 字段...) body) ...)` 按标签分支；`_` 必须是最后分支；目前不支持嵌套模式。
+- `(variant "tag" field ...)`、`(variant-tag value)`、`(variant-field value index)` 是低层访问器。
 
 注释：`;` 或 `//` 到行尾。`,` 等价于空白。向量写 `[x y z]`。
 
@@ -136,6 +152,15 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 | `(export-step ...)` | 目前没有语言内导出；使用 CLI `lingmo --kernel occt export ... --format step`、HTTP `/export?format=step` 或 MCP `ling_export`；工程图用 `--format svg` / `format=svg` |
 
 OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）；截面布尔、变换、倒圆/倒角、round/miter/bevel/square 偏移已走原生 OCCT 路径；`project` 使用 OCCT HLR 可见轮廓并返回原生截面；独立 `loft` 支持多截面放样，`sweep` 支持三维折线路径扫掠（当前均限单轮廓截面）；`hole` 支持盲孔、通孔和沉孔；`thread` 提供简化三角牙型内螺纹孔（仅 OCCT，不是 ISO 认证螺纹）。`hull`、`:twist/:scale/:div` 挤出和非均匀实体缩放已支持（精度边界见 README）；普通截面的 2D hull 仍由 Manifold 计算，原生截面的 2D hull 暂不支持。选择器支持方向、法线、最近点、ID 和索引；ID 仅在同一构建内有效，名称选择未实现。装配层已提供单点/单轴 `mate` 刚体对齐，但还没有装配图/多约束求解器。OCCT 和 Manifold 都支持 `mate` 的刚体变换。
+
+### ADT / 数据
+| 写法 | 说明 |
+|---|---|
+| `(datatype Shape (Circle r) (Rect w h))` | 注册 ADT 构造器；构造器是程序级名字，字段数在构造和 match 时检查 |
+| `(match expr ((Circle r) body) ((Rect w h) body) (_ fallback))` | 按运行时标签分支；`_` 必须是最后分支 |
+| `(variant "tag" field ...)` / `(variant-tag v)` / `(variant-field v 0)` | 低层构造与读取变体值 |
+
+这是运行时标签化 ADT：没有静态泛型/类型参数，也没有一等函数和递归。
 
 ### 数学
 `(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。

@@ -127,6 +127,27 @@ pub const BUILTINS: &[BuiltinDef] = &[
         aliases: &[],
     },
     BuiltinDef {
+        name: "variant",
+        group: "data",
+        sig: "(variant \"tag\" field ...)",
+        desc: "构造带标签的 ADT 值；通常使用 datatype 声明的构造器调用。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "variant-tag",
+        group: "data",
+        sig: "(variant-tag value)",
+        desc: "读取 ADT 变体的标签字符串。",
+        aliases: &[],
+    },
+    BuiltinDef {
+        name: "variant-field",
+        group: "data",
+        sig: "(variant-field value index)",
+        desc: "读取 ADT 变体的第 index 个字段（从 0 开始）。",
+        aliases: &[],
+    },
+    BuiltinDef {
         name: "edge-ids",
         group: "shape",
         sig: "(edge-ids solid)",
@@ -746,6 +767,17 @@ fn as_section<'a>(value: &'a Value, what: &str) -> Result<&'a SectionShape, Ling
     match value {
         Value::Section(s) => Ok(s),
         _ => Err(type_error(what, value, "二维截面")),
+    }
+}
+
+fn variant_items<'a>(value: &'a Value, what: &str) -> Result<&'a [Value], LingError> {
+    match value {
+        Value::Vector(items) if matches!(items.first(), Some(Value::Str(_))) => Ok(items),
+        _ => Err(fail(
+            "TYPE_ERROR",
+            format!("{what} 必须是 datatype 构造器生成的变体值。"),
+            "例如先用 (datatype Option (Some x) (None)) 声明，再使用 (Some 1)。",
+        )),
     }
 }
 
@@ -1408,6 +1440,67 @@ pub fn call_builtin(kernel: &dyn Kernel, def: &BuiltinDef, args: Args) -> Result
                 let refs: Vec<&SolidShape> = solids.iter().collect();
                 Ok(Value::Solid(kernel.union_solids(&refs)))
             }
+        }
+        "variant" => {
+            unknown_kw(&args, &[], "variant")?;
+            if args.pos.is_empty() {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "variant 至少需要标签字符串。",
+                    "例如 (variant \"Some\" 1)。",
+                ));
+            }
+            let tag = as_string(&args.pos[0], "variant 的标签")?;
+            let mut items = Vec::with_capacity(args.pos.len());
+            items.push(Value::Str(tag.to_string()));
+            items.extend(args.pos[1..].iter().cloned());
+            Ok(Value::Vector(items))
+        }
+        "variant-tag" => {
+            unknown_kw(&args, &[], "variant-tag")?;
+            if args.pos.len() != 1 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "variant-tag 需要 1 个变体值。",
+                    "例如 (variant-tag value)。",
+                ));
+            }
+            let items = variant_items(&args.pos[0], "variant-tag")?;
+            Ok(Value::Str(match &items[0] {
+                Value::Str(tag) => tag.clone(),
+                _ => unreachable!("variant_items guarantees a string tag"),
+            }))
+        }
+        "variant-field" => {
+            unknown_kw(&args, &[], "variant-field")?;
+            if args.pos.len() != 2 {
+                return Err(fail(
+                    "ARG_COUNT",
+                    "variant-field 需要变体值和从 0 开始的字段序号。",
+                    "例如 (variant-field value 0)。",
+                ));
+            }
+            let items = variant_items(&args.pos[0], "variant-field")?;
+            let index = as_number(&args.pos[1], "variant-field 的 index")?;
+            if !index.is_finite() || index < 0.0 || index.fract() != 0.0 {
+                return Err(fail(
+                    "VALUE_RANGE",
+                    "variant-field 的 index 必须是非负整数。",
+                    "例如 0 表示第一个字段。",
+                ));
+            }
+            let index = index as usize;
+            if index + 1 >= items.len() {
+                return Err(fail(
+                    "INDEX_RANGE",
+                    format!(
+                        "variant-field 的 index 超出变体字段数量（共 {} 个字段）。",
+                        items.len().saturating_sub(1)
+                    ),
+                    "字段从 0 开始编号。",
+                ));
+            }
+            Ok(items[index + 1].clone())
         }
         "box" => {
             unknown_kw(&args, &["size", "center"], "box")?;

@@ -22,6 +22,7 @@
 0.20.0 增加工程图 SVG：`Kernel::view_paths` 通过 vendored `hlr_paths` 导出无需闭合的可见 HLR 轮廓/锐边，`src/drawing.rs` 生成 TOP/FRONT/RIGHT 三个视图的 A4 横向图框、投影尺寸和参数公差表；`section_paths` 继续提供截面/网格投影的二维折线导出口。  
 0.21.0 补齐 OCCT 原生 2D bevel/square 截面偏移：vendored `face_offset` 在 miter 面上用 `BRepFilletAPI_MakeFillet2d` 对轮廓凸/凹角倒角；原生截面的 extrude/revolve 改为直接对 Face 使用 `BRepPrimAPI_MakePrism`/`MakeRevol`，避免任意边序的串联限制。  
 0.22.0 增加工程图的虚线隐藏线：vendored `hlr_hidden_paths` 从 HLR 隐藏轮廓/锐边导出开放折线，`drawing.rs` 将隐藏线画在可见轮廓下方；Manifold 投影没有隐藏线提取，仍只画可见轮廓。  
+0.23.0 加入运行时标签化 ADT：`datatype` 注册构造器（字段数），构造器调用编译成带标签的 `variant` 节点；`match` 在编译期展开为标签比较和惰性 `Select` 链，模式字段绑定到 `variant-field` 访问节点；新增 `variant-tag`/`variant-field` 内置操作。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -77,15 +78,17 @@ enum NodeKind {
 - **递归组件被拒绝**：`RECURSION_UNSUPPORTED`。功能图是有向无环图；递归需要运行时栈/函数节点，留到后续的通用 VM 层。
 - **`use` 是编译期步骤**：当前只接受字符串字面量路径；加载的库 AST 在同一作用域展开，依赖哈希进入模型 `id`。
 - **`if` → `Select`**；**断言的顺序由 `Seq` 保证**。块级 `assert` 会被串到最终值前面。
+- **ADT 展开**：构造器调用 → `variant` Op（字符串标签 + 字段节点）；`match` → 标签比较 + `Select` 惰性分支；模式字段 → `variant-field` Op。模式分支复用同一个 scrutinee 节点，未命中的分支不会被求值。
 - **死代码消除**：块内不是最后一个、且不被引用的表达式不会进入求值路径；参数/`define` 默认值在编译期只生成节点，真正使用到时才求值。因此 Ling 2 是惰性求值语义。
 - **元数据**：名称、颜色、模型作用域参数、组件调用参数、已应用的覆盖、依赖文件，都在编译期收集。
 
 当前静态检查范围：
-- ✅ 名字/操作/组件参数/重复关键字/路径/组件递归/参数名覆盖
+- ✅ 名字/操作/组件参数/重复关键字/路径/组件递归/参数名覆盖/ADT 构造器重名与 `match` 分支 arity
 - ✅ **几何种类推断与检查**：Number/Bool/Str/Vector/Solid/Section/Null/Any；`extrude`/`revolve`/`loft`/`sweep` 要求截面，`shell`/`slice`/`project`/`hole`/`thread`/`edge-ids`/`face-ids` 要求实体，`offset` 要求截面，布尔运算不允许混用实体与截面，`part`/最终结果在编译期拒绝确定的非实体
 - ✅ **Length/Angle 维度代数**：显式单位后缀保留维度；无单位数字/参数按上下文推断；`+`/`-`/比较要求同维度；`*`/`/` 做维度指数运算；`sin/cos/tan` 要求角度，`rotate/twist/ring :angle` 要求角度，`seg/count/scale/miter` 要求无量纲；向量元素维度随向量一起推断；冲突返回 `UNIT_MISMATCH`
 - ✅ **向量维度**：`[x y z]` 所有数值元素通过同一维度变量统一；`box`/`move`/`pattern :step` 推断长度，`rotate` 推断角度，`scale`/`mirror` 推断无量纲
-- ⏳ 代数数据类型、泛型、用户自定义函数值、闭包作为值：未实现；目前只有参数化组件（编译期内联）
+- ✅ **运行时标签化 ADT**：`datatype` 构造器、`match` 模式匹配、`variant`/`variant-tag`/`variant-field`
+- ⏳ 泛型/静态类型参数、用户自定义函数值、闭包作为值、递归函数：未实现；目前只有参数化组件（编译期内联）
 
 ## 3. 求值器
 
@@ -96,7 +99,7 @@ enum NodeKind {
 - 全局 `NodeCache` 以节点 hash 为 key：
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-23|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-24|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
@@ -186,7 +189,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：54 个测试，包含解析、语言、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：55 个测试，包含解析、语言、ADT 变体与 `match`、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
@@ -194,7 +197,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 - **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
 - **字节码优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 功能补齐**：v0.22 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖视/GD&T/尺寸链仍待实现；
+- **B-rep/OCCT 功能补齐**：v0.23 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖视/GD&T/尺寸链仍待实现；
 - **递归组件/一等函数**：目前只有参数化组件内联；字节码 VM 已有调用帧，但还没有一等函数值/闭包和递归环境；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 

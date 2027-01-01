@@ -1,4 +1,4 @@
-# Ling 语言规范（Ling 2 / LingMo v0.22.0）
+# Ling 语言规范（Ling 2 / LingMo v0.23.0）
 
 Ling 是一个面向 LLM 的小型建模语言。它不是通用编程语言，而是一组**可验证、可报错、可渲染、可参数化**的产品建模原语。设计目标按优先级排序：
 
@@ -40,7 +40,7 @@ atom      := number | string | symbol | keyword | bool
 
 Ling 2 是**编译型功能图语言**：源码先编译为惰性、内容寻址的 DAG（`docs/ENGINE.md`），再编译为字节码由 VM 执行，只求值根节点与断言可达的部分。
 
-- 编译期：解析、符号解析、组件内联、`use` 加载、参数覆盖、未知操作/未知符号检查、组件递归检查、**几何种类推断与检查**（实体/截面/数字/向量等）、**Length/Angle 维度推断**（`UNIT_MISMATCH`）。
+- 编译期：解析、符号解析、组件内联、`use` 加载、参数覆盖、`datatype` 构造器注册与 `match` 模式检查、未知操作/未知符号检查、组件递归检查、**几何种类推断与检查**（实体/截面/数字/向量等）、**Length/Angle 维度推断**（`UNIT_MISMATCH`）。
 - 求值期：节点惰性求值、`if` 只开路的分支、断言按 `Seq` 顺序执行、几何操作调用 builtins。
 - **死代码消除**：块内非最后的、未被引用的表达式不进入求值路径；`define` 只在被使用时求值。
 - `assert` 是有序副作用；它会被串进它所在块的返回值之前。
@@ -52,6 +52,7 @@ Ling 2 是**编译型功能图语言**：源码先编译为惰性、内容寻址
 (param 名称 默认值 ["描述"] [:tol ±长度])    ; 定义可调参数；:tol 输出 ± 工程公差元数据
 (define 名称 表达式)            ; 定义局部变量
 (component 名称 ...)            ; 定义组件
+(datatype 类型名 (构造器 字段...) ...) ; 注册 ADT 构造器（程序级）
 (use "路径")                    ; 编译期加载库；路径必须是字符串字面量
 (color 颜色)                     ; 设置模型级颜色
 (assert 条件 ["说明"])           ; 自检
@@ -90,6 +91,27 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 未传的参数使用默认值；默认值表达式可以引用前面已绑定的参数。
 - 未知参数 → `UNKNOWN_PARAMETER`；重复赋值 → `DUPLICATE_ARG`。
 - 组件调用在编译期内联到功能图；**递归组件**会被拒绝（`RECURSION_UNSUPPORTED`）。功能图是 DAG；执行层已有字节码 VM，但递归与一等函数仍需要闭包/运行时环境层。
+
+### 3.2.1 ADT 变体与 match
+
+```ling
+(datatype Shape
+  (Circle r)
+  (Rect w h))
+
+(part "plate"
+  (define shape (Rect 80 30))
+  (match shape
+    ((Circle r) (cylinder :h 5 :r r))
+    ((Rect w h) (box [w h 5]))
+    (_ (box [1 1 1]))))
+```
+
+- `datatype` 注册构造器名及其字段数；构造器是**程序级**的，名字不能与内置操作、参数、变量或组件重名。
+- 构造器调用 `(Circle 10)` / `(Rect 80 30)` 产生带标签的值。值在运行时以带字符串标签的向量表示；`variant`、`variant-tag`、`variant-field` 可显式访问。
+- `match` 按构造器标签选择分支；分支模式写成 `((构造器 字段名...) 结果表达式)`，字段名只绑定该分支的字段。`_` 分支是通配符，必须放在最后。
+- 模式支持任意字段数，但不支持嵌套模式；未命中且无通配符时返回 `null`。
+- 这是**运行时标签化 ADT**：目前没有静态类型参数化/泛型，也没有一等函数和递归；这些仍属于后续语言层工作。
 
 ### 3.3 use 与路径
 
@@ -171,6 +193,11 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
 - 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化，不含剖视或 GD&T。
 - OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与沉孔；`thread` 提供简化三角牙型内螺纹孔。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID 和迭代索引，暂不支持按名称拾取。
+
+### ADT / 数据
+- `(variant "tag" field ...)` — 低层构造带标签的变体值；`datatype` 构造器调用会生成同样的值
+- `(variant-tag value)` — 读取标签字符串
+- `(variant-field value index)` — 读取从 0 开始的字段
 
 ### 数学
 - 算术：`+ - * / % ^ pow`
@@ -262,4 +289,4 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 精度为网格近似；圆/球用分段近似。
 - 不支持读取任意路径的库。
 
-路线图：B-rep / STEP 后端（Kernel ABI 已落地）、字节码执行后端（已落地）、泛型/ADT 类型系统、递归函数与一等函数、装配体与多色、草图约束、工程图（已有带隐藏线的三视图）与标注、MCP 会话持久化、更多标准组件。
+路线图：B-rep / STEP 后端（Kernel ABI 已落地）、字节码执行后端（已落地）、泛型/静态 ADT 类型系统、递归函数与一等函数、装配体与多色、草图约束、工程图（已有带隐藏线的三视图）与标注、MCP 会话持久化、更多标准组件。

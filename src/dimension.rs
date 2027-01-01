@@ -713,7 +713,9 @@ fn infer_op(
             Ok(None)
         }
         "sweep" => Ok(None),
-        "edge-ids" | "face-ids" => Ok(Some(DimExpr::Any)),
+        "edge-ids" | "face-ids" | "variant" | "variant-tag" | "variant-field" => {
+            Ok(Some(DimExpr::Any))
+        }
         "hole" => {
             require_kws(ctx, kw, &["r", "radius"], Exponents::LENGTH, "hole", loc)?;
             require_kws(ctx, kw, &["depth", "h"], Exponents::LENGTH, "hole", loc)?;

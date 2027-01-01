@@ -135,6 +135,8 @@ pub struct Compiler<'a> {
     overrides: HashMap<String, Value>,
     file_stack: Vec<PathBuf>,
     component_stack: Vec<Rc<ComponentDef>>,
+    /// ADT constructors declared by `datatype`, mapped to their field count.
+    constructors: HashMap<String, usize>,
 }
 
 impl<'a> Compiler<'a> {
@@ -153,6 +155,7 @@ impl<'a> Compiler<'a> {
             overrides,
             file_stack: Vec::new(),
             component_stack: Vec::new(),
+            constructors: HashMap::new(),
         };
         compiler.file_stack.push(root_file.to_path_buf());
         let root_scope = new_scope(None, ScopeKind::Root);
@@ -441,6 +444,9 @@ impl<'a> Compiler<'a> {
                 Some("use") => {
                     asserts.extend(self.compile_use(form, scope)?);
                 }
+                Some("datatype") => {
+                    self.compile_datatype(form, scope)?;
+                }
                 Some("color") => {
                     self.compile_color(form, scope)?;
                 }
@@ -499,6 +505,14 @@ impl<'a> Compiler<'a> {
                 .with_hint("组件只能作为调用表达式的开头使用，例如 (enclosure :w 100)。")
                 .with_loc(loc.clone())),
             };
+        }
+        if self.constructors.contains_key(name) {
+            return Err(LingError::new(
+                "CONSTRUCTOR_AS_VALUE",
+                format!("ADT 构造器 '{name}' 不能当作值使用。"),
+            )
+            .with_hint("构造器只能用于调用，例如 (Some 1)，或用于 match 模式。")
+            .with_loc(loc.clone()));
         }
         match name {
             "pi" => return Ok(self.add_number(std::f64::consts::PI, NumberUnit::Scalar, loc)),
@@ -615,8 +629,9 @@ impl<'a> Compiler<'a> {
         };
         match head {
             "if" => return self.compile_if(node, scope),
+            "match" => return self.compile_match(node, scope),
             "part" => return self.compile_part(node, scope),
-            "param" | "define" | "component" | "use" | "color" | "assert" => {
+            "param" | "define" | "component" | "use" | "color" | "assert" | "datatype" => {
                 return Err(LingError::new(
                     "MISPLACED_STATEMENT",
                     format!("'{head}' 只能作为顶层/组件体中的语句使用，不能嵌在表达式里。"),
@@ -625,6 +640,32 @@ impl<'a> Compiler<'a> {
                 .with_loc(node.loc.clone()))
             }
             _ => {}
+        }
+        if let Some(arity) = self.constructors.get(head).copied() {
+            if items.len() - 1 != arity {
+                return Err(LingError::new(
+                    "CONSTRUCTOR_ARITY",
+                    format!(
+                        "构造器 '{head}' 需要 {arity} 个字段，但收到 {} 个。",
+                        items.len() - 1
+                    ),
+                )
+                .with_hint("检查 datatype 声明和调用参数。")
+                .with_loc(node.loc.clone()));
+            }
+            let mut pos = Vec::with_capacity(items.len());
+            pos.push(self.add_const(Value::Str(head.to_string()), &items[0].loc));
+            for item in &items[1..] {
+                pos.push(self.compile_expr(item, scope)?);
+            }
+            return Ok(self.add_node(
+                NodeKind::Op {
+                    name: "variant".to_string(),
+                    pos,
+                    kw: Vec::new(),
+                },
+                &node.loc,
+            ));
         }
         if let Some(binding) = scope_lookup(scope, head) {
             return match binding {
@@ -679,6 +720,236 @@ impl<'a> Compiler<'a> {
         Ok(self.add_node(NodeKind::Select { cond, then, else_ }, &node.loc))
     }
 
+    fn reject_constructor_name(&self, name: &str, what: &str, loc: &Loc) -> Result<(), LingError> {
+        if self.constructors.contains_key(name) {
+            return Err(LingError::new(
+                "CONSTRUCTOR_NAME",
+                format!("'{name}' 已经是 ADT 构造器，不能再用作{what}名。"),
+            )
+            .with_hint("构造器只用于 (构造器 ...) 调用或 match 模式；请换一个名字。")
+            .with_loc(loc.clone()));
+        }
+        Ok(())
+    }
+
+    fn compile_datatype(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 3 {
+            return Err(LingError::new(
+                "DATATYPE_SYNTAX",
+                "datatype 的写法是 (datatype 类型名 (构造器 字段...) ...)，至少需要一个构造器。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        let Some(type_name) = items[1].symbol() else {
+            return Err(
+                LingError::new("DATATYPE_SYNTAX", "datatype 的类型名必须是符号。")
+                    .with_loc(items[1].loc.clone()),
+            );
+        };
+        for constructor in &items[2..] {
+            let Some(parts) = constructor.list() else {
+                return Err(LingError::new(
+                    "DATATYPE_SYNTAX",
+                    "datatype 的构造器必须写成 (构造器 字段...)。",
+                )
+                .with_loc(constructor.loc.clone()));
+            };
+            let Some(name) = parts.first().and_then(|part| part.symbol()) else {
+                return Err(LingError::new("DATATYPE_SYNTAX", "构造器名必须是符号。")
+                    .with_loc(constructor.loc.clone()));
+            };
+            let reserved = matches!(
+                name,
+                "if" | "match"
+                    | "part"
+                    | "param"
+                    | "define"
+                    | "component"
+                    | "use"
+                    | "color"
+                    | "assert"
+                    | "datatype"
+            );
+            if name == "_" || reserved || builtins::resolve(name).is_some() {
+                return Err(LingError::new(
+                    "CONSTRUCTOR_NAME",
+                    format!(
+                        "'{name}' 是保留名或内置操作，不能用作 datatype {type_name} 的构造器。"
+                    ),
+                )
+                .with_hint("换一个构造器名，例如 Some、None、Circle。")
+                .with_loc(constructor.loc.clone()));
+            }
+            if self.constructors.contains_key(name) || scope_lookup(scope, name).is_some() {
+                return Err(LingError::new(
+                    "DUPLICATE_CONSTRUCTOR",
+                    format!("构造器 '{name}' 已经存在。"),
+                )
+                .with_hint("同一个作用域内构造器名必须唯一；变量、参数和组件名也不要与构造器重名。")
+                .with_loc(constructor.loc.clone()));
+            }
+            for field in &parts[1..] {
+                if field.symbol().is_none() {
+                    return Err(
+                        LingError::new("DATATYPE_SYNTAX", "构造器字段名必须是符号。")
+                            .with_loc(field.loc.clone()),
+                    );
+                }
+            }
+            self.constructors
+                .insert(name.to_string(), parts.len().saturating_sub(1));
+        }
+        Ok(())
+    }
+
+    fn compile_match(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 3 {
+            return Err(LingError::new(
+                "MATCH_SYNTAX",
+                "match 的写法是 (match 表达式 ((构造器 字段...) 分支) ...)，至少需要一个分支。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        let scrutinee = self.compile_expr(&items[1], scope)?;
+        let parent_kind = scope.borrow().kind;
+        let mut arms: Vec<(String, NodeId)> = Vec::new();
+        let mut wildcard: Option<NodeId> = None;
+        let mut seen_wildcard = false;
+        for arm in &items[2..] {
+            if seen_wildcard {
+                return Err(LingError::new(
+                    "MATCH_SYNTAX",
+                    "通配符分支 (_ 分支) 必须是 match 的最后一个分支。",
+                )
+                .with_loc(arm.loc.clone()));
+            }
+            let Some(parts) = arm.list() else {
+                return Err(LingError::new(
+                    "MATCH_SYNTAX",
+                    "match 分支必须写成 ((构造器 字段...) 结果表达式)。",
+                )
+                .with_loc(arm.loc.clone()));
+            };
+            if parts.len() != 2 {
+                return Err(LingError::new(
+                    "MATCH_SYNTAX",
+                    "match 分支必须写成 ((构造器 字段...) 结果表达式)。",
+                )
+                .with_loc(arm.loc.clone()));
+            }
+            let pattern = &parts[0];
+            if pattern.symbol() == Some("_") {
+                let child = new_scope(Some(scope.clone()), parent_kind);
+                wildcard = Some(self.compile_expr(&parts[1], &child)?);
+                seen_wildcard = true;
+                continue;
+            }
+            let Some(pattern_items) = pattern.list() else {
+                return Err(LingError::new(
+                    "MATCH_SYNTAX",
+                    "分支模式必须是 (构造器 字段...) 或通配符 _。",
+                )
+                .with_loc(pattern.loc.clone()));
+            };
+            let Some(constructor) = pattern_items.first().and_then(|part| part.symbol()) else {
+                return Err(
+                    LingError::new("MATCH_SYNTAX", "分支模式的第一个元素必须是构造器名。")
+                        .with_loc(pattern.loc.clone()),
+                );
+            };
+            let Some(arity) = self.constructors.get(constructor).copied() else {
+                return Err(LingError::new(
+                    "UNKNOWN_CONSTRUCTOR",
+                    format!("未知构造器 '{constructor}'。"),
+                )
+                .with_hint("先用 (datatype 类型名 (构造器 字段...)) 声明构造器。")
+                .with_loc(pattern.loc.clone()));
+            };
+            if pattern_items.len() - 1 != arity {
+                return Err(LingError::new(
+                    "CONSTRUCTOR_ARITY",
+                    format!(
+                        "构造器 '{constructor}' 需要 {arity} 个字段，但模式中写了 {} 个。",
+                        pattern_items.len() - 1
+                    ),
+                )
+                .with_loc(pattern.loc.clone()));
+            }
+            let mut bindings = Vec::new();
+            let mut seen_names = HashSet::new();
+            for (index, field) in pattern_items[1..].iter().enumerate() {
+                let Some(name) = field.symbol() else {
+                    return Err(LingError::new("MATCH_SYNTAX", "模式字段必须是变量名或 _。")
+                        .with_loc(field.loc.clone()));
+                };
+                if name == "_" {
+                    continue;
+                }
+                self.reject_constructor_name(name, "模式变量", &field.loc)?;
+                if !seen_names.insert(name.to_string()) {
+                    return Err(LingError::new(
+                        "MATCH_DUPLICATE",
+                        format!("模式字段 '{name}' 重复绑定。"),
+                    )
+                    .with_loc(field.loc.clone()));
+                }
+                bindings.push((name.to_string(), index));
+            }
+            let child = new_scope(Some(scope.clone()), parent_kind);
+            for (name, index) in bindings {
+                let index_node = self.add_number(index as f64, NumberUnit::Scalar, &pattern.loc);
+                let field_node = self.add_node(
+                    NodeKind::Op {
+                        name: "variant-field".to_string(),
+                        pos: vec![scrutinee, index_node],
+                        kw: Vec::new(),
+                    },
+                    &pattern.loc,
+                );
+                scope_define(&child, name, Binding::Value(field_node));
+            }
+            let body = self.compile_expr(&parts[1], &child)?;
+            arms.push((constructor.to_string(), body));
+        }
+        if arms.is_empty() && wildcard.is_none() {
+            return Err(LingError::new("MATCH_SYNTAX", "match 至少需要一个分支。")
+                .with_loc(node.loc.clone()));
+        }
+        let mut fallback = wildcard.unwrap_or_else(|| self.add_const(Value::Null, &node.loc));
+        if !arms.is_empty() {
+            let tag_node = self.add_node(
+                NodeKind::Op {
+                    name: "variant-tag".to_string(),
+                    pos: vec![scrutinee],
+                    kw: Vec::new(),
+                },
+                &node.loc,
+            );
+            for (tag, body) in arms.into_iter().rev() {
+                let tag_const = self.add_const(Value::Str(tag), &node.loc);
+                let cond = self.add_node(
+                    NodeKind::Op {
+                        name: "==".to_string(),
+                        pos: vec![tag_node, tag_const],
+                        kw: Vec::new(),
+                    },
+                    &node.loc,
+                );
+                fallback = self.add_node(
+                    NodeKind::Select {
+                        cond,
+                        then: body,
+                        else_: Some(fallback),
+                    },
+                    &node.loc,
+                );
+            }
+        }
+        Ok(fallback)
+    }
+
     fn compile_part(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
         let items = node.list().unwrap_or(&[]);
         let mut body = &items[1..];
@@ -726,6 +997,7 @@ impl<'a> Compiler<'a> {
 
     fn compile_param(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
         let spec = parse_param_form(node)?;
+        self.reject_constructor_name(&spec.name, "参数", &spec.loc)?;
         let kind = scope.borrow().kind;
         let is_top = matches!(kind, ScopeKind::Root | ScopeKind::Part);
         let value = if is_top && self.overrides.contains_key(&spec.name) {
@@ -784,6 +1056,7 @@ impl<'a> Compiler<'a> {
             return Err(LingError::new("DEFINE_SYNTAX", "define 的名称必须是符号。")
                 .with_loc(items[1].loc.clone()));
         };
+        self.reject_constructor_name(name, "变量", &items[1].loc)?;
         let value = self.compile_expr(&items[2], scope)?;
         scope_define(scope, name.to_string(), Binding::Value(value));
         Ok(())
@@ -805,6 +1078,7 @@ impl<'a> Compiler<'a> {
                     .with_loc(items[1].loc.clone()),
             );
         };
+        self.reject_constructor_name(name, "组件", &items[1].loc)?;
         let body: Vec<AstNode> = items[2..].to_vec();
         let mut params: Vec<CompParam> = Vec::new();
         let mut seen = HashSet::new();
@@ -1102,6 +1376,9 @@ fn infer_op_type(name: &str, pos: &[Type], _kw: &[Type]) -> Type {
         "shell" => Type::Solid,
         "offset" | "slice" | "project" => Type::Section,
         "edge-ids" | "face-ids" | "cross" => Type::Vector,
+        "variant" => Type::Any,
+        "variant-tag" => Type::Str,
+        "variant-field" => Type::Any,
         "dot" => Type::Number,
         "+" | "-" | "*" | "/" => {
             if pos.iter().any(|ty| *ty == Type::Vector) {
