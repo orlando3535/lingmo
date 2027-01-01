@@ -7,7 +7,8 @@ use crate::builtins;
 use crate::dimension::{self, NumberUnit};
 use crate::error::{suggest, LingError, Loc};
 use crate::ir::{
-    node_hash, ComponentCallBinding, Node, NodeId, NodeKind, ParamBinding, Program, Type,
+    node_hash, ComponentCallBinding, FunctionDef, Node, NodeId, NodeKind, ParamBinding, Program,
+    Type,
 };
 use crate::loader::Loader;
 use crate::parser::{head_symbol, Node as AstNode, NodeKind as AstKind};
@@ -137,6 +138,9 @@ pub struct Compiler<'a> {
     component_stack: Vec<Rc<ComponentDef>>,
     /// ADT constructors declared by `datatype`, mapped to their field count.
     constructors: HashMap<String, usize>,
+    /// First-class top-level functions and their compiled bodies.
+    functions: Vec<FunctionDef>,
+    function_names: HashMap<String, usize>,
 }
 
 impl<'a> Compiler<'a> {
@@ -156,6 +160,8 @@ impl<'a> Compiler<'a> {
             file_stack: Vec::new(),
             component_stack: Vec::new(),
             constructors: HashMap::new(),
+            functions: Vec::new(),
+            function_names: HashMap::new(),
         };
         compiler.file_stack.push(root_file.to_path_buf());
         let root_scope = new_scope(None, ScopeKind::Root);
@@ -186,6 +192,7 @@ impl<'a> Compiler<'a> {
             root,
             params: compiler.state.params,
             component_calls: compiler.state.component_calls,
+            functions: compiler.functions,
             name: compiler.state.name,
             color: compiler.state.color,
             dependencies,
@@ -199,14 +206,45 @@ impl<'a> Compiler<'a> {
         self.file_stack.last().cloned()
     }
 
+    fn kind_cacheable(&self, kind: &NodeKind) -> bool {
+        let child_cacheable = |id: &NodeId| {
+            self.nodes
+                .get(id.index())
+                .map(|node| node.cacheable)
+                .unwrap_or(true)
+        };
+        match kind {
+            NodeKind::Const(value) => !matches!(value, Value::Function(_)),
+            NodeKind::Param(_)
+            | NodeKind::FunctionRef(_)
+            | NodeKind::Call { .. }
+            | NodeKind::Apply { .. } => false,
+            NodeKind::Vector(items) => items.iter().all(child_cacheable),
+            NodeKind::Op { pos, kw, .. } => {
+                pos.iter().all(child_cacheable) && kw.iter().all(|(_, id)| child_cacheable(id))
+            }
+            NodeKind::Select { cond, then, else_ } => {
+                child_cacheable(cond)
+                    && child_cacheable(then)
+                    && else_.as_ref().map(child_cacheable).unwrap_or(true)
+            }
+            NodeKind::Assert { cond, message } => {
+                child_cacheable(cond) && message.as_ref().map(child_cacheable).unwrap_or(true)
+            }
+            NodeKind::Seq { first, second } => child_cacheable(first) && child_cacheable(second),
+        }
+    }
+
     fn add_node(&mut self, kind: NodeKind, loc: &Loc) -> NodeId {
         let ty = self.infer_type(&kind);
         let hash = node_hash(&kind, &self.hashes);
+        let cacheable = self.kind_cacheable(&kind);
         let id = NodeId(self.nodes.len() as u32);
         self.nodes.push(Node {
             kind,
             loc: loc.clone(),
             hash: hash.clone(),
+            cacheable,
             ty,
             dim: dimension::Dim::None,
             unit: None,
@@ -353,6 +391,7 @@ impl<'a> Compiler<'a> {
                 Value::Vector(_) => Type::Vector,
                 Value::Solid(_) => Type::Solid,
                 Value::Section(_) => Type::Section,
+                Value::Function(_) => Type::Any,
                 Value::Null => Type::Null,
             },
             NodeKind::Vector(_) => Type::Vector,
@@ -372,6 +411,10 @@ impl<'a> Compiler<'a> {
                 let kw_types: Vec<Type> = kw.iter().map(|(_, id)| self.type_of(*id)).collect();
                 infer_op_type(name, &pos_types, &kw_types)
             }
+            NodeKind::Param(_)
+            | NodeKind::FunctionRef(_)
+            | NodeKind::Call { .. }
+            | NodeKind::Apply { .. } => Type::Any,
         }
     }
 
@@ -447,6 +490,9 @@ impl<'a> Compiler<'a> {
                 Some("datatype") => {
                     self.compile_datatype(form, scope)?;
                 }
+                Some("defun") => {
+                    self.compile_defun(form, scope)?;
+                }
                 Some("color") => {
                     self.compile_color(form, scope)?;
                 }
@@ -495,6 +541,9 @@ impl<'a> Compiler<'a> {
         loc: &Loc,
         scope: &ScopeRef,
     ) -> Result<NodeId, LingError> {
+        if let Some(function) = self.function_names.get(name).copied() {
+            return Ok(self.add_node(NodeKind::FunctionRef(function), loc));
+        }
         if let Some(binding) = scope_lookup(scope, name) {
             return match binding {
                 Binding::Value(id) => Ok(id),
@@ -630,8 +679,10 @@ impl<'a> Compiler<'a> {
         match head {
             "if" => return self.compile_if(node, scope),
             "match" => return self.compile_match(node, scope),
+            "apply" => return self.compile_apply(node, scope),
             "part" => return self.compile_part(node, scope),
-            "param" | "define" | "component" | "use" | "color" | "assert" | "datatype" => {
+            "param" | "define" | "component" | "use" | "color" | "assert" | "datatype"
+            | "defun" => {
                 return Err(LingError::new(
                     "MISPLACED_STATEMENT",
                     format!("'{head}' 只能作为顶层/组件体中的语句使用，不能嵌在表达式里。"),
@@ -640,6 +691,30 @@ impl<'a> Compiler<'a> {
                 .with_loc(node.loc.clone()))
             }
             _ => {}
+        }
+        if let Some(function) = self.function_names.get(head).copied() {
+            let arity = self.functions[function].params.len();
+            if items.len() - 1 != arity {
+                return Err(LingError::new(
+                    "FUNCTION_ARITY",
+                    format!(
+                        "函数 '{head}' 需要 {arity} 个参数，但收到 {} 个。",
+                        items.len() - 1
+                    ),
+                )
+                .with_hint("函数参数按位置传递，不支持关键字参数。")
+                .with_loc(node.loc.clone()));
+            }
+            let mut args = Vec::with_capacity(items.len() - 1);
+            for item in &items[1..] {
+                if matches!(item.kind, AstKind::Keyword(_)) {
+                    return Err(LingError::new("FUNCTION_ARITY", "函数调用只接受位置参数。")
+                        .with_hint("例如：(fact 5) 或 (apply f 5)。")
+                        .with_loc(item.loc.clone()));
+                }
+                args.push(self.compile_expr(item, scope)?);
+            }
+            return Ok(self.add_node(NodeKind::Call { function, args }, &node.loc));
         }
         if let Some(arity) = self.constructors.get(head).copied() {
             if items.len() - 1 != arity {
@@ -672,12 +747,21 @@ impl<'a> Compiler<'a> {
                 Binding::Component(component) => {
                     self.compile_component_call(&component, node, scope)
                 }
-                Binding::Value(_) => Err(LingError::new(
-                    "NOT_CALLABLE",
-                    format!("'{head}' 不是可调用的操作。"),
-                )
-                .with_hint("变量/常量不能像函数一样调用；请直接使用它，或检查是否重名。")
-                .with_loc(items[0].loc.clone())),
+                Binding::Value(callee) => {
+                    let mut args = Vec::with_capacity(items.len() - 1);
+                    for item in &items[1..] {
+                        if matches!(item.kind, AstKind::Keyword(_)) {
+                            return Err(LingError::new(
+                                "FUNCTION_ARITY",
+                                "函数值调用只接受位置参数。",
+                            )
+                            .with_hint("例如：(f 5) 或 (apply f 5)。")
+                            .with_loc(item.loc.clone()));
+                        }
+                        args.push(self.compile_expr(item, scope)?);
+                    }
+                    Ok(self.add_node(NodeKind::Apply { callee, args }, &node.loc))
+                }
             };
         }
         if let Some(def) = builtins::resolve(head) {
@@ -720,6 +804,27 @@ impl<'a> Compiler<'a> {
         Ok(self.add_node(NodeKind::Select { cond, then, else_ }, &node.loc))
     }
 
+    fn compile_apply(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 2 {
+            return Err(
+                LingError::new("APPLY_SYNTAX", "apply 的写法是 (apply 函数值 参数...)。")
+                    .with_loc(node.loc.clone()),
+            );
+        }
+        let callee = self.compile_expr(&items[1], scope)?;
+        let mut args = Vec::with_capacity(items.len() - 2);
+        for item in &items[2..] {
+            if matches!(item.kind, AstKind::Keyword(_)) {
+                return Err(LingError::new("FUNCTION_ARITY", "apply 只接受位置参数。")
+                    .with_hint("例如：(apply f 5) 或 (apply f 1 2)。")
+                    .with_loc(item.loc.clone()));
+            }
+            args.push(self.compile_expr(item, scope)?);
+        }
+        Ok(self.add_node(NodeKind::Apply { callee, args }, &node.loc))
+    }
+
     fn reject_constructor_name(&self, name: &str, what: &str, loc: &Loc) -> Result<(), LingError> {
         if self.constructors.contains_key(name) {
             return Err(LingError::new(
@@ -729,6 +834,122 @@ impl<'a> Compiler<'a> {
             .with_hint("构造器只用于 (构造器 ...) 调用或 match 模式；请换一个名字。")
             .with_loc(loc.clone()));
         }
+        Ok(())
+    }
+
+    fn reject_function_name(&self, name: &str, what: &str, loc: &Loc) -> Result<(), LingError> {
+        if self.function_names.contains_key(name) {
+            return Err(LingError::new(
+                "FUNCTION_NAME",
+                format!("'{name}' 已经是函数名，不能再用作{what}名。"),
+            )
+            .with_hint("函数名只在顶层或 part 中定义；请换一个名字。")
+            .with_loc(loc.clone()));
+        }
+        Ok(())
+    }
+
+    fn compile_defun(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<(), LingError> {
+        let items = node.list().unwrap_or(&[]);
+        if items.len() < 4 {
+            return Err(LingError::new(
+                "DEFUN_SYNTAX",
+                "defun 的写法是 (defun 名称 (参数...) 函数体...)，至少需要一个函数体表达式。",
+            )
+            .with_loc(node.loc.clone()));
+        }
+        let Some(name) = items[1].symbol() else {
+            return Err(LingError::new("DEFUN_SYNTAX", "defun 的函数名必须是符号。")
+                .with_loc(items[1].loc.clone()));
+        };
+        let scope_kind = scope.borrow().kind;
+        if scope_kind == ScopeKind::Component {
+            return Err(LingError::new(
+                "DEFUN_SCOPE",
+                "defun 只能在顶层或 part 中定义，不能在 component 内定义。",
+            )
+            .with_hint("把函数定义移到文件顶层或 part 的语句区。")
+            .with_loc(node.loc.clone()));
+        }
+        let reserved = matches!(
+            name,
+            "if" | "match"
+                | "apply"
+                | "part"
+                | "param"
+                | "define"
+                | "component"
+                | "use"
+                | "color"
+                | "assert"
+                | "datatype"
+                | "defun"
+        );
+        if reserved
+            || builtins::resolve(name).is_some()
+            || self.constructors.contains_key(name)
+            || scope_lookup(scope, name).is_some()
+            || self.function_names.contains_key(name)
+        {
+            return Err(LingError::new(
+                "FUNCTION_NAME",
+                format!("函数名 '{name}' 与已有操作、构造器或绑定冲突。"),
+            )
+            .with_hint("换一个函数名，或先删除同名的 param/define/component。")
+            .with_loc(items[1].loc.clone()));
+        }
+        let Some(param_nodes) = items[2].list() else {
+            return Err(
+                LingError::new("DEFUN_SYNTAX", "defun 的参数表必须是 (参数...) 列表。")
+                    .with_loc(items[2].loc.clone()),
+            );
+        };
+        let mut params = Vec::with_capacity(param_nodes.len());
+        let mut seen = HashSet::new();
+        for param in param_nodes {
+            let Some(param_name) = param.symbol() else {
+                return Err(LingError::new("DEFUN_SYNTAX", "defun 的参数名必须是符号。")
+                    .with_loc(param.loc.clone()));
+            };
+            if !seen.insert(param_name.to_string()) {
+                return Err(LingError::new(
+                    "DUPLICATE_PARAM",
+                    format!("函数 {name} 重复定义了参数 '{param_name}'。"),
+                )
+                .with_loc(param.loc.clone()));
+            }
+            self.reject_constructor_name(param_name, "函数参数", &param.loc)?;
+            if param_name == name {
+                return Err(
+                    LingError::new("FUNCTION_NAME", "函数参数名不能与函数名相同。")
+                        .with_hint("递归时直接用函数名，参数换一个名字。")
+                        .with_loc(param.loc.clone()),
+                );
+            }
+            self.reject_function_name(param_name, "函数参数", &param.loc)?;
+            params.push(param_name.to_string());
+        }
+        let function_id = self.functions.len();
+        self.functions.push(FunctionDef {
+            name: name.to_string(),
+            params: params.clone(),
+            body: NodeId(0),
+        });
+        self.function_names.insert(name.to_string(), function_id);
+        let child = new_scope(Some(scope.clone()), ScopeKind::Component);
+        for (index, param_name) in params.iter().enumerate() {
+            let node = self.add_node(NodeKind::Param(index), &param_nodes[index].loc);
+            scope_define(&child, param_name.clone(), Binding::Value(node));
+        }
+        let block = self.compile_block(&items[3..], &child, true)?;
+        let Some(value) = block.value else {
+            return Err(
+                LingError::new("DEFUN_SYNTAX", format!("函数 {name} 没有返回表达式。"))
+                    .with_loc(node.loc.clone()),
+            );
+        };
+        let value = self.wrap_asserts(value, &block.asserts);
+        self.functions[function_id].body = value;
         Ok(())
     }
 
@@ -762,6 +983,7 @@ impl<'a> Compiler<'a> {
             let reserved = matches!(
                 name,
                 "if" | "match"
+                    | "apply"
                     | "part"
                     | "param"
                     | "define"
@@ -770,8 +992,13 @@ impl<'a> Compiler<'a> {
                     | "color"
                     | "assert"
                     | "datatype"
+                    | "defun"
             );
-            if name == "_" || reserved || builtins::resolve(name).is_some() {
+            if name == "_"
+                || reserved
+                || builtins::resolve(name).is_some()
+                || self.function_names.contains_key(name)
+            {
                 return Err(LingError::new(
                     "CONSTRUCTOR_NAME",
                     format!(
@@ -888,6 +1115,7 @@ impl<'a> Compiler<'a> {
                     continue;
                 }
                 self.reject_constructor_name(name, "模式变量", &field.loc)?;
+                self.reject_function_name(name, "模式变量", &field.loc)?;
                 if !seen_names.insert(name.to_string()) {
                     return Err(LingError::new(
                         "MATCH_DUPLICATE",
@@ -998,6 +1226,7 @@ impl<'a> Compiler<'a> {
     fn compile_param(&mut self, node: &AstNode, scope: &ScopeRef) -> Result<NodeId, LingError> {
         let spec = parse_param_form(node)?;
         self.reject_constructor_name(&spec.name, "参数", &spec.loc)?;
+        self.reject_function_name(&spec.name, "参数", &spec.loc)?;
         let kind = scope.borrow().kind;
         let is_top = matches!(kind, ScopeKind::Root | ScopeKind::Part);
         let value = if is_top && self.overrides.contains_key(&spec.name) {
@@ -1057,6 +1286,7 @@ impl<'a> Compiler<'a> {
                 .with_loc(items[1].loc.clone()));
         };
         self.reject_constructor_name(name, "变量", &items[1].loc)?;
+        self.reject_function_name(name, "变量", &items[1].loc)?;
         let value = self.compile_expr(&items[2], scope)?;
         scope_define(scope, name.to_string(), Binding::Value(value));
         Ok(())
@@ -1079,6 +1309,7 @@ impl<'a> Compiler<'a> {
             );
         };
         self.reject_constructor_name(name, "组件", &items[1].loc)?;
+        self.reject_function_name(name, "组件", &items[1].loc)?;
         let body: Vec<AstNode> = items[2..].to_vec();
         let mut params: Vec<CompParam> = Vec::new();
         let mut seen = HashSet::new();

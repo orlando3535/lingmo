@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.24.0 — First-class top-level functions and recursion
+
+- Added `defun` for top-level/part functions with positional parameters; functions can capture top-level/part nodes and compile into a Program function table.
+- Added IR nodes `Param`, `FunctionRef`, `Call` and `Apply`; `Node` now has a `cacheable` flag and function-dependent nodes are excluded from the cross-build NodeCache.
+- Added function calls, first-class function values (function names used as values), `(apply f ...)` and calls through value bindings; function values can be passed, returned and stored in vectors/variants.
+- Added runtime self-recursion with a 256-frame call-depth limit and `RECURSION_LIMIT`.
+- `GraphEvaluator` and `BytecodeEvaluator` both support function calls and share parameter/call semantics; the bytecode path has new function instructions.
+- Added `examples/functions.ling` and tests for recursion, function values passed/returned, geometry functions, captured top-level params, arity and non-callable errors.
+- Tests: 57 (33 default-engine + 22 OCCT + 2 bytecode).
+- Still open: anonymous lambdas/closures, mutual/forward recursion, generics/static type parameters, plus geometry gaps (2D hull, named topology selection, full assembly solver, sections/GD&T, more mechanical features).
+
 ## 0.23.0 — Runtime-tagged ADTs and match
 
 - Added `datatype` declarations for program-level ADT constructors with field counts, plus constructor calls compiled to tagged `variant` nodes.

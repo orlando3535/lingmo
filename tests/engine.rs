@@ -830,3 +830,62 @@ fn adt_variants_match_and_errors() {
     );
     assert_eq!(error_code(&as_value), "CONSTRUCTOR_AS_VALUE");
 }
+
+#[test]
+fn functions_recursion_and_first_class_errors() {
+    let factorial = build(
+        "\
+(defun fact (n)
+  (if (<= n 1) 1 (* n (fact (- n 1)))))
+(part \"fact\"
+  (box [(fact 5) 1 1]))",
+    );
+    assert!((volume(&factorial) - 120.0).abs() < 1e-6);
+
+    let first_class = build(
+        "\
+(defun inc (x) (+ x 1))
+(defun apply-twice (f x) (f (f x)))
+(part \"first-class\"
+  (box [(apply-twice inc 5) 1 1]))",
+    );
+    assert!((volume(&first_class) - 7.0).abs() < 1e-6);
+
+    let returned = build(
+        "\
+(defun add1 (x) (+ x 1))
+(defun pick () add1)
+(part \"returned\"
+  (define g (pick))
+  (box [(g 9) 1 1]))",
+    );
+    assert!((volume(&returned) - 10.0).abs() < 1e-6);
+
+    let geometry = build(
+        "\
+(defun block (w h) (box [w h 2]))
+(part \"geometry\" (block 10 20))",
+    );
+    assert!((volume(&geometry) - 400.0).abs() < 1e-6);
+
+    let captured = build(
+        "\
+(param w 10)
+(defun make () (box [w w 2]))
+(part \"captured\" (make))",
+    );
+    assert!((volume(&captured) - 200.0).abs() < 1e-6);
+
+    let arity = failure(
+        "\
+(defun f (x) x)
+(part \"arity\" (f 1 2))",
+    );
+    assert_eq!(error_code(&arity), "FUNCTION_ARITY");
+
+    let not_callable = failure(
+        "\
+(part \"not-callable\" (apply (box [1 1 1]) 1))",
+    );
+    assert_eq!(error_code(&not_callable), "NOT_CALLABLE");
+}

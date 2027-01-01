@@ -17,6 +17,8 @@ pub enum Value {
     Vector(Vec<Value>),
     Solid(SolidShape),
     Section(SectionShape),
+    /// A first-class reference to a compiled top-level function.
+    Function(usize),
     Null,
 }
 
@@ -78,6 +80,7 @@ impl Value {
             Value::Vector(items) => JsonValue::Array(items.iter().map(|v| v.to_json()).collect()),
             Value::Solid(_) => json!("<solid>"),
             Value::Section(_) => json!("<section>"),
+            Value::Function(_) => json!("<function>"),
             Value::Null => JsonValue::Null,
         }
     }
@@ -126,6 +129,7 @@ impl Value {
             }
             Value::Solid(_) => "三维实体".to_string(),
             Value::Section(_) => "二维截面".to_string(),
+            Value::Function(index) => format!("函数 @{index}"),
             Value::Null => "空值".to_string(),
         }
     }
@@ -138,6 +142,7 @@ impl Value {
             Value::Vector(_) => "向量",
             Value::Solid(_) => "三维实体",
             Value::Section(_) => "二维截面",
+            Value::Function(_) => "函数",
             Value::Null => "空值",
         }
     }
@@ -160,6 +165,9 @@ impl Value {
     }
 
     pub fn is_primitive(&self) -> bool {
-        !matches!(self, Value::Solid(_) | Value::Section(_))
+        !matches!(
+            self,
+            Value::Solid(_) | Value::Section(_) | Value::Function(_)
+        )
     }
 }

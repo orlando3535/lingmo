@@ -46,3 +46,31 @@ fn bytecode_matches_graph_evaluator() {
     assert_eq!(graph.cache_hits, bytecode.cache_hits);
     assert_eq!(graph.cache_misses, bytecode.cache_misses);
 }
+
+#[test]
+fn recursive_functions_match_graph_and_bytecode() {
+    let program = compile(
+        "\
+(defun fact (n)
+  (if (<= n 1) 1 (* n (fact (- n 1)))))
+(part \"fact\"
+  (box [(fact 5) 1 1]))",
+    );
+    let kernel = ManifoldKernel;
+    let root = program.root.expect("root");
+    let graph_cache = NodeCache::new(64, "function-test-graph");
+    let mut graph = GraphEvaluator::new(&program, &graph_cache, &kernel);
+    let graph_value = graph.eval(root).expect("graph eval");
+    let bytecode_cache = NodeCache::new(64, "function-test-bytecode");
+    let mut bytecode = BytecodeEvaluator::new(&program, &bytecode_cache, &kernel);
+    let bytecode_value = bytecode.eval(root).expect("bytecode eval");
+
+    let (Value::Solid(graph_solid), Value::Solid(bytecode_solid)) = (graph_value, bytecode_value)
+    else {
+        panic!("expected solid results");
+    };
+    assert!(
+        (kernel.solid_volume(&graph_solid) - kernel.solid_volume(&bytecode_solid)).abs() < 1e-9
+    );
+    assert!((kernel.solid_volume(&graph_solid) - 120.0).abs() < 1e-9);
+}

@@ -36,6 +36,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
 (define name expr)              ; 局部常量/几何
 (component name ...)            ; 定义可复用组件；name 不带引号
 (datatype Name (Ctor field ...) ...) ; 注册 ADT 构造器；构造器是程序级名字
+(defun name (params...) body...) ; 顶层/part 函数；支持自递归和函数值
 (use "std")                     ; 编译期加载库；路径必须是字符串字面量
 (part "model-name" ... )        ; 命名模型；最后一条几何表达式为结果
 (color "#ffaa00")               ; 设置模型颜色；也支持 orange、silver 等常用名
@@ -61,7 +62,7 @@ LingMo（灵模）是面向 AI 的产品建模引擎。Ling 2 会把源码编译
   (enclosure :w 120 :h 45))
 ```
 - 组件参数用**关键字**传：`:w 120`；也支持按顺序的位置参数。
-- 组件可以调用其他组件；组件调用在编译期**内联进功能图**，因此递归组件会被拒绝（`RECURSION_UNSUPPORTED`）。需要递归时请改用参数化的有限展开。
+- 组件可以调用其他组件；组件调用在编译期**内联进功能图**，因此递归组件会被拒绝（`RECURSION_UNSUPPORTED`）。需要递归时使用顶层/part `defun` 函数（见下）。
 - 组件体内最后一条几何表达式是返回值。
 
 ADT 变体（运行时标签化；暂无静态泛型/类型参数）：
@@ -160,7 +161,23 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 | `(match expr ((Circle r) body) ((Rect w h) body) (_ fallback))` | 按运行时标签分支；`_` 必须是最后分支 |
 | `(variant "tag" field ...)` / `(variant-tag v)` / `(variant-field v 0)` | 低层构造与读取变体值 |
 
-这是运行时标签化 ADT：没有静态泛型/类型参数，也没有一等函数和递归。
+这是运行时标签化 ADT：没有静态泛型/类型参数。
+
+函数：
+```ling
+(defun fact (n)
+  (if (<= n 1) 1 (* n (fact (- n 1)))))
+
+(defun inc (x) (+ x 1))
+(defun apply-twice (f x) (f (f x)))
+
+(part "functions"
+  (box [(apply-twice inc (fact 3)) 1 1]))
+```
+- `defun` 只能写在顶层或 part 中；参数按位置传递，不能写在 component/函数体内。
+- 函数名可以作为值传入/返回；`(apply f x ...)` 或绑定调用 `(f x ...)` 可调用函数值。
+- 支持直接自递归和调用更早定义的函数；不支持前向引用/互递归；递归深度上限 256。
+- 还没有匿名 `lambda`/任意闭包；函数值依赖当前编译程序，不进入跨构建节点缓存。
 
 ### 数学
 `(+ - * / % ^)`、`min`、`max`、`abs`、`sqrt`、`floor`、`ceil`、`round`、`sign`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`clamp`、`lerp`、`hypot`、`dot`、`cross`；比较 `== != > >= < <=`。
@@ -286,6 +303,9 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 - `TYPE_ERROR`：需要实体却给了截面/数字等
 - `VALUE_RANGE`：尺寸非正、半径过大、阵列数量越界等
 - `ARG_COUNT` / `DUPLICATE_ARG`：参数个数或重复
+- `FUNCTION_ARITY` / `CONSTRUCTOR_ARITY` / `UNKNOWN_CONSTRUCTOR`：函数/ADT 构造器参数数量或名字错误
+- `NOT_CALLABLE` / `RECURSION_LIMIT`：调用了非函数值，或函数递归超过 256 层
+- `DEFUN_SCOPE` / `DEFUN_SYNTAX` / `FUNCTION_NAME`：函数定义位置、语法或函数名冲突
 - `EMPTY_MODEL`：布尔运算把模型切空了
 - `ASSERTION_FAILED`：模型里的 `assert` 没通过
 - `GEOMETRY_ERROR`：内核错误（检查最近构造）

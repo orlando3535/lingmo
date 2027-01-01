@@ -23,6 +23,7 @@
 0.21.0 补齐 OCCT 原生 2D bevel/square 截面偏移：vendored `face_offset` 在 miter 面上用 `BRepFilletAPI_MakeFillet2d` 对轮廓凸/凹角倒角；原生截面的 extrude/revolve 改为直接对 Face 使用 `BRepPrimAPI_MakePrism`/`MakeRevol`，避免任意边序的串联限制。  
 0.22.0 增加工程图的虚线隐藏线：vendored `hlr_hidden_paths` 从 HLR 隐藏轮廓/锐边导出开放折线，`drawing.rs` 将隐藏线画在可见轮廓下方；Manifold 投影没有隐藏线提取，仍只画可见轮廓。  
 0.23.0 加入运行时标签化 ADT：`datatype` 注册构造器（字段数），构造器调用编译成带标签的 `variant` 节点；`match` 在编译期展开为标签比较和惰性 `Select` 链，模式字段绑定到 `variant-field` 访问节点；新增 `variant-tag`/`variant-field` 内置操作。  
+0.24.0 加入顶层/part `defun`：注册函数表、编译 `Param` 参数节点、函数值节点 `FunctionRef`、直接调用 `Call` 和一等调用 `Apply`；求值器为函数调用创建嵌套求值帧并限制 256 层递归。节点新增 `cacheable` 标记，参数/函数调用相关节点不进入跨构建缓存。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -50,14 +51,19 @@ enum NodeKind {
     Select { cond, then, else_ },         // lazy if
     Assert { cond, message },             // effect; ordering preserved by Seq
     Seq { first, second },                // evaluate first, then second
+    Param(usize),                         // function parameter leaf
+    FunctionRef(usize),                   // first-class function value
+    Call { function, args },              // direct named call
+    Apply { callee, args },               // call through a function value
 }
 ```
 
 每个节点有：
 - `loc`：文件/行列，用于诊断；
-- `hash`：由节点种类、op 名、排序后的关键字、子节点 hash 和常量值计算的 SHA-256 前 128 位。
+- `hash`：由节点种类、op 名、排序后的关键字、子节点 hash 和常量值计算的 SHA-256 前 128 位；
+- `cacheable`：是否允许进入跨构建 `NodeCache`；parameter、函数引用/调用及其祖先为 false。
 
-节点是纯函数（`Seq` 只携带断言效果）。因此同样的结构一定得到同一个 hash；同一个 hash 的节点可以跨构建、跨会话复用结果。
+节点是纯函数（`Seq` 只携带断言效果）。因此同样的结构一定得到同一个 hash；同一个 hash 的节点可以跨构建、跨会话复用结果。函数表和 `cacheable` 标记是 v0.24 为了区分“依赖运行期参数的节点”和“可安全缓存的节点”而加入的。
 
 ### 功能图 IR 与字节码求值器
 
@@ -67,7 +73,7 @@ enum NodeKind {
 - **可序列化/可检查**的中间表示；
 - **按结构哈希做内容寻址缓存**。
 
-功能图继续作为源级 IR；执行侧已把它编译为每个节点一段指令的字节码，由 `src/bytecode.rs` 的栈式 VM 执行。共享节点通过调用帧和结构哈希缓存求值一次；`if` 使用条件跳转保持惰性，`assert` 只在失败分支求值消息。树遍历求值器 `GraphEvaluator` 保留作对照/回归测试，默认引擎使用字节码求值器。递归组件与一等函数仍需要运行时环境层，当前功能图仍是 DAG。
+功能图继续作为源级 IR；执行侧已把它编译为每个节点一段指令的字节码，由 `src/bytecode.rs` 的栈式 VM 执行。共享节点通过调用帧和结构哈希缓存求值一次；`if` 使用条件跳转保持惰性，`assert` 只在失败分支求值消息。树遍历求值器 `GraphEvaluator` 保留作对照/回归测试，默认引擎使用字节码求值器。函数调用会创建带参数向量和递归深度的嵌套求值器；函数体节点依赖 `Param` 时通过 `Node.cacheable` 避开跨构建缓存。递归组件仍被拒绝，递归函数由 `defun` 函数表支持。
 
 ## 2. 编译器
 
@@ -75,7 +81,9 @@ enum NodeKind {
 
 - **符号解析在编译期完成**：未知符号/未知操作/组件参数错误/`use` 路径错误都在编译阶段返回（`phase: "compile"`）。
 - **组件内联**：组件调用处直接展开函数体，实参作为绑定节点，默认值在定义处按顺序求值。相同子图可通过 hash 复用。
-- **递归组件被拒绝**：`RECURSION_UNSUPPORTED`。功能图是有向无环图；递归需要运行时栈/函数节点，留到后续的通用 VM 层。
+- **递归组件被拒绝**：`RECURSION_UNSUPPORTED`。功能图是有向无环图；递归函数改由 `defun` 函数表和运行时调用帧实现。
+- **函数表与函数值**：`defun` 只在顶层/part 注册；函数体编译为 `Param` 叶节点和普通功能图节点。`fact` 作为值产生 `FunctionRef`，`(apply f x)` 和绑定调用 `(f x)` 产生 `Apply`；函数表不进入几何缓存。
+- **函数限制**：参数只支持位置参数；函数体不能定义函数/组件；前向引用和互递归尚未支持；函数值捕获定义处可见的顶层/part 节点。
 - **`use` 是编译期步骤**：当前只接受字符串字面量路径；加载的库 AST 在同一作用域展开，依赖哈希进入模型 `id`。
 - **`if` → `Select`**；**断言的顺序由 `Seq` 保证**。块级 `assert` 会被串到最终值前面。
 - **ADT 展开**：构造器调用 → `variant` Op（字符串标签 + 字段节点）；`match` → 标签比较 + `Select` 惰性分支；模式字段 → `variant-field` Op。模式分支复用同一个 scrutinee 节点，未命中的分支不会被求值。
@@ -83,12 +91,13 @@ enum NodeKind {
 - **元数据**：名称、颜色、模型作用域参数、组件调用参数、已应用的覆盖、依赖文件，都在编译期收集。
 
 当前静态检查范围：
-- ✅ 名字/操作/组件参数/重复关键字/路径/组件递归/参数名覆盖/ADT 构造器重名与 `match` 分支 arity
+- ✅ 名字/操作/组件参数/重复关键字/路径/组件递归/参数名覆盖/ADT 构造器重名与 `match` 分支 arity/函数名与函数 arity
 - ✅ **几何种类推断与检查**：Number/Bool/Str/Vector/Solid/Section/Null/Any；`extrude`/`revolve`/`loft`/`sweep` 要求截面，`shell`/`slice`/`project`/`hole`/`thread`/`edge-ids`/`face-ids` 要求实体，`offset` 要求截面，布尔运算不允许混用实体与截面，`part`/最终结果在编译期拒绝确定的非实体
 - ✅ **Length/Angle 维度代数**：显式单位后缀保留维度；无单位数字/参数按上下文推断；`+`/`-`/比较要求同维度；`*`/`/` 做维度指数运算；`sin/cos/tan` 要求角度，`rotate/twist/ring :angle` 要求角度，`seg/count/scale/miter` 要求无量纲；向量元素维度随向量一起推断；冲突返回 `UNIT_MISMATCH`
 - ✅ **向量维度**：`[x y z]` 所有数值元素通过同一维度变量统一；`box`/`move`/`pattern :step` 推断长度，`rotate` 推断角度，`scale`/`mirror` 推断无量纲
 - ✅ **运行时标签化 ADT**：`datatype` 构造器、`match` 模式匹配、`variant`/`variant-tag`/`variant-field`
-- ⏳ 泛型/静态类型参数、用户自定义函数值、闭包作为值、递归函数：未实现；目前只有参数化组件（编译期内联）
+- ✅ **一等函数/递归**：顶层/part `defun`、函数名作为值、`apply`/绑定调用、直接自递归与 256 层深度限制
+- ⏳ 泛型/静态类型参数、匿名函数/闭包、互递归/前向引用：未实现；组件调用仍编译期内联
 
 ## 3. 求值器
 
@@ -98,9 +107,11 @@ enum NodeKind {
 - 局部 memo（`NodeId → Value`）避免同一构建内的重复计算；
 - 全局 `NodeCache` 以节点 hash 为 key：
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
+  - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-24|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
-- `Value` 不再包含解释器专用类型（环境、组件定义），几何使用 `Arc`，因此 `Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
+  - namespace 包含 `lingmo-25|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+- 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
+- `Value` 包含数字、布尔、字符串、向量、几何、`Function(函数 ID)` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
 `Engine` API：
 
@@ -189,16 +200,16 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：55 个测试，包含解析、语言、ADT 变体与 `match`、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：57 个测试，包含解析、语言、ADT 变体与 `match`、顶层函数/递归/一等函数值、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
 ## 6. 仍是路线图的部分（不要误称已完成）
 
-- **完整泛型/ADT**：几何种类与 Length/Angle 维度已推断；泛型组件、代数数据类型、用户自定义函数值/闭包仍未完成；
+- **泛型/闭包**：几何种类与 Length/Angle 维度已推断；运行时标签化 ADT、顶层一等函数值和直接递归已实现；泛型组件/静态类型参数、匿名函数/闭包、互递归/前向引用仍未完成；
 - **字节码优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 功能补齐**：v0.23 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖视/GD&T/尺寸链仍待实现；
-- **递归组件/一等函数**：目前只有参数化组件内联；字节码 VM 已有调用帧，但还没有一等函数值/闭包和递归环境；
+- **B-rep/OCCT 功能补齐**：v0.24 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、按名称拾取、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖视/GD&T/尺寸链仍待实现；
+- **递归组件**：组件调用仍内联且递归被拒绝；递归目前通过顶层/part `defun` 函数表和嵌套求值帧实现。函数体不能定义函数/组件，前向引用与互递归未支持；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 
 这些不是「已经做好了」，而是下一阶段明确的工作项。

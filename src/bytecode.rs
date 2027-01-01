@@ -17,6 +17,15 @@ enum Instr {
         pos_count: usize,
         kw_names: Vec<String>,
     },
+    PushParam(usize),
+    PushFunction(usize),
+    CallUser {
+        function: usize,
+        argc: usize,
+    },
+    ApplyUser {
+        argc: usize,
+    },
     JumpIfFalse(usize),
     PushBool(bool),
     PushNull,
@@ -45,6 +54,8 @@ pub struct BytecodeEvaluator<'a> {
     code: Vec<Instr>,
     entries: Vec<usize>,
     local: HashMap<NodeId, Value>,
+    params: Vec<Value>,
+    depth: usize,
     stack: Vec<Value>,
     frames: Vec<Frame>,
     pub cache_hits: u64,
@@ -52,8 +63,20 @@ pub struct BytecodeEvaluator<'a> {
     pub evaluated_nodes: u64,
 }
 
+const MAX_FUNCTION_DEPTH: usize = 256;
+
 impl<'a> BytecodeEvaluator<'a> {
     pub fn new(program: &'a Program, cache: &'a NodeCache, kernel: &'a dyn Kernel) -> Self {
+        Self::new_with_params(program, cache, kernel, Vec::new(), 0)
+    }
+
+    fn new_with_params(
+        program: &'a Program,
+        cache: &'a NodeCache,
+        kernel: &'a dyn Kernel,
+        params: Vec<Value>,
+        depth: usize,
+    ) -> Self {
         let (code, entries) = compile(program);
         Self {
             program,
@@ -62,6 +85,8 @@ impl<'a> BytecodeEvaluator<'a> {
             code,
             entries,
             local: HashMap::new(),
+            params,
+            depth,
             stack: Vec::new(),
             frames: Vec::new(),
             cache_hits: 0,
@@ -104,6 +129,38 @@ impl<'a> BytecodeEvaluator<'a> {
                     let start = self.stack.len() - count;
                     let items = self.stack.split_off(start);
                     self.stack.push(Value::Vector(items));
+                }
+                Instr::PushParam(index) => {
+                    let value = self.params.get(index).cloned().ok_or_else(|| {
+                        vm_error(&format!("函数参数索引 {index} 超出当前调用帧。"))
+                    })?;
+                    self.stack.push(value);
+                }
+                Instr::PushFunction(function) => {
+                    self.stack.push(Value::Function(function));
+                }
+                Instr::CallUser { function, argc } => {
+                    let args = self.pop_args(argc)?;
+                    let loc = self.current_loc()?;
+                    let value = self.call_function(function, args, &loc)?;
+                    self.stack.push(value);
+                }
+                Instr::ApplyUser { argc } => {
+                    let args = self.pop_args(argc)?;
+                    let loc = self.current_loc()?;
+                    let callee = self.pop_value()?;
+                    let value = match callee {
+                        Value::Function(function) => self.call_function(function, args, &loc)?,
+                        other => {
+                            return Err(LingError::new(
+                                "NOT_CALLABLE",
+                                format!("值不是可调用函数：{}。", other.describe()),
+                            )
+                            .with_hint("使用 (apply 函数值 参数...) 调用函数，或传入一个函数名。")
+                            .with_loc(loc))
+                        }
+                    };
+                    self.stack.push(value);
                 }
                 Instr::CallBuiltin {
                     name,
@@ -162,7 +219,9 @@ impl<'a> BytecodeEvaluator<'a> {
                     let value = self.pop_value()?;
                     let node = self.program.node(frame.node);
                     self.local.insert(frame.node, value.clone());
-                    self.cache.insert(&node.hash, value.clone());
+                    if node.cacheable {
+                        self.cache.insert(&node.hash, value.clone());
+                    }
                     self.evaluated_nodes += 1;
                     if self.frames.is_empty() {
                         return Ok(value);
@@ -200,13 +259,70 @@ impl<'a> BytecodeEvaluator<'a> {
             return Some(value.clone());
         }
         let node = self.program.node(id);
-        if let Some(value) = self.cache.get(&node.hash) {
-            self.cache_hits += 1;
-            self.local.insert(id, value.clone());
-            return Some(value);
+        if node.cacheable {
+            if let Some(value) = self.cache.get(&node.hash) {
+                self.cache_hits += 1;
+                self.local.insert(id, value.clone());
+                return Some(value);
+            }
         }
         self.cache_misses += 1;
         None
+    }
+
+    fn pop_args(&mut self, count: usize) -> Result<Vec<Value>, LingError> {
+        if self.stack.len() < count {
+            return Err(vm_error("函数调用缺少参数。"));
+        }
+        let start = self.stack.len() - count;
+        Ok(self.stack.split_off(start))
+    }
+
+    fn call_function(
+        &mut self,
+        function: usize,
+        args: Vec<Value>,
+        loc: &Loc,
+    ) -> Result<Value, LingError> {
+        let Some(def) = self.program.functions.get(function) else {
+            return Err(LingError::new(
+                "UNKNOWN_FUNCTION",
+                format!("功能图中引用了未知函数 @{function}。"),
+            )
+            .with_loc(loc.clone()));
+        };
+        if args.len() != def.params.len() {
+            return Err(LingError::new(
+                "FUNCTION_ARITY",
+                format!(
+                    "函数 '{}' 需要 {} 个参数，但收到 {} 个。",
+                    def.name,
+                    def.params.len(),
+                    args.len()
+                ),
+            )
+            .with_loc(loc.clone()));
+        }
+        if self.depth >= MAX_FUNCTION_DEPTH {
+            return Err(LingError::new(
+                "RECURSION_LIMIT",
+                format!("函数调用深度超过上限 {MAX_FUNCTION_DEPTH}，可能存在无限递归。"),
+            )
+            .with_hint("检查递归基例，或减少函数调用深度。")
+            .with_loc(loc.clone()));
+        }
+        let mut nested = BytecodeEvaluator::new_with_params(
+            self.program,
+            self.cache,
+            self.kernel,
+            args,
+            self.depth + 1,
+        );
+        let result = nested.eval(def.body);
+        self.cache_hits += nested.cache_hits;
+        self.cache_misses += nested.cache_misses;
+        self.evaluated_nodes += nested.evaluated_nodes;
+        result
     }
 
     fn pop_value(&mut self) -> Result<Value, LingError> {
@@ -294,6 +410,32 @@ fn compile(program: &Program) -> (Vec<Instr>, Vec<usize>) {
                 code.push(Instr::CallNode(*first));
                 code.push(Instr::Pop);
                 code.push(Instr::CallNode(*second));
+                code.push(Instr::Return);
+            }
+            NodeKind::Param(index) => {
+                code.push(Instr::PushParam(*index));
+                code.push(Instr::Return);
+            }
+            NodeKind::FunctionRef(function) => {
+                code.push(Instr::PushFunction(*function));
+                code.push(Instr::Return);
+            }
+            NodeKind::Call { function, args } => {
+                for arg in args {
+                    code.push(Instr::CallNode(*arg));
+                }
+                code.push(Instr::CallUser {
+                    function: *function,
+                    argc: args.len(),
+                });
+                code.push(Instr::Return);
+            }
+            NodeKind::Apply { callee, args } => {
+                code.push(Instr::CallNode(*callee));
+                for arg in args {
+                    code.push(Instr::CallNode(*arg));
+                }
+                code.push(Instr::ApplyUser { argc: args.len() });
                 code.push(Instr::Return);
             }
         }

@@ -77,6 +77,27 @@ pub enum NodeKind {
         first: NodeId,
         second: NodeId,
     },
+    /// Function parameter leaf; resolves against the active call frame.
+    Param(usize),
+    /// First-class reference to a function in `Program::functions`.
+    FunctionRef(usize),
+    /// Direct named function call.
+    Call {
+        function: usize,
+        args: Vec<NodeId>,
+    },
+    /// First-class call through a value that evaluates to a function.
+    Apply {
+        callee: NodeId,
+        args: Vec<NodeId>,
+    },
+}
+
+#[derive(Clone)]
+pub struct FunctionDef {
+    pub name: String,
+    pub params: Vec<String>,
+    pub body: NodeId,
 }
 
 #[derive(Clone)]
@@ -84,6 +105,9 @@ pub struct Node {
     pub kind: NodeKind,
     pub loc: Loc,
     pub hash: String,
+    /// Whether this node's value may be stored in the cross-build NodeCache.
+    /// Nodes that depend on function parameters or function calls are excluded.
+    pub cacheable: bool,
     pub ty: Type,
     /// Resolved Length/Angle dimension (filled by the dimension pass).
     pub dim: Dim,
@@ -117,6 +141,7 @@ pub struct Program {
     pub root: Option<NodeId>,
     pub params: Vec<ParamBinding>,
     pub component_calls: Vec<ComponentCallBinding>,
+    pub functions: Vec<FunctionDef>,
     pub name: Option<String>,
     pub color: Option<NodeId>,
     pub dependencies: Vec<(PathBuf, String)>,
@@ -181,6 +206,18 @@ pub fn node_hash(kind: &NodeKind, node_hashes: &[String]) -> String {
             id_of(*first, node_hashes),
             id_of(*second, node_hashes),
         ]),
+        NodeKind::Param(index) => hash_parts(&["param", &index.to_string()]),
+        NodeKind::FunctionRef(function) => hash_parts(&["function", &function.to_string()]),
+        NodeKind::Call { function, args } => {
+            let mut parts = vec!["call".to_string(), function.to_string()];
+            parts.extend(args.iter().map(|id| id_of(*id, node_hashes)));
+            hash_strings(&parts)
+        }
+        NodeKind::Apply { callee, args } => {
+            let mut parts = vec!["apply".to_string(), id_of(*callee, node_hashes)];
+            parts.extend(args.iter().map(|id| id_of(*id, node_hashes)));
+            hash_strings(&parts)
+        }
     }
 }
 
@@ -233,6 +270,23 @@ pub fn format_node(kind: &NodeKind) -> String {
                 .unwrap_or_else(|| "".to_string())
         ),
         NodeKind::Seq { first, second } => format!("seq #{} ; #{}", first.0, second.0),
+        NodeKind::Param(index) => format!("param[{index}]"),
+        NodeKind::FunctionRef(function) => format!("function @{function}"),
+        NodeKind::Call { function, args } => format!(
+            "call @{function}({})",
+            args.iter()
+                .map(|id| id.0.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        NodeKind::Apply { callee, args } => format!(
+            "apply #{} ({})",
+            callee.0,
+            args.iter()
+                .map(|id| id.0.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -276,10 +330,25 @@ impl Program {
                         "first": first.0,
                         "second": second.0
                     }),
+                    NodeKind::Param(index) => json!({ "kind": "param", "index": index }),
+                    NodeKind::FunctionRef(function) => {
+                        json!({ "kind": "function-ref", "function": function })
+                    }
+                    NodeKind::Call { function, args } => json!({
+                        "kind": "call",
+                        "function": function,
+                        "args": args.iter().map(|id| id.0).collect::<Vec<_>>()
+                    }),
+                    NodeKind::Apply { callee, args } => json!({
+                        "kind": "apply",
+                        "callee": callee.0,
+                        "args": args.iter().map(|id| id.0).collect::<Vec<_>>()
+                    }),
                 };
                 json!({
                     "id": id,
                     "hash": node.hash,
+                    "cacheable": node.cacheable,
                     "type": node.ty.describe(),
                     "dimension": node.dim.describe(),
                     "unit": node.unit.map(|unit| unit.describe()),
@@ -305,6 +374,11 @@ impl Program {
             "dependencies": self.dependencies.iter().map(|(path, hash)| json!({
                 "file": path.to_string_lossy(),
                 "hash": hash
+            })).collect::<Vec<_>>(),
+            "functions": self.functions.iter().map(|f| json!({
+                "name": f.name,
+                "params": f.params,
+                "body": f.body.0
             })).collect::<Vec<_>>(),
             "nodes": nodes
         })
