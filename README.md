@@ -442,6 +442,7 @@ v0.36.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 - 默认 `occt` feature 下，CLI 和 `Engine::new()` 走 OCCT；需要 Manifold 的网格 CSG/Minkowski 形态学倒圆时，用 `--kernel manifold` 或 `LINGMO_KERNEL=manifold`。OCCT 覆盖补齐前，Manifold 仍是完整回退路径。
 - 没有草图约束求解、完整装配图/多约束求解（已有单点/单轴 `mate` 对齐原语）、多色装配、文字实体；工程图目前是带虚线隐藏线的 HLR 三视图 SVG，并带中面 SECTION A-A 剖视投影，但剖视未填充剖面线，尚无 GD&T、尺寸链与自动公差标注；Manifold 工程的工程图不含隐藏线；参数公差以表格形式出现，尚未做尺寸链分析；没有 Blender 那样的通用建模/雕刻/动画能力。
 - 渲染材质是程序化的 PBR 风格近似（含金属度/Fresnel/粗糙度和程序化环境反射），不是 HDRI/路径追踪级 PBR 或真实环境反射；地面投影是屏幕空间投影近似（透明背景不绘制），没有环境遮蔽、全局光照或景深；模型仍只有一个整体材质/颜色。
+- 当前没有同一模型/相机/灯光下的 Blender 像素级基准（本环境未安装 Blender）；已知差距与基准计划见 [docs/BLENDER.md](docs/BLENDER.md)。在完成该对比前，不宣称超越 Blender。
 - 倒圆/倒角在 OCCT 下是精确 B-rep 全边操作，并支持 `:edge-axis`/`:face-normal`/`:edge-name`/`:face-name`/`:edge-point`/`:face-point` 筛选；在 Manifold 下仍是形态学开运算（只对凸边有效），筛选会返回 `KERNEL_UNSUPPORTED`。
 - 圆形/球面在 OCCT 图元中是精确解析几何；Manifold 下是分段近似。截面布尔后的轮廓受 Manifold 离散化影响。
 - 无网络/云服务；引擎在本机运行。
@@ -478,6 +479,7 @@ v0.36.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默�
 | [docs/ENGINE.md](docs/ENGINE.md) | 编译器、功能图、字节码 VM、缓存与内核设计 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块地图、数据流与工程边界 |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | HTTP API 与 MCP 协议 |
+| [docs/BLENDER.md](docs/BLENDER.md) | LingMo 与 Blender 的诚实能力差距和待做基准 |
 | [docs/MECHANICAL.md](docs/MECHANICAL.md) | `mech` 机械零件库和参数/公差元数据 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 当前状态与下一步路线 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |

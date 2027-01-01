@@ -10,6 +10,7 @@
 - Brightened the studio floor in the environment so metals reflect a lit floor instead of a near-black one.
 - Existing material presets now carry roughness/reflection values; no CLI/HTTP/MCP schema change was required.
 - Extended the render test to verify chrome and metal produce different outputs.
+- Added `docs/BLENDER.md`, an honest capability-gap report and benchmark plan. Blender is not installed in this environment, so no same-scene pixel benchmark has been made and no superiority is claimed.
 - Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
 - Still open: HDRI/path-traced PBR, image-based lighting, multi-material/per-part colour and ambient occlusion.
 
