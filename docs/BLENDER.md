@@ -1,6 +1,6 @@
 # LingMo vs Blender: 诚实差距报告
 
-状态：LingMo v0.39.0。**本环境没有安装 Blender**（`blender` 命令不存在），所以目前**没有同一模型/同一相机/同一灯光的像素级对照基准**。本文件只记录已知能力差距，不宣称“超越 Blender”。
+状态：LingMo v0.39.0。已安装 Blender 5.3.1，并完成一个**同模型、同相机、同输出尺寸的单场景基准**（见下文）。这只是一个可复现的基线，不是全面基准，也**不宣称超越 Blender**。
 
 ## 当前定位
 
@@ -9,7 +9,7 @@
 
 ## 渲染能力差距
 
-| 能力 | LingMo v0.36 | Blender |
+| 能力 | LingMo v0.39 | Blender |
 |---|---|---|
 | 渲染器 | 纯 Rust 软件光栅化（Z-buffer、特征边、2× 超采样） | Cycles 路径追踪、Eevee 实时渲染等 |
 | 光照 | 主光/补光/轮廓光；程序化棚拍环境反射 | HDRI、面光、点光、聚光、世界节点、真实反射/折射/焦散 |
@@ -19,6 +19,26 @@
 | 全局效果 | 无 AO / GI / 景深 / 运动模糊 / 合成器 | 环境遮蔽、全局光照、景深、运动模糊、合成器与后期 |
 | 输出 | PNG、360° 拼图/逐帧、STL/OBJ/STEP/工程图 SVG | 多渲染引擎、动画、视频、合成节点、色彩管理 |
 | 建模 | 参数化基元/布尔/倒圆/抽壳/loft/sweep/机械特征/单点或单轴 mate | 多边形建模、曲线/曲面、雕刻、几何节点、修改器、模拟、绑定/动画 |
+
+## 首个可复现基准（flange）
+
+- 模型：`examples/flange.ling`（OCCT B-rep → STL）
+- 相机：LingMo `iso` 正交（1,-1,1），Z 向上；1200×900
+- 底色：`#5b8def`；材质：LingMo `metal`（metallic 0.85 / roughness 0.28），Blender Principled BSDF 同参数
+- 背景：`#f4f6fb`，无地面、无地面阴影
+- LingMo：`material=metal`, `environment=studio`, `--no-gradient`, `--no-shadow`
+- Blender：Cycles CPU 64 samples + denoise，主/补/轮廓三盏面光；面光方向和棚拍布置是近似值
+
+| | LingMo v0.39.0 | Blender 5.3.1 |
+|---|---|---|
+| 引擎 | 软件光栅化 | Cycles CPU 64 samples + denoise |
+| 分辨率 | 1200×900 | 1200×900 |
+| 进程总耗时 | **0.733 s**（CLI 构建 + 渲染） | **20.172 s**（17.774 s 渲染 + 启动/导入） |
+| 图片 | `docs/assets/benchmark-flange-lingmo.png` | `docs/assets/benchmark-flange-blender.png` |
+
+![LingMo vs Blender](assets/benchmark-flange-compare.png)
+
+**观察**：Blender 使用路径追踪和面积光，高光/反射更柔和；LingMo 快很多，但反射和照明仍是程序化近似。这个对比没有做 HDRI、地面/接触阴影、材质调参或多次统计，不能用来证明任何一方“全面胜出”。完整脚本和复现命令见 [benchmarks/blender/README.md](../benchmarks/blender/README.md)。
 
 ## 建模与工作流差距
 
@@ -42,8 +62,8 @@
 
 ## 下一步基准计划
 
-1. 在本机或 CI 中安装 Blender 便携版；
-2. 用同一份 Ling 模型导出 STL/OBJ，建立相同相机角度、焦距/正交设置、目标尺寸和灯光；
-3. Blender 使用 Cycles/Eevee 的 PBR 材质与 HDRI/棚拍环境，LingMo 使用 `material=metal`/`chrome` 等预设；
-4. 输出同尺寸 PNG，记录渲染耗时、视觉差异和可复现性；
-5. 结果写入本文件，未完成前继续标注“未基准”。
+1. 同一 `iso` 相机、同尺寸下的单场景基线已完成（flange）；继续加入 glossy/chrome、透明、带地面和接触阴影、文字/参考图工作流场景。
+2. 把 Blender 侧从当前近似面光升级为 HDRI/棚拍环境，并独立调参；记录每次灯光和材质设置，避免把设置差异当成引擎差异。
+3. 多次运行取中位数，分别报告 LingMo 构建+渲染与 Blender 启动+渲染时间。
+4. 用客观指标（轮廓重合、亮度/高光分布、噪声、耗时）配合主观对比，写入本文件。
+5. 未完成全面对比前，继续标注“单场景基线”，不写“超越 Blender”。

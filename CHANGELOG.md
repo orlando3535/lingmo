@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — First reproducible Blender benchmark
+
+- Installed Blender 5.3.1 and added a reproducible flange benchmark under `benchmarks/blender/`.
+- Compared LingMo v0.39.0 and Blender Cycles at 1200×900 with the same model, orthographic iso camera, base color, metallic 0.85 and roughness 0.28.
+- Recorded process times (LingMo 0.733 s, Blender 20.172 s; 17.774 s render) and visual differences in `docs/BLENDER.md`.
+- Added side-by-side assets: `benchmark-flange-lingmo.png`, `benchmark-flange-blender.png`, `benchmark-flange-compare.png`.
+- This is a single-scene baseline with approximate Blender lighting, not evidence of superiority.
+
 ## 0.39.0 — Per-part material presets
 
 - `paint` now accepts `:material "matte"|"glossy"|"metal"|...`; omitted material inherits the renderer's global material.
