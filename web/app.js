@@ -523,6 +523,35 @@ function updateModelPanel(data) {
 
   $('render-color').value = normalizeHex(model.color);
   renderModelParams(model.params);
+  renderExportLinks(data.links);
+}
+
+function renderExportLinks(links) {
+  const box = $('export-links');
+  box.innerHTML = '';
+  const formats = [
+    ['stl', 'STL'],
+    ['obj', 'OBJ'],
+    ['glb', 'GLB'],
+    ['step', 'STEP'],
+    ['svg', 'SVG'],
+  ];
+  const available = formats.filter(([key]) => links && links[key]);
+  if (!available.length) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = '当前模型没有可导出的格式。';
+    box.append(note);
+    return;
+  }
+  available.forEach(([key, label]) => {
+    const anchor = document.createElement('a');
+    anchor.className = 'export-link';
+    anchor.href = links[key];
+    anchor.textContent = label;
+    anchor.download = '';
+    box.append(anchor);
+  });
 }
 
 function showBuildErrors(data) {

@@ -697,6 +697,7 @@ fn register_success(store: &Store, success: ModelSuccess) -> JsonValue {
         "sheet": format!("/api/model/{id}/render?sheet=1"),
         "stl": format!("/api/model/{id}/export?format=stl"),
         "obj": format!("/api/model/{id}/export?format=obj"),
+        "glb": format!("/api/model/{id}/export?format=glb"),
     });
     if has_solid {
         links["svg"] = json!(format!("/api/model/{id}/export?format=svg"));

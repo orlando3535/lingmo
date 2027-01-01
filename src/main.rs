@@ -151,7 +151,7 @@ enum Commands {
         file: PathBuf,
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
-        #[arg(long, default_value = "stl", help = "stl | obj | step | svg")]
+        #[arg(long, default_value = "stl", help = "stl | obj | glb | step | svg")]
         format: String,
         #[arg(short, long)]
         out: Option<PathBuf>,

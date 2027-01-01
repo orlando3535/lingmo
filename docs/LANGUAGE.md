@@ -240,12 +240,13 @@ API / CLI / MCP 的 `params` 会覆盖：
 - 路径相对进程工作目录；找不到时再尝试包根目录（例如 `examples/assets/robot.obj`）。
 - 变换顺序：先 scale（单个数或 `[sx sy sz]`），再按 XYZ 欧拉角旋转（角度制），最后 translate。`scale` 必须为正。
 - OBJ 解析支持 `v`、`vn`、`f`（三角面/多边形会扇形三角化），忽略 `vt`、材质库、对象/组名；缺少法线时按顶点累积计算平滑法线。
-- 含网格资产的场景：`model.solid=false`，体积/表面积是网格近似，STEP/工程图 SVG 链接不可用；STL/OBJ 导出和渲染可用。
+- 含网格资产的场景：`model.solid=false`，体积/表面积是网格近似，STEP/工程图 SVG 链接不可用；STL/OBJ/GLB 导出和渲染可用。
 - 当前支持 OBJ 与 GLB（GLB 可读取已有节点层级/TRS），但没有 FBX、外部 glTF、可编辑场景层级、UV 编辑、骨骼/蒙皮或节点材质；`import-obj`/`import-glb` 是 CG 资产入口，不是从零角色建模器。
 
 ### STEP / B-rep 内核
 - `(import-step "part.step")`（别名 `(step "part.step")`）读取 STEP 实体并返回一个实体；需要 `--kernel occt` 或 `LINGMO_KERNEL=occt`。相对路径相对于进程工作目录。
 - 不在语言内导出；通过 `lingmo export --format step`、HTTP `/api/model/<id>/export?format=step` 或 MCP `ling_export` 输出 STEP。
+- GLB 导出：`lingmo export --format glb`、HTTP `format=glb` 或 MCP `ling_export`；输出带法线和逐顶点颜色的 glTF 2.0 二进制，坐标写 mm 并转换 Z-up→Y-up；不导出材质 preset、UV 或骨骼。
 - 工程图导出：`lingmo export --format svg`、HTTP `format=svg` 或 MCP `ling_export` 的 `"svg"`。输出 A4 横向 TOP/FRONT/RIGHT 三视图、总体尺寸和参数 `:tol` 表；OCCT 同时输出虚线隐藏线，Manifold 只输出可见轮廓；曲线在 SVG 中离散化，不含剖视或 GD&T。
 - OCCT 的 `slice` 已支持：返回原生 Face 截面（包含孔），可继续 `extrude`/`revolve`；`union`/`subtract`/`intersect`、`translate`/`rotate`/`scale`/`mirror`、`fillet`/`chamfer`、`offset :join "round"|"miter"|"bevel"|"square"` 也走原生 OCCT 路径；`project` 已由 OCCT HLR 提取可见轮廓并返回原生截面；独立 `loft` 与 `sweep` 支持多截面/路径放样扫掠（当前限单轮廓）；`hole` 支持盲孔、通孔与圆柱/锥形沉孔；`thread` 提供简化三角牙型内螺纹孔；`thread-rod` 提供简化外螺纹圆杆。2D `hull` 暂不支持；普通截面的 2D hull 仍用 Manifold。非均匀实体缩放已支持（OCCT `BRepBuilderAPI_GTransform`，曲面为 B-spline 近似）；按边/面选择支持方向、法线、最近点、ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，以及中文上面/底面/前面/后面/左面/右面）；用户自定义命名尚未支持。
 
@@ -347,7 +348,7 @@ API / CLI / MCP 的 `params` 会覆盖：
 ## 8. 限制与路线图
 
 当前版本（Rust + Manifold 三角网格内核）：
-- 输出可制造性：STL/OBJ/工程图 SVG；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
+- 输出可制造性：STL/OBJ/GLB/工程图 SVG；使用 OCCT 内核（`--kernel occt` / `LINGMO_KERNEL=occt`）时可导出 STEP B-rep，并可用 `(import-step "part.step")` 导入。
 - 支持 `paint`/`scene` 分件颜色和分件材质 preset，并可用 `import-obj`/`import-glb` 导入 OBJ/GLB 网格资产；但没有装配实例/多色装配树、FBX、贴图/UV 或每面材质。
 - 无文字实体、无草图约束求解；装配层只有单点/单轴 `mate` 刚体对齐，没有装配图、零件实例引用和多约束求解器。
 - 参数 `:tol` 是 ± 长度元数据，写入 IR/模型 `params` 并在工程图参数表中展示；还不参与尺寸链分析或自动尺寸标注。

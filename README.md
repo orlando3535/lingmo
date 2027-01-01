@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.44.0）**：在 OBJ/GLB 网格场景和国产大模型工作台之上，新增**参数面板**：工作台会列出模型 `param`，修改数值/布尔/字符串/向量后自动带 `params` 重跑，适合调整 CG 角色的朝向、高度、尺寸等；示例 `cg-scene` / `cg-scene-glb` 已把机器人朝向和高度做成可调参数。当前仍不是完整取代 Blender 的 CG 套件，边界见[当前限制](#limits)。
+> **当前阶段（v0.45.0）**：在 OBJ/GLB 网格场景、参数面板和国产模型工作台之上，新增 **GLB 导出**（带法线、逐顶点颜色、Y-up 转换），CLI/HTTP/MCP/工作台导出入口统一支持 `stl`、`obj`、`glb`；工作台模型面板新增导出下载链接。当前仍不是完整取代 Blender 的 CG 套件，边界见[当前限制](#limits)。
 
 ---
 
@@ -33,7 +33,7 @@ LingMo（灵模）是一个用 **Rust** 构建、面向 AI agent 的建模引擎
 - **引擎**：Rust + Kernel ABI；默认 OCCT B-rep（OpenCASCADE 8.0.2），可回退 Manifold 网格 CSG；布尔、变换、阵列、倒圆/倒角、抽壳、STEP 读写
 - **反馈**：每次构建都返回体积/表面积/包围盒/质心/连通体/亏格/三角面数 + 渲染图 + 结构化错误
 - **接口**：MCP（AI 直接调用）、CLI、HTTP API、以及内嵌的本地浏览器 CG 工作台
-- **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ/工程图 SVG，或在 OCCT 内核下导出 STEP B-rep
+- **闭环**：`ling_run` → 看渲染图/指标 → `ling_set` 调参 → 再验证 → 导出 STL/OBJ/GLB/工程图 SVG，或在 OCCT 内核下导出 STEP B-rep
 
 ![LingMo 示例：手机支架](docs/assets/phone-stand.png)
 
@@ -73,7 +73,7 @@ DeepSeek、通义千问、智谱 GLM、Kimi/Moonshot 可以通过 MCP 或工作�
 | **工程图导出** | 基于内核 HLR 的 TOP/FRONT/RIGHT 三视图 + 中面 SECTION A-A 剖视 SVG：A4 横向图框、标题栏、投影尺寸、参数公差表；OCCT 同时输出虚线隐藏线，剖视为未填充剖面线的切面投影，曲线在 SVG 中离散化 |
 | **产品建模与渲染技能** | `product-360-reconstruct`：文字需求简报、参考图/照片/视频证据、尺度判断、Ling 建模、商拍材质/阴影、360° 转台 |
 | **可复现与安全** | 结果 `id` 由源码/参数/依赖/颜色决定；`use` 路径白名单；MCP 导出只写 `out/` |
-| **CG 工作台** | `lingmo serve` 的内嵌本地 Web 工作台：示例/源码编辑、Three.js 3D 视口、参数面板、模型/分件检查、渲染预览、360° 转台、DeepSeek/通义/GLM/Kimi 等国产模型接入；`import-obj`/`import-glb` 导入网格资产并与 CAD 分件组成场景 |
+| **CG 工作台** | `lingmo serve` 的内嵌本地 Web 工作台：示例/源码编辑、Three.js 3D 视口、参数面板、模型/分件检查、渲染预览、360° 转台、STL/OBJ/GLB 导出下载、DeepSeek/通义/GLM/Kimi 等国产模型接入；`import-obj`/`import-glb` 导入网格资产并与 CAD 分件组成场景 |
 | **工程接口** | HTTP API、MCP stdio、Python/Node 冒烟脚本、可插拔 Kernel ABI、标准组件库 |
 
 <a id="kernels"></a>
@@ -116,13 +116,13 @@ DeepSeek、通义千问、智谱 GLM、Kimi/Moonshot 可以通过 MCP 或工作�
 - **工程公差元数据**：`param`/组件参数支持 `:tol 0.1` 或 `:tol 0.1mm`（± 长度），输出到模型 `params` 与 IR JSON；工程图 SVG 以参数公差表形式展示
 - **AI 工具**
   - MCP：`ling_manual`、`ling_capabilities`、`ling_examples`、`ling_run`、`ling_set`、`ling_render`、`ling_export`
-  - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`（含 `format=step`、`format=svg`）、`/examples`、`/manual`、`/capabilities`
-  - CLI：`run`、`check`、`ir`、`render`、`turntable`、`export`（含 `--format step`、`--format svg`）、`serve`、`mcp`、`manual`、`capabilities`、`examples`；全局 `--kernel occt|manifold`
+  - HTTP：`/api/run`、`/api/model/<id>/mesh`、`/render`、`/export`（含 `format=stl|obj|glb|step|svg`）、`/examples`、`/manual`、`/capabilities`
+  - CLI：`run`、`check`、`ir`、`render`、`turntable`、`export`（含 `--format stl|obj|glb|step|svg`）、`serve`、`mcp`、`manual`、`capabilities`、`examples`；全局 `--kernel occt|manifold`
 - **渲染器**：纯 Rust 软件光栅化（Z-buffer + 顶点法线 + 特征边 + 2× 超采样 + 主光/补光/轮廓光 + 屏幕空间柔和投射阴影/接触阴影 + 程序化棚拍环境反射），输出 PNG；环境预设 `studio`/`soft`/`dark`/`none`；材质预设 `product/plastic`、`matte`、`metal`、`chrome`、`rubber`、`glossy`，按金属度/Fresnel/粗糙度调整直接光和环境反射；`paint`/`scene` 支持按分件着色和按分件指定材质 preset（写入顶点色 + 材质 palette）；背景可用颜色 + 渐变开关控制；不需要浏览器或 GPU。
 - **360° / 多视角**：`turntable` 生成均匀环绕的 360° 拼图；支持自定义 `--azimuth/--elevation`、`--material`、`--environment`、`--no-shadow`、`--no-gradient`、透明背景 `--transparent`，以及 `sheet` 四视图。
 - **文字/参考图/照片/视频建模与渲染技能**：`product-360-reconstruct` 把「文字需求/参考图/看视频 → 建模 → 商业渲染 → 预测整圈 360°」固化成可复用的 agent 技能；带文字简报、抽帧、网格、参考对比、转台 GIF 工具脚本。
 - **引擎核心与工作台**：核心是库 + CLI + MCP；`lingmo serve` 现在同时提供 `/api/*` 和本地 CG 工作台。工作台是同一引擎的客户端，不修改几何/编译语义。
-- **导出**：二进制 STL、OBJ（含法线）、三视图 + 中面剖视 **SVG 工程图**（OCCT 含虚线隐藏线，Manifold 只含可见轮廓）；在 OCCT 内核下还可导出 **STEP AP214/AP203 实体**（B-rep，非网格）。工程图曲线在 SVG 中按内核轮廓离散化；剖视为未填充剖面线的中面切面投影，还没有 GD&T。
+- **导出**：二进制 STL、OBJ（含法线）、GLB（glTF 2.0 二进制，带法线和逐顶点颜色，坐标写 mm 并转 Y-up）、三视图 + 中面剖视 **SVG 工程图**（OCCT 含虚线隐藏线，Manifold 只含可见轮廓）；在 OCCT 内核下还可导出 **STEP AP214/AP203 实体**（B-rep，非网格）。工程图曲线在 SVG 中按内核轮廓离散化；剖视为未填充剖面线的中面切面投影，还没有 GD&T。
 - **可复现**：结果 `id` 由源码、参数、依赖和颜色决定；`geometryHash` 标识网格。
 - **安全加载**：`use` 只能读取允许目录；MCP 导出只写入 `out/`。
 
@@ -150,6 +150,8 @@ CG 场景可以用 `import-obj` 或 `import-glb` 导入角色/道具网格，再
 模型参数（`param`）会在右侧“参数”面板列出；修改数值/布尔/字符串/向量后会自动带 `params` 重跑。CG 示例里的 `robot-turn`、`robot-z` 就是可直接调整角色朝向和高度的参数。
 
 ![参数面板：调整 GLB 角色朝向](docs/assets/workbench-params.png)
+
+模型检查器底部提供导出链接：STL、OBJ、GLB，以及 B-rep 场景的 STEP / SVG。GLB 导出会保留法线和逐顶点颜色，并把 LingMo 的 Z-up 转为 glTF 的 Y-up；当前使用毫米单位并写入 `asset.extras.units=mm`，不会导出材质 preset、UV 或骨骼。
 
 AI 面板支持 DeepSeek、通义千问（DashScope 兼容模式）、智谱 GLM、Kimi/Moonshot 和自定义 OpenAI-compatible 端点；API Key 只在本机浏览器和本地 `/api/ai/chat` 转发中使用，不写入仓库或日志。详见 [docs/WORKBENCH.md](docs/WORKBENCH.md)。
 
@@ -265,6 +267,7 @@ cargo build --release
 # 4) 导出
 .\target\release\lingmo.exe export examples\gear.ling --format stl
 .\target\release\lingmo.exe export examples\bracket.ling --format obj
+.\target\release\lingmo.exe export examples\cg-scene-glb.ling --format glb --out out\cg-scene-glb.glb
 .\target\release\lingmo.exe export examples\flange.ling --format svg --out out\flange-drawing.svg
 
 # 5) OCCT B-rep 内核 + STEP
@@ -314,7 +317,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.44.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.44.0/lingmo-v0.44.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.45.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.45.0/lingmo-v0.45.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制包含内嵌 CG 工作台，同时继续支持 CLI、MCP 和 HTTP API。
@@ -427,7 +430,7 @@ Ling 源码 / params
         │             │
         ▼             ▼
   软件光栅化       HTTP / MCP / CLI
-  PNG 渲染        模型缓存与导出 STL/OBJ/STEP/SVG 工程图
+  PNG 渲染        模型缓存与导出 STL/OBJ/GLB/STEP/SVG 工程图
 ```
 
 - `src/parser.rs`：Ling 读取器，行列定位、单位换算、颜色字面量
@@ -460,7 +463,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.44.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.45.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔、`thread` 内螺纹和 `thread-rod` 外螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread`/`thread-rod` 是简化三角牙型 B-rep 内外螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。

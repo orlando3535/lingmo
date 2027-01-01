@@ -158,6 +158,15 @@ try {
   assert(exportJson.bytes > 84, 'stl bytes');
   console.log('ling_export:', exportJson.path, exportJson.bytes, 'bytes');
 
+  const glb = await send('tools/call', {
+    name: 'ling_export',
+    arguments: { format: 'glb', name: 'mcp-demo-glb' },
+  });
+  assert(!glb.isError, 'ling_export glb success');
+  const glbJson = JSON.parse(glb.content[0].text);
+  assert(glbJson.bytes > 1000, 'glb bytes');
+  console.log('ling_export glb:', glbJson.path, glbJson.bytes, 'bytes');
+
   if (capsJson.kernel.includes('OpenCASCADE')) {
     const step = await send('tools/call', {
       name: 'ling_export',

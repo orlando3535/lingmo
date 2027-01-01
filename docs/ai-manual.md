@@ -171,7 +171,7 @@ OCCT 的 `slice` 已支持（原生 B-rep Face 截面，可 extrude/revolve）�
 |---|---|
 | `(import-obj "examples/assets/robot.obj" :name "robot" :color "#60a5fa" :material "glossy" :translate [0 0 6] :rotate [0 0 20] :scale 1)` | 导入 OBJ 网格作为分件；先 scale、再 XYZ 欧拉旋转、最后平移；放到 `scene` 里与 CAD 实体组合 |
 | `(import-glb "examples/assets/robot.glb" :name "robot-glb" ...)` | 导入 glTF 2.0 GLB；支持节点层级、TRS/matrix、Y-up→Z-up；忽略材质/纹理/UV/骨骼/动画/压缩 |
-| 网格场景 | `model.solid=false`，体积/表面积是网格近似；STEP/SVG 链接不可用；STL/OBJ 和渲染可用 |
+| 网格场景 | `model.solid=false`，体积/表面积是网格近似；STEP/SVG 链接不可用；STL/OBJ/GLB 和渲染可用 |
 
 OBJ 解析支持 `v`/`vn`/`f`，忽略材质库、UV 和对象名；缺少法线时生成平滑法线。GLB 解析支持节点层级、TRS/matrix 和三角形 primitive，忽略材质/纹理/UV/骨骼/动画/压缩。当前没有 FBX、外部 glTF、骨骼/蒙皮或可编辑场景层级。
 
@@ -263,7 +263,7 @@ OBJ 解析支持 `v`/`vn`/`f`，忽略材质库、UV 和对象名；缺少法线
 - `ling_run` 构建/修改模型：提供 `source` 新建；`params` 覆盖参数；成功返回指标 + ISO 渲染图；失败返回结构化错误
 - `ling_set` 在当前模型上改参数并重跑（无需重发源码）
 - `ling_render` 渲染当前模型：单视图、`sheet` 四视图、`turntable` 360° 拼图；支持 `frames`、`elevation`、`azimuth`、`transparent`、`material`（product/plastic、matte、metal、chrome、rubber、glossy）、`environment`（studio/soft/dark/none）、`gradient`（背景渐变）、`shadow`（默认 true，地面投影）
-- `ling_export` 导出 STL/OBJ（OCCT 内核下还支持 STEP）或工程图 SVG 到引擎 `out/` 目录
+- `ling_export` 导出 STL/OBJ/GLB（OCCT 内核下还支持 STEP）或工程图 SVG 到引擎 `out/` 目录
 
 推荐循环：
 1. 先调用 `ling_manual`。
@@ -271,7 +271,7 @@ OBJ 解析支持 `v`/`vn`/`f`，忽略材质库、UV 和对象名；缺少法线
 3. 看返回的**渲染图**和**指标**自检：尺寸、体积、包围盒、是否多实体。
 4. 用 `ling_set` 调参数，或重发 `ling_run` 改结构。
 5. 失败时读 `code`、`hint`、`snippet`，一次修一个点。
-6. 成功后调用 `ling_export` 拿 STL/OBJ 路径（需要 B-rep/STEP 时让服务端以 `--kernel occt` 或 `LINGMO_KERNEL=occt` 启动）；需要多角度时用 `ling_render` 的 `sheet` 或 `turntable`；需要工程图时用 `format: "svg"`。
+6. 成功后调用 `ling_export` 拿 STL/OBJ/GLB 路径（需要 B-rep/STEP 时让服务端以 `--kernel occt` 或 `LINGMO_KERNEL=occt` 启动）；需要多角度时用 `ling_render` 的 `sheet` 或 `turntable`；需要工程图时用 `format: "svg"`。
 
 ### 360° 与对照渲染
 

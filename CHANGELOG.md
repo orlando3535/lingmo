@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.45.0 — GLB export and workbench download links
+
+- Added GLB (glTF 2.0 binary) mesh export:
+  - POSITION, optional NORMAL, optional COLOR_0 (sRGB→linear) and triangle indices;
+  - Z-up→Y-up conversion;
+  - millimetre coordinates with `asset.extras.units=mm`;
+  - one neutral PBR material; material presets, UVs, skinning and animation are not exported.
+- `lingmo export --format glb`, HTTP `/api/model/<id>/export?format=glb`, MCP `ling_export` and `/api/run` links now support GLB.
+- Workbench model inspector now shows download links for STL / OBJ / GLB and, when a B-rep exists, STEP / SVG.
+- Added `glb_export_roundtrips_geometry_and_colors`; tests: 63 (38 default-engine + 22 OCCT + 3 bytecode).
+- Verified exported GLB by re-importing into Blender 5.3.1 (1 mesh object, 268 triangles).
+- Still open: FBX/external glTF, editable scene hierarchy, transform gizmo, rigging/animation, UVs/node materials.
+
 ## 0.44.0 — Live parameter panel
 
 - Added a workbench parameter panel that reads `model.params` and renders number, boolean, string and vector inputs.

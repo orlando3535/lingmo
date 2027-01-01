@@ -569,6 +569,41 @@ fn render_png_and_export() {
 }
 
 #[test]
+fn glb_export_roundtrips_geometry_and_colors() {
+    use_manifold();
+    let success = build("(part \"p\" (scene (paint \"#ff0000\" (box [10 20 30]) :name \"red\")))");
+    let exported = lingmo::export::export_mesh(&success.mesh, "glb", "p").unwrap();
+    assert_eq!(&exported.data[..4], b"glTF");
+    let json_len = u32::from_le_bytes(exported.data[12..16].try_into().unwrap()) as usize;
+    let json: serde_json::Value =
+        serde_json::from_slice(&exported.data[20..20 + json_len]).unwrap();
+    assert!(json["meshes"][0]["primitives"][0]["attributes"]
+        .get("COLOR_0")
+        .is_some());
+    assert!(json["accessors"][0]["min"].is_array());
+    let path = std::env::temp_dir().join(format!("lingmo-export-{}.glb", std::process::id()));
+    std::fs::write(&path, &exported.data).unwrap();
+    let path_text = path.to_string_lossy().replace('\\', "/");
+    let roundtrip = build(&format!(
+        "(part \"roundtrip\" (import-glb \"{path_text}\"))"
+    ));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        roundtrip.mesh.triangle_count(),
+        success.mesh.triangle_count()
+    );
+    assert!(
+        (roundtrip.result["model"]["metrics"]["size"]["z"]
+            .as_f64()
+            .unwrap()
+            - 30.0)
+            .abs()
+            < 1e-4
+    );
+    assert!(lingmo::export::export_mesh(&success.mesh, "gltf", "p").is_err());
+}
+
+#[test]
 fn turntable_and_transparent_rendering() {
     let success = build("(part \"p\" (box [20 20 20]))");
     let options = RenderOptions {

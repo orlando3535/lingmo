@@ -732,7 +732,7 @@ fn tools_list() -> JsonValue {
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "format": { "type": "string", "enum": ["stl", "obj", "step", "svg"], "description": "默认 stl；step 需要 OCCT 内核；svg 是可见 HLR 轮廓三视图工程图" },
+                        "format": { "type": "string", "enum": ["stl", "obj", "glb", "step", "svg"], "description": "默认 stl；glb 导出带顶点色的 glTF 2.0 二进制；step 需要 OCCT 内核；svg 是可见 HLR 轮廓三视图工程图" },
                         "name": { "type": "string", "description": "输出文件名（不含扩展名）" },
                         "source": { "type": "string" }
                     }

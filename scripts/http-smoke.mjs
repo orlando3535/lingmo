@@ -56,7 +56,10 @@ const runResponse = await fetch(base + '/api/run', {
 });
 const run = await runResponse.json();
 assert(run.ok, 'run ok');
-assert(run.links && run.links.render && run.links.sheet && run.links.stl, 'links');
+assert(
+  run.links && run.links.render && run.links.sheet && run.links.stl && run.links.glb,
+  'links',
+);
 const id = run.id;
 console.log('run:', id, 'volume', run.model.metrics.volume, 'triangles', run.model.metrics.triangles);
 
@@ -203,6 +206,16 @@ assert(cgRun.model.parts[1].name === 'robot', 'mesh scene part name');
 assert(!cgRun.links.step && !cgRun.links.svg, 'mesh scene should omit step/svg links');
 const cgStl = await fetch(`${base}/api/model/${cgRun.id}/export?format=stl`);
 assert(cgStl.ok && (await cgStl.arrayBuffer()).byteLength > 1000, 'mesh scene STL export');
+assert(cgRun.links.glb, 'mesh scene GLB link');
+const cgGlb = await fetch(`${base}/api/model/${cgRun.id}/export?format=glb`);
+const cgGlbBytes = new Uint8Array(await cgGlb.arrayBuffer());
+assert(
+  cgGlb.ok &&
+    cgGlbBytes.length > 1000 &&
+    String.fromCharCode(...cgGlbBytes.slice(0, 4)) === 'glTF',
+  'mesh scene GLB export',
+);
+console.log('glb:', cgGlbBytes.length, 'bytes');
 if (health.json.supportsStep) {
   const cgStep = await fetch(`${base}/api/model/${cgRun.id}/export?format=step`);
   assert(cgStep.status === 400, 'mesh scene STEP should be rejected');

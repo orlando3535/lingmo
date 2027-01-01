@@ -21,7 +21,7 @@ Open-source, AI-agent-first, code-as-model: Ling 2 language/compiler · OCCT B-r
 
 </div>
 
-> **Current stage (v0.44.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, procedural environment presets (studio/soft/dark/none), PBR-style metallic/roughness/Fresnel material response, gradient/solid background control, per-part color and material via `paint`/`scene`, a soft cast shadow with a contact layer, STEP I/O, OBJ mesh-asset import via `import-obj`, GLB (glTF 2.0) mesh-asset import via `import-glb` with node transforms, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets, the text/reference-image/photo/video modeling and commercial-rendering skill, and a **local CG workbench with a 3D viewport and DeepSeek/Qwen/GLM/Kimi-compatible AI assistant** are usable. LingMo is not a complete replacement for high-end CAD or Blender; see [Current limits](./README.md#limits).
+> **Current stage (v0.45.0)**: the Ling 2 compiler, feature-graph bytecode VM, ADT variants with `match`, top-level first-class function values with anonymous `lambda`, closures, direct recursion and block-level mutual recursion, OCCT/Manifold kernels, semantic topology-name selection, countersunk holes, simplified external thread rods, MCP/HTTP/CLI, headless rendering with key/fill/rim studio lighting, procedural environment presets (studio/soft/dark/none), PBR-style metallic/roughness/Fresnel material response, gradient/solid background control, per-part color and material via `paint`/`scene`, a soft cast shadow with a contact layer, STEP I/O, OBJ mesh-asset import via `import-obj`, GLB (glTF 2.0) mesh-asset import via `import-glb` with node transforms and GLB export with normals/vertex colors, standard components with `:tol` metadata, a mechanical parts library (including hex nuts and keyed shafts), point/axis `mate` assembly alignment, SVG engineering drawings with visible/dashed hidden HLR lines plus an unhatched mid-Z SECTION A-A, native OCCT 2D bevel/square section offsets, the text/reference-image/photo/video modeling and commercial-rendering skill, and a **local CG workbench with a 3D viewport and DeepSeek/Qwen/GLM/Kimi-compatible AI assistant** are usable. LingMo is not a complete replacement for high-end CAD or Blender; see [Current limits](./README.md#limits).
 
 ## Why LingMo
 
@@ -40,7 +40,7 @@ Traditional CAD is designed around pointing, dragging, menus and constraint dial
 | Capability | What you get |
 |---|---|
 | **AI-native interfaces** | MCP, CLI, HTTP API and a local CG workbench; every build returns metrics, PNG views and structured errors |
-| **CG workbench** | `lingmo serve` embeds a Bambu-style local UI: examples, Ling source editor, Three.js viewport, live parameter panel, model/part inspector, render preview, 360° turntable, OpenAI-compatible domestic-model presets and `import-obj`/`import-glb` mesh assets combined with CAD parts in a scene |
+| **CG workbench** | `lingmo serve` embeds a Bambu-style local UI: examples, Ling source editor, Three.js viewport, live parameter panel, model/part inspector, render preview, 360° turntable, STL/OBJ/GLB export downloads, OpenAI-compatible domestic-model presets and `import-obj`/`import-glb` mesh assets combined with CAD parts in a scene |
 | **Ling language** | S-expressions, parameterized components, `use` libraries, runtime-tagged ADTs (`datatype`/`match`), `defun`/`lambda`/`apply` first-class functions, closures and self/mutual recursion, `paint`/`scene` per-part colors, lazy `if`, `assert`, Length/Angle units and compile-time dimension checks |
 | **Bytecode execution** | Feature-graph IR is lowered to per-node bytecode; shared nodes use content-addressed caching for incremental rebuilds |
 | **OCCT B-rep kernel** | Exact primitives, booleans, fillet/chamfer, shell, native 2D sections, HLR projection, STEP I/O, hull and mechanical features |
@@ -97,6 +97,8 @@ OBJ and GLB character/prop assets can be placed with `import-obj` / `import-glb`
 
 The parameter panel lists every `param`; editing a number, boolean, string or vector re-runs the model with `params`. The CG examples expose `robot-turn` and `robot-z` so the imported character can be reoriented and raised interactively.
 
+The model inspector exposes STL/OBJ/GLB export links (plus STEP/SVG when a B-rep exists). GLB export preserves normals and per-vertex colors, converts Z-up to glTF Y-up, writes millimetres and records `asset.extras.units=mm`; material presets, UVs and skinning are not exported.
+
 The current workbench is still a parametric CAD/render client, not a full CG suite: character sculpting, rigging/animation, FBX/external glTF asset import, editable scene hierarchies, UVs and node materials are not implemented yet.
 
 ## Text / reference image / photo / video → model and commercial render
@@ -109,7 +111,7 @@ text brief / reference images / photos / video
   → frame extraction or image sheets → scale and feature estimates
   → Ling blockout → renders at reference angles
   → commercial render (material, ground shadow, high resolution)
-  → parameter iteration → 360° turntable + STL/OBJ + report
+  → parameter iteration → 360° turntable + STL/OBJ/GLB + report
 ```
 
 It refuses to pretend that a text brief or a single image determines hidden geometry or absolute scale. Without a reference dimension, it delivers a proportion model marked "scale uncalibrated".
@@ -136,6 +138,9 @@ cargo build --release
 
 # Export a three-view + mid-section engineering drawing (SVG; OCCT includes dashed hidden lines)
 ./target/release/lingmo export examples/flange.ling --format svg --out out/flange-drawing.svg
+
+# Export a GLB scene with normals and vertex colors
+./target/release/lingmo export examples/cg-scene-glb.ling --format glb --out out/cg-scene-glb.glb
 
 # Run the MCP server for an AI client
 ./target/release/lingmo mcp
