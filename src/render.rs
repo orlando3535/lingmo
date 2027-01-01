@@ -639,9 +639,9 @@ fn draw_ground_shadow(
             raster_shadow_triangle(&mut mask, width, height, pts);
         }
     }
-    let radius = (((width.min(height) as f64) * 0.006).round() as usize).max(1);
+    let radius = (((width.min(height) as f64) * 0.012).round() as usize).max(1);
     let blurred = blur_mask(&mask, width, height, radius);
-    let strength = 0.24;
+    let strength = 0.20;
     for (index, coverage) in blurred.iter().enumerate() {
         if *coverage == 0 {
             continue;
