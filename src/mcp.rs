@@ -97,6 +97,7 @@ fn execute_build(
         file: None,
         base_dir: None,
         params: session.params.clone(),
+        part_transforms: HashMap::new(),
     });
     match result {
         Ok(success) => {

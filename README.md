@@ -23,7 +23,7 @@
 
 </div>
 
-> **当前阶段（v0.48.0）**：在 GLB 节点拆分、参数面板、GLB 导出、资产上传和国产模型工作台之上，新增**对象树与选中高亮**：分件名中的 `robot/head` 会按父级路径显示成可折叠树；点击分件高亮对应网格区域，`/api/model/<id>/mesh` 返回 `partRanges` 供精确选中。当前仍是平坦拆分对象，不是可编辑层级树，也没有 3D 变换 gizmo，边界见[当前限制](#limits)。
+> **当前阶段（v0.49.0）**：在对象树、GLB 节点拆分、参数面板、导出和资产上传之上，新增**选中对象实时变换**：选中网格分件后可编辑平移/旋转/缩放增量，`/api/run` 接受 `partTransforms` 并重新渲染/导出；模型 ID 会包含这些变换。当前是实时覆盖而不是回写源码，也没有 3D 变换 gizmo 或可编辑层级树，边界见[当前限制](#limits)。
 
 ---
 
@@ -73,7 +73,7 @@ DeepSeek、通义千问、智谱 GLM、Kimi/Moonshot 可以通过 MCP 或工作�
 | **工程图导出** | 基于内核 HLR 的 TOP/FRONT/RIGHT 三视图 + 中面 SECTION A-A 剖视 SVG：A4 横向图框、标题栏、投影尺寸、参数公差表；OCCT 同时输出虚线隐藏线，剖视为未填充剖面线的切面投影，曲线在 SVG 中离散化 |
 | **产品建模与渲染技能** | `product-360-reconstruct`：文字需求简报、参考图/照片/视频证据、尺度判断、Ling 建模、商拍材质/阴影、360° 转台 |
 | **可复现与安全** | 结果 `id` 由源码/参数/依赖/颜色决定；`use` 路径白名单；MCP 导出只写 `out/` |
-| **CG 工作台** | `lingmo serve` 的内嵌本地 Web 工作台：示例/源码编辑、本地 OBJ/GLB 上传、Three.js 3D 视口、对象树/选中高亮、参数面板、模型/分件检查、渲染预览、360° 转台、STL/OBJ/GLB 导出下载、DeepSeek/通义/GLM/Kimi 等国产模型接入；`import-obj`/`import-glb` 导入网格资产并与 CAD 分件组成场景 |
+| **CG 工作台** | `lingmo serve` 的内嵌本地 Web 工作台：示例/源码编辑、本地 OBJ/GLB 上传、Three.js 3D 视口、对象树/选中高亮、选中对象实时变换、参数面板、模型/分件检查、渲染预览、360° 转台、STL/OBJ/GLB 导出下载、DeepSeek/通义/GLM/Kimi 等国产模型接入；`import-obj`/`import-glb` 导入网格资产并与 CAD 分件组成场景 |
 | **工程接口** | HTTP API、MCP stdio、Python/Node 冒烟脚本、可插拔 Kernel ABI、标准组件库 |
 
 <a id="kernels"></a>
@@ -155,7 +155,9 @@ CG 场景可以用 `import-obj` 或 `import-glb` 导入角色/道具网格，再
 
 也可以点击“导入资产”直接选择本机的 `.glb` 或 `.obj`：文件会上传到 `out/uploads/`，并自动把对应 `import-glb` / `import-obj` 片段插入当前源码的第一个 `scene`。上传要求 `X-LingMo-UI: 1` 头，单文件上限 32 MB；如果没有 `scene`，片段会复制到剪贴板而不是破坏源码。
 
-对象/分件区会把 `robot/head` 这类名称按 `/` 显示为可折叠树；点击分件会高亮它在视口里的网格区域（使用 `/mesh` 返回的 `partRanges`）。当前这是命名路径分组和高亮，不是可编辑的引擎层级/变换树。
+对象/分件区会把 `robot/head` 这类名称按 `/` 显示为可折叠树；点击分件会高亮它在视口里的网格区域（使用 `/mesh` 返回的 `partRanges`）。选中网格分件后，可以直接在“选中对象变换”里编辑平移、XYZ 旋转和缩放增量；`/api/run` 接收 `partTransforms`，重新渲染并进入导出。该变换是实时覆盖（模型 ID 会变化），目前**不写回 Ling 源码**；CAD 实体仍需在源码中修改变换。
+
+![选中对象实时变换](docs/assets/workbench-transform.png)
 
 ![对象树与选中高亮](docs/assets/workbench-selection.png)
 
@@ -323,7 +325,7 @@ MCP 工具和协议细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。AI 速查手
 
 | 平台 | 产物 |
 |---|---|
-| Windows x64 | [lingmo-v0.48.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.48.0/lingmo-v0.48.0-windows-x86_64.zip) |
+| Windows x64 | [lingmo-v0.49.0-windows-x86_64.zip](https://github.com/orlando3535/lingmo/releases/download/v0.49.0/lingmo-v0.49.0-windows-x86_64.zip) |
 | Linux / macOS | 从源码构建：`cargo build --release`（需要 CMake 和 C++ 编译器；首次构建会下载/链接 OCCT） |
 
 当前预构建只覆盖 Windows x64；更多平台产物会在后续 Release 补充。二进制包含内嵌 CG 工作台，同时继续支持 CLI、MCP 和 HTTP API。
@@ -469,7 +471,7 @@ Ling 源码 / params
 
 ## 当前限制（说在前面）
 
-v0.48.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
+v0.49.0 是**双内核**引擎：默认启用的 `occt` feature 让 CLI/库默认走 OCCT B-rep；传 `--kernel manifold`（或构建时 `--no-default-features`）切到 Manifold 网格 CSG。它不是替代 SolidWorks 的完整高端 CAD：
 
 - **OCCT 后端 v1 的覆盖范围**：B-rep 图元、布尔、平移/旋转/均匀缩放/镜像、非均匀实体缩放、多截面 loft 挤出（`:twist/:scale/:div`）与独立 `loft`（`:z` 指定截面高度）、独立 `sweep`（3D 折线路径）、`hole` 钻孔、`thread` 内螺纹和 `thread-rod` 外螺纹特征、凸包、按方向/法线/最近点/ID/索引选择边或面的 fillet/chamfer、`edge-ids`/`face-ids` 拓扑查询、抽壳、度量/网格、STEP 读写、原生 `slice` 截面，以及基于 OCCT HLR 的 `project` 轮廓投影。独立 `loft`/`sweep` 当前只支持单轮廓截面；`thread`/`thread-rod` 是简化三角牙型 B-rep 内外螺纹，不是带公差的 ISO 认证螺纹。
 - **精度说明**：实体 `hull` 是网格顶点凸包缝合出的平面多面体（多面体输入精确，曲面输入跟随三角化）；`:scale [sx sy]` 作用在圆上时会把圆离散为多边形；非均匀实体缩放通过 OCCT `BRepBuilderAPI_GTransform` 实现，平面/多面体精确，曲面会转成 B-spline 并带入 OCCT 的近似误差；选择器支持方向、法线、最近点、边/面 ID、迭代索引和语义名称（top/bottom/front/back/left/right、x/y/z 轴别名，也支持中文上面/底面/前面/后面/左面/右面）；用户自定义拓扑命名尚未实现。

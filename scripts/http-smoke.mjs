@@ -246,6 +246,24 @@ assert(
 );
 console.log('mesh scene:', glbRun.model.parts.length, 'parts (CAD + split GLB)');
 
+const transformedResponse = await fetch(`${base}/api/run`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    source: glbExample.json.source,
+    partTransforms: { 'robot/head': { translate: [0, 0, 20] } },
+  }),
+});
+const transformed = await transformedResponse.json();
+assert(
+  transformed.ok &&
+    transformed.id !== glbRun.id &&
+    transformed.model.metrics.boundingBox.max[2] >
+      glbRun.model.metrics.boundingBox.max[2],
+  'part transform should move the selected GLB node',
+);
+console.log('part transform:', transformed.id, 'maxZ', transformed.model.metrics.boundingBox.max[2]);
+
 const noHeader = await fetch(`${base}/api/assets`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.49.0 — Live selected-object transforms
+
+- Added `BuildOptions.part_transforms` and `PartTransform`; `/api/run` accepts `partTransforms` keyed by part name.
+- Mesh parts can be incrementally scaled → XYZ-rotated (degrees) → translated; transforms feed the model ID hash, renderer, metrics and exporters.
+- Workbench object tree selection now shows a “选中对象变换” panel with translate/rotate/scale fields; selection survives parameter and transform rebuilds.
+- Transforms are live overrides and are not written back to Ling source; CAD solid parts reject non-identity page transforms with `EDIT_UNSUPPORTED`.
+- Validation: finite numbers, positive scale, valid shape; newer runs remove stale overrides for missing parts.
+- Workbench build requests now use a run token so stale responses cannot overwrite a newer example/source; the model-name display was restored.
+- Tests: 64 cargo tests (new `part_transform_edits_mesh_scene`); HTTP smoke checks a selected GLB node move; Playwright edits a selected robot/head and verifies the model ID changes.
+- Still open: FBX/external glTF, source-persisted transform edits, 3D gizmo, editable tree hierarchy, rigging/animation, UVs/node materials.
+
 ## 0.48.0 — Object tree and selection highlight
 
 - Added per-part combined-mesh ranges (`ModelSuccess.part_ranges` / `ModelEntry.part_ranges`), exposed as `partRanges` by `/api/model/<id>/mesh`.

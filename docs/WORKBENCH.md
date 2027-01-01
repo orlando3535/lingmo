@@ -1,4 +1,4 @@
-# LingMo CG 工作台（v0.48.0）
+# LingMo CG 工作台（v0.49.0）
 
 LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工作台：
 
@@ -18,6 +18,7 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 - 参数面板：列出模型 `param`；修改数值/布尔/字符串/向量后自动带 `params` 重跑。`cg-scene` / `cg-scene-glb` 的 `robot-turn`、`robot-z` 可实时调整角色朝向和高度。当前是参数编辑，不是 3D 变换 gizmo。
 - 导出：模型检查器底部下载 STL / OBJ / GLB；B-rep 场景另可导出 STEP / SVG。GLB 保留法线和逐顶点颜色，Z-up→Y-up，坐标写 mm（`asset.extras.units=mm`），不导出材质 preset/UV/骨骼。导出的 GLB 已用 Blender 5.3.1 重新导入验证（1 个网格对象、268 个三角面）。
 - 对象树与选中高亮：分件名中的 `/`（如 `robot/head`）会显示为可折叠树；点击分件行高亮对应网格范围（来自 `/api/model/<id>/mesh` 的 `partRanges`）。当前是命名路径分组和高亮，不是可编辑的引擎层级。
+- 选中对象实时变换：选中网格分件后可编辑增量平移、XYZ 旋转（度）、缩放；`/api/run` 接收 `partTransforms`，重新渲染/导出并改变模型 ID。变换是实时覆盖，不写回 Ling 源码；CAD 实体暂不支持页面变换。
 - 模型检查器：体积、表面积、三角面数、分件数量/颜色/材质、警告、包围盒。
 - 渲染面板：材质、环境、颜色、背景、地面阴影、背景渐变、宽高；可导出单帧 PNG 或 360° 转台拼图，预览直接显示在右栏。
 - AI 助手：支持 DeepSeek、通义千问（DashScope 兼容模式）、智谱 GLM、Kimi/Moonshot 和自定义 OpenAI-compatible 端点；由本地 `/api/ai/chat` 转发，生成 Ling 源码后可自动运行。
@@ -32,6 +33,8 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 ![导入本地 GLB 资产并插入 scene](assets/workbench-upload.png)
 
 ![对象树与选中高亮](assets/workbench-selection.png)
+
+![选中对象实时变换](assets/workbench-transform.png)
 
 ## 国产模型
 
@@ -56,7 +59,7 @@ LingMo 现在除了 CLI、MCP 和 HTTP API，还提供一个本地浏览器工�
 当前工作台优先解决“AI 操作参数化建模引擎”的可用性；它还没有达到 Blender 的通用 CG 能力：
 
 - 还没有从零建模人物/雕刻/绑定/动画/毛发/布料/模拟；人物可以作为 OBJ 资产导入，但不是由 Ling 参数化生成；
-- 已支持 OBJ/GLB 网格导入导出、GLB 节点拆分和参数面板，但还没有 FBX/外部 glTF、可视化对象变换编辑器、可编辑树形层级和资产引用；
+- 已支持 OBJ/GLB 网格导入导出、GLB 节点拆分、名称路径对象树、选中高亮和网格分件实时变换；但还没有 FBX/外部 glTF、3D 变换 gizmo、把页面变换写回源码、可编辑树形层级和资产引用；
 - 还没有蒙皮、骨骼、UV 编辑、节点材质和纹理；
 - 现在的“场景”是 Ling 的 `paint`/`import-obj`/`scene` 渲染分件，不是完整的 CG 场景图。
 

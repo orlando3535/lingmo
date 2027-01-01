@@ -16,7 +16,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 
 ### `GET /api/health`
 ```json
-{"ok":true,"name":"lingmo","version":"0.48.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
+{"ok":true,"name":"lingmo","version":"0.49.0","kernel":"OpenCASCADE 8.0.2 (cadrum 0.9.3+vendor)","kernelName":"occt","supportsStep":true}
 ```
 
 ### `GET /api/manual`
@@ -27,7 +27,7 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ```json
 {
   "language": "Ling",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "kernel": "manifold3d 4.0.0",
   "conventions": {...},
   "groups": [{"group":"shape","items":[{"name":"box","signature":"...","description":"..."}]}]
@@ -59,9 +59,14 @@ LingMo 同时暴露三种接口，它们调用同一个 Rust 引擎、同一套 
 ### `POST /api/run`
 请求：
 ```json
-{"source":"(part \"box\" (box [10 20 30]))","params":{"w":120}}
+{
+  "source":"(part \"box\" (box [10 20 30]))",
+  "params":{"w":120},
+  "partTransforms":{"robot/head":{"translate":[0,0,20],"rotate":[0,0,0],"scale":[1,1,1]}}
+}
 ```
 - `source` 必填（内联源码）；`params` 可选。
+- `partTransforms` 可选：按分件名对**网格分件**应用实时增量变换，顺序为 scale → XYZ 欧拉旋转（度）→ translate；scale 必须为正数；未知分件名忽略；对 CAD 实体给非单位变换会返回 `EDIT_UNSUPPORTED`。变换会进入模型 ID 哈希，但不会回写 Ling 源码。
 - 成功返回构建结果，并附带 `links`：
 ```json
 {

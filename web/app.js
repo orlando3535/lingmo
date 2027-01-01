@@ -15,6 +15,9 @@ const state = {
   paramOverrides: {},
   partRanges: [],
   selectedPart: -1,
+  selectedPartName: null,
+  partEdits: {},
+  runToken: 0,
 };
 
 const PROVIDERS = {
@@ -221,7 +224,6 @@ function disposeMeshes() {
   currentEdges = null;
   currentMaterial = null;
   currentHighlight = null;
-  state.selectedPart = -1;
   for (const child of [...modelGroup.children]) {
     child.geometry?.dispose();
     if (Array.isArray(child.material)) {
@@ -309,6 +311,7 @@ function createMesh(data) {
   currentHighlight.visible = false;
   currentHighlight.renderOrder = 10;
   modelGroup.add(currentHighlight);
+  applySelectionHighlight();
 
   const box = new THREE.Box3().setFromObject(turntable);
   updateGround(box);
@@ -317,8 +320,9 @@ function createMesh(data) {
   $('viewport-empty').classList.add('hidden');
 }
 
-async function loadMesh(id) {
+async function loadMesh(id, runToken = state.runToken) {
   const data = await fetchJson(`/api/model/${encodeURIComponent(id)}/mesh`);
+  if (runToken !== state.runToken) return;
   disposeMeshes();
   createMesh(data);
 }
@@ -542,12 +546,8 @@ function renderPartTree(root, container) {
   }
 }
 
-function selectPart(index) {
-  state.selectedPart = index;
-  document.querySelectorAll('.part-row').forEach((row) => {
-    row.classList.toggle('selected', Number(row.dataset.partIndex) === index);
-  });
-  const range = index >= 0 ? state.partRanges[index] : null;
+function applySelectionHighlight() {
+  const range = state.selectedPart >= 0 ? state.partRanges[state.selectedPart] : null;
   if (!currentHighlight || !range || !range.indexCount) {
     if (currentHighlight) currentHighlight.visible = false;
     return;
@@ -556,11 +556,53 @@ function selectPart(index) {
   currentHighlight.visible = true;
 }
 
+function defaultPartEdit() {
+  return {
+    translate: [0, 0, 0],
+    rotate: [0, 0, 0],
+    scale: [1, 1, 1],
+  };
+}
+
+function partEditFor(name) {
+  return state.partEdits[name] || defaultPartEdit();
+}
+
+function partEditIsIdentity(edit) {
+  return (
+    edit.translate.every((value) => value === 0) &&
+    edit.rotate.every((value) => value === 0) &&
+    edit.scale.every((value) => value === 1)
+  );
+}
+
+function selectPart(index) {
+  state.selectedPart = index;
+  const parts = Array.isArray(state.model?.parts) ? state.model.parts : [];
+  state.selectedPartName =
+    index >= 0 && parts[index] && parts[index].name ? parts[index].name : null;
+  document.querySelectorAll('.part-row').forEach((row) => {
+    row.classList.toggle('selected', Number(row.dataset.partIndex) === index);
+  });
+  applySelectionHighlight();
+  renderPartTransformPanel();
+}
+
 function updateModelPanel(data) {
   const model = data.model || {};
   const metrics = model.metrics || {};
   const parts = Array.isArray(model.parts) ? model.parts : [];
-
+  const partNames = new Set(parts.map((part) => part.name).filter(Boolean));
+  for (const name of Object.keys(state.partEdits)) {
+    if (!partNames.has(name)) delete state.partEdits[name];
+  }
+  if (state.selectedPartName) {
+    const selectedIndex = parts.findIndex((part) => part.name === state.selectedPartName);
+    state.selectedPart = selectedIndex;
+    if (selectedIndex < 0) state.selectedPartName = null;
+  } else {
+    state.selectedPart = -1;
+  }
   $('model-name').textContent = model.name || 'model';
   $('model-id').textContent = data.id || '—';
   $('model-bbox').textContent = metrics.boundingBox
@@ -620,6 +662,7 @@ function updateModelPanel(data) {
   $('render-color').value = normalizeHex(model.color);
   renderModelParams(model.params);
   renderExportLinks(data.links);
+  renderPartTransformPanel();
 }
 
 function renderExportLinks(links) {
@@ -648,6 +691,93 @@ function renderExportLinks(links) {
     anchor.download = '';
     box.append(anchor);
   });
+}
+
+function renderPartTransformPanel() {
+  const panel = $('part-transform-panel');
+  if (!panel) return;
+  panel.innerHTML = '';
+  const parts = Array.isArray(state.model?.parts) ? state.model.parts : [];
+  const part = state.selectedPart >= 0 ? parts[state.selectedPart] : null;
+  if (!part) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = '在对象树选择一个网格分件后可编辑平移、旋转和缩放。';
+    panel.append(note);
+    return;
+  }
+  if (part.geometry !== 'mesh') {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = '选中分件是 CAD 实体；页面变换目前只支持 OBJ/GLB 网格分件，请在源码里修改实体变换。';
+    panel.append(note);
+    return;
+  }
+  if (!part.name) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = '该网格分件没有名称，无法保存页面变换。';
+    panel.append(note);
+    return;
+  }
+
+  const edit = partEditFor(part.name);
+  const hint = document.createElement('div');
+  hint.className = 'empty-note';
+  hint.textContent = '增量变换：scale → XYZ 旋转 → translate。实时覆盖，不写入 Ling 源码。';
+  panel.append(hint);
+  const rows = [
+    ['translate', '平移 mm', 0],
+    ['rotate', '旋转 deg', 0],
+    ['scale', '缩放', 1],
+  ];
+  rows.forEach(([key, label, fallback]) => {
+    const row = document.createElement('div');
+    row.className = 'transform-row';
+    const caption = document.createElement('span');
+    caption.className = 'transform-label';
+    caption.textContent = label;
+    row.append(caption);
+    for (let axis = 0; axis < 3; axis += 1) {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.step = 'any';
+      input.className = 'transform-input';
+      input.value = String(edit[key][axis] ?? fallback);
+      input.dataset.transform = key;
+      input.dataset.axis = String(axis);
+      input.title = `${label} ${'xyz'[axis]}`;
+      input.addEventListener('change', () => {
+        const value = Number(input.value);
+        if (!Number.isFinite(value)) {
+          showToast(`${label} ${'xyz'[axis]} 必须是数字。`, true);
+          renderPartTransformPanel();
+          return;
+        }
+        if (key === 'scale' && value <= 0) {
+          showToast('缩放必须大于 0。', true);
+          renderPartTransformPanel();
+          return;
+        }
+        const next = state.partEdits[part.name] || defaultPartEdit();
+        next[key][axis] = value;
+        if (partEditIsIdentity(next)) delete state.partEdits[part.name];
+        else state.partEdits[part.name] = next;
+        runSource();
+      });
+      row.append(input);
+    }
+    panel.append(row);
+  });
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'ghost transform-reset';
+  reset.textContent = '重置选中分件变换';
+  reset.addEventListener('click', () => {
+    delete state.partEdits[part.name];
+    runSource();
+  });
+  panel.append(reset);
 }
 
 function showBuildErrors(data) {
@@ -714,6 +844,9 @@ async function loadExample(name) {
   try {
     const data = await fetchJson(`/api/examples/${encodeURIComponent(name)}`);
     state.paramOverrides = {};
+    state.partEdits = {};
+    state.selectedPartName = null;
+    state.selectedPart = -1;
     $('source-editor').value = data.source || '';
     document.querySelectorAll('.example-item').forEach((button) => {
       button.classList.toggle('active', button.dataset.example === name);
@@ -732,6 +865,7 @@ async function runSource() {
     setStatus('源码为空。', 'error');
     return;
   }
+  const runToken = ++state.runToken;
   setStatus('正在编译并构建模型…');
   $('run-btn').disabled = true;
   $('run-btn-inline').disabled = true;
@@ -739,8 +873,13 @@ async function runSource() {
     const data = await fetchJson('/api/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, params: state.paramOverrides }),
+      body: JSON.stringify({
+        source,
+        params: state.paramOverrides,
+        partTransforms: state.partEdits,
+      }),
     });
+    if (runToken !== state.runToken) return;
     if (!data.ok) {
       setStatus(errorText(data), 'error');
       showBuildErrors(data);
@@ -751,18 +890,22 @@ async function runSource() {
     state.model = data.model || {};
     state.modelId = data.id;
     updateModelPanel(data);
-    await loadMesh(data.id);
+    await loadMesh(data.id, runToken);
+    if (runToken !== state.runToken) return;
     clearRenderPreview();
     setStatus(`已构建 ${state.model.name || 'model'} · ${data.id}`, 'ok');
     setStatusRight(data);
     $('render-status').textContent = '模型已更新，可以渲染或切换视角。';
     $('render-status').className = 'inline-status success';
   } catch (error) {
+    if (runToken !== state.runToken) return;
     setStatus(`请求失败：${error.message}`, 'error');
     showToast(`请求失败：${error.message}`, true);
   } finally {
-    $('run-btn').disabled = false;
-    $('run-btn-inline').disabled = false;
+    if (runToken === state.runToken) {
+      $('run-btn').disabled = false;
+      $('run-btn-inline').disabled = false;
+    }
   }
 }
 
@@ -1115,6 +1258,9 @@ async function generateWithAi() {
     const content = stripCodeFence(data.content || '');
     if (!content) throw new Error('模型返回了空内容。');
     state.paramOverrides = {};
+    state.partEdits = {};
+    state.selectedPartName = null;
+    state.selectedPart = -1;
     $('source-editor').value = content;
     status.textContent = `已生成（${data.model || model}）。`;
     status.className = 'inline-status success';
@@ -1175,11 +1321,17 @@ async function bootstrap() {
   });
   $('clear-btn').addEventListener('click', () => {
     state.paramOverrides = {};
+    state.partEdits = {};
+    state.selectedPartName = null;
+    state.selectedPart = -1;
     $('source-editor').value = '';
     $('source-editor').focus();
   });
   $('source-editor').addEventListener('input', () => {
     state.paramOverrides = {};
+    state.partEdits = {};
+    state.selectedPartName = null;
+    state.selectedPart = -1;
   });
   $('toggle-edges').addEventListener('click', (event) => {
     state.showEdges = !state.showEdges;

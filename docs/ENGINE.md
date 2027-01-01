@@ -48,6 +48,7 @@
 0.46.0 增加 GLB 节点拆分：`load_glb_nodes` 按节点构建独立网格并附带父级路径名称；`import-glb :split true` 返回 `Scene`，`scene` 展开嵌套拆分场景。
 0.47.0 工作台增加 `/api/assets` 本地上传：base64 JSON、32 MB 上限、扩展名与文件名清洗、`X-LingMo-UI` 校验，保存到 `out/uploads/`；UI 插入 import 片段并重跑。
 0.48.0 增加分件范围与对象树：`ModelSuccess`/`ModelEntry` 保存 `part_ranges`，`/mesh` 返回 `partRanges`；工作台按名称路径渲染可折叠树并高亮选中分件的索引范围。
+0.49.0 增加分件实时变换：`BuildOptions.part_transforms` 按分件名对网格应用 scale→XYZ 旋转→translate 增量，进入模型 ID 哈希；`/api/run` 接受 `partTransforms`，CAD 实体非单位变换返回 `EDIT_UNSUPPORTED`。
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -135,7 +136,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-49|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-50|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Painted`（带颜色分件；几何可为 CAD `Solid` 或 OBJ `Mesh`）、`Scene`（多材质分件场景）、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
@@ -235,7 +236,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：63 个测试，包含解析、语言、ADT 变体与 `match`、顶层函数/递归/一等函数值/匿名 `lambda`/闭包/互递归、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/thread-rod/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/带剖视的工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试；另含 OBJ 与 GLB 网格场景导入测试。
+- `cargo test`：64 个测试，包含解析、语言、ADT 变体与 `match`、顶层函数/递归/一等函数值/匿名 `lambda`/闭包/互递归、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/thread-rod/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/带剖视的工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试；另含 OBJ 与 GLB 网格场景导入测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 

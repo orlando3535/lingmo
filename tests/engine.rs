@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Once};
 
-use lingmo::model::{build_model, select_kernel, BuildOptions, Engine, ModelFailure, ModelSuccess};
+use lingmo::model::{
+    build_model, select_kernel, BuildOptions, Engine, ModelFailure, ModelSuccess, PartTransform,
+};
 use lingmo::parser::parse;
 use lingmo::render::{render_png, render_turntable, render_view, RenderOptions};
 use lingmo::value::Value;
@@ -981,6 +983,55 @@ fn glb_import_applies_node_transforms() {
     assert!(robot_names.contains(&"right_leg"));
     let bad = failure("(part \"bad\" (import-glb \"examples/assets/no-such.glb\"))");
     assert_eq!(error_code(&bad), "LOAD_ERROR");
+}
+
+#[test]
+fn part_transform_edits_mesh_scene() {
+    use_manifold();
+    let source = r##"(part "robot" (import-obj "examples/assets/robot.obj" :name "robot"))"##;
+    let base = build(source);
+    let base_min_z = base.result["model"]["metrics"]["boundingBox"]["min"][2]
+        .as_f64()
+        .unwrap();
+    let transformed = build_model(BuildOptions {
+        source: Some(source.to_string()),
+        part_transforms: HashMap::from([(
+            "robot".to_string(),
+            PartTransform {
+                translate: [0.0, 0.0, 10.0],
+                rotate: [0.0, 0.0, 0.0],
+                scale: [1.0, 1.0, 1.0],
+            },
+        )]),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_ne!(base.id, transformed.id);
+    let moved_min_z = transformed.result["model"]["metrics"]["boundingBox"]["min"][2]
+        .as_f64()
+        .unwrap();
+    assert!((moved_min_z - (base_min_z + 10.0)).abs() < 1e-6);
+
+    let solid_edit = build_model(BuildOptions {
+        source: Some("(part \"box\" (paint \"#f00\" (box [10 10 10]) :name \"box\"))".to_string()),
+        part_transforms: HashMap::from([("box".to_string(), PartTransform::default())]),
+        ..Default::default()
+    });
+    // A default transform is an identity no-op, so it must still build.
+    assert!(solid_edit.is_ok());
+    let solid_move = build_model(BuildOptions {
+        source: Some("(part \"box\" (paint \"#f00\" (box [10 10 10]) :name \"box\"))".to_string()),
+        part_transforms: HashMap::from([(
+            "box".to_string(),
+            PartTransform {
+                translate: [5.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        )]),
+        ..Default::default()
+    })
+    .expect_err("CAD solid page transforms should be rejected");
+    assert_eq!(error_code(&solid_move), "EDIT_UNSUPPORTED");
 }
 
 #[test]

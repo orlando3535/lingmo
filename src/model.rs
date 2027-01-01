@@ -64,6 +64,8 @@ pub struct BuildOptions {
     pub file: Option<PathBuf>,
     pub base_dir: Option<PathBuf>,
     pub params: HashMap<String, Value>,
+    /// Post-evaluation per-part transforms used by the workbench's live object editing.
+    pub part_transforms: HashMap<String, PartTransform>,
 }
 
 impl Default for BuildOptions {
@@ -73,7 +75,33 @@ impl Default for BuildOptions {
             file: None,
             base_dir: None,
             params: HashMap::new(),
+            part_transforms: HashMap::new(),
         }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PartTransform {
+    pub translate: [f64; 3],
+    pub rotate: [f64; 3],
+    pub scale: [f64; 3],
+}
+
+impl Default for PartTransform {
+    fn default() -> Self {
+        Self {
+            translate: [0.0, 0.0, 0.0],
+            rotate: [0.0, 0.0, 0.0],
+            scale: [1.0, 1.0, 1.0],
+        }
+    }
+}
+
+impl PartTransform {
+    pub fn is_identity(&self) -> bool {
+        self.translate == [0.0, 0.0, 0.0]
+            && self.rotate == [0.0, 0.0, 0.0]
+            && self.scale == [1.0, 1.0, 1.0]
     }
 }
 
@@ -140,7 +168,7 @@ impl Engine {
 
     /// Build an engine on a specific geometry backend.
     pub fn with_kernel(kernel: Arc<dyn Kernel>) -> Self {
-        let namespace = format!("lingmo-49|ir2|{}|{}", kernel.name(), kernel.version());
+        let namespace = format!("lingmo-50|ir2|{}|{}", kernel.name(), kernel.version());
         Self {
             kernel,
             cache: Arc::new(NodeCache::new(8192, namespace)),
@@ -245,6 +273,7 @@ impl Engine {
         };
 
         let params = options.params.clone();
+        let part_transforms = options.part_transforms.clone();
         let compile_start = Instant::now();
         let program = match Compiler::compile(&forms, &root_file, &mut loader, params.clone()) {
             Ok(program) => program,
@@ -399,7 +428,7 @@ impl Engine {
         let evaluated_nodes = evaluator.evaluated_nodes;
         let evaluate_ms = eval_start.elapsed().as_secs_f64() * 1000.0;
 
-        let (solid, parts) = match root_value {
+        let (solid, mut parts) = match root_value {
             Value::Solid(solid) => (Some(solid), None),
             Value::Painted(part) => {
                 let part = (*part).clone();
@@ -456,6 +485,28 @@ impl Engine {
                 ))
             }
         };
+        if !part_transforms.is_empty() {
+            let Some(scene_parts) = parts.as_mut() else {
+                return Err(failure_with_error(
+                    LingError::new(
+                        "EDIT_UNSUPPORTED",
+                        "当前模型没有可编辑分件，不能应用页面变换。",
+                    )
+                    .with_hint("页面变换目前只支持带命名分件的网格场景；CAD 实体请修改源码。"),
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ));
+            };
+            if let Err(error) = apply_part_transforms(scene_parts, &part_transforms) {
+                return Err(failure_with_error(
+                    error,
+                    Some(&source),
+                    &root_file,
+                    Some(&loader),
+                ));
+            }
+        }
         let color = parts
             .as_ref()
             .and_then(|parts| parts.first())
@@ -581,10 +632,11 @@ impl Engine {
             .collect::<Vec<_>>();
         used_hashes.sort();
         let id = sha256_short(&format!(
-            "lingmo-v0.48.0\0{source}\0{}\0{}\0{}\0{color}",
+            "lingmo-v0.49.0\0{source}\0{}\0{}\0{}\0{color}\0{}",
             serialize_params(&params),
             root_file.to_string_lossy(),
-            used_hashes.join("|")
+            used_hashes.join("|"),
+            serialize_part_transforms(&part_transforms)
         ));
         let geometry_hash = hash_mesh(&mesh).chars().take(16).collect::<String>();
 
@@ -700,6 +752,28 @@ fn sha256_short(text: &str) -> String {
     hash_text(text).chars().take(16).collect()
 }
 
+fn serialize_part_transforms(transforms: &HashMap<String, PartTransform>) -> String {
+    let mut keys: Vec<&String> = transforms.keys().collect();
+    keys.sort();
+    let mut out = String::new();
+    for key in keys {
+        let transform = &transforms[key];
+        out.push_str(&format!(
+            "{key}:{:.6},{:.6},{:.6}:{:.6},{:.6},{:.6}:{:.6},{:.6},{:.6};",
+            transform.translate[0],
+            transform.translate[1],
+            transform.translate[2],
+            transform.rotate[0],
+            transform.rotate[1],
+            transform.rotate[2],
+            transform.scale[0],
+            transform.scale[1],
+            transform.scale[2]
+        ));
+    }
+    out
+}
+
 fn serialize_params(params: &HashMap<String, Value>) -> String {
     let mut keys: Vec<&String> = params.keys().collect();
     keys.sort();
@@ -802,6 +876,60 @@ fn mesh_volume(mesh: &Mesh) -> f64 {
         volume6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     }
     volume6 / 6.0
+}
+
+fn apply_part_transforms(
+    parts: &mut [ColoredPart],
+    transforms: &HashMap<String, PartTransform>,
+) -> Result<(), LingError> {
+    for part in parts {
+        let Some(name) = part.name.as_deref() else {
+            continue;
+        };
+        let Some(transform) = transforms.get(name) else {
+            continue;
+        };
+        if transform.is_identity() {
+            continue;
+        }
+        if transform
+            .translate
+            .iter()
+            .chain(transform.rotate.iter())
+            .chain(transform.scale.iter())
+            .any(|value| !value.is_finite())
+        {
+            return Err(LingError::new(
+                "EDIT_INVALID",
+                format!("分件 '{name}' 的变换包含非有限数字。"),
+            ));
+        }
+        if transform.scale.iter().any(|value| *value <= 0.0) {
+            return Err(LingError::new(
+                "EDIT_INVALID",
+                format!("分件 '{name}' 的缩放必须是正数。"),
+            )
+            .with_hint("缩放按 [sx sy sz] 提供，每个分量必须大于 0。"));
+        }
+        match &part.geometry {
+            PartGeometry::Mesh(mesh) => {
+                part.geometry = PartGeometry::Mesh(Arc::new(crate::builtins::transform_mesh(
+                    (**mesh).clone(),
+                    transform.translate,
+                    transform.rotate,
+                    transform.scale,
+                )));
+            }
+            PartGeometry::Solid(_) => {
+                return Err(LingError::new(
+                    "EDIT_UNSUPPORTED",
+                    format!("分件 '{name}' 是 CAD 实体，页面变换目前只支持网格分件。"),
+                )
+                .with_hint("请在源码里修改 CAD 实体的变换，或使用 OBJ/GLB 网格资产。"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn combine_part_meshes(kernel: &dyn Kernel, parts: &[ColoredPart]) -> (Mesh, Vec<PartRange>) {

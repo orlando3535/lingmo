@@ -305,6 +305,7 @@ fn build_from_file(file: &PathBuf, sets: &[String]) -> Result<ModelSuccess, Mode
         file: Some(file.clone()),
         base_dir: None,
         params,
+        part_transforms: HashMap::new(),
     })
 }
 

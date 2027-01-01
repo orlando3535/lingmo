@@ -13,7 +13,7 @@ use crate::builtins;
 use crate::examples;
 use crate::export::export_mesh;
 use crate::loader::find_package_root;
-use crate::model::{build_model, BuildOptions, Mesh, ModelSuccess, PartRange};
+use crate::model::{build_model, BuildOptions, Mesh, ModelSuccess, PartRange, PartTransform};
 use crate::render::{encode_png, render_png, render_turntable, RenderOptions};
 use crate::store::Store;
 use crate::value::Value;
@@ -112,6 +112,55 @@ fn chat_content(value: &JsonValue) -> String {
         return out;
     }
     String::new()
+}
+
+fn parse_part_transforms(value: &JsonValue) -> Result<HashMap<String, PartTransform>, String> {
+    let Some(map) = value.as_object() else {
+        return Err("partTransforms 必须是按分件名索引的对象。".to_string());
+    };
+    let mut out = HashMap::new();
+    for (name, edit) in map {
+        if name.trim().is_empty() {
+            return Err("partTransforms 的分件名不能为空。".to_string());
+        }
+        let Some(edit) = edit.as_object() else {
+            return Err(format!("分件 '{name}' 的变换必须是对象。"));
+        };
+        let vector = |key: &str, default: [f64; 3]| -> Result<[f64; 3], String> {
+            let Some(value) = edit.get(key) else {
+                return Ok(default);
+            };
+            let Some(items) = value.as_array() else {
+                return Err(format!("分件 '{name}' 的 {key} 必须是 3 个数的数组。"));
+            };
+            if items.len() != 3 {
+                return Err(format!("分件 '{name}' 的 {key} 必须包含 3 个数。"));
+            }
+            let mut result = [0.0; 3];
+            for (axis, item) in items.iter().enumerate() {
+                let Some(number) = item.as_f64().filter(|number| number.is_finite()) else {
+                    return Err(format!("分件 '{name}' 的 {key} 含非法数字。"));
+                };
+                result[axis] = number;
+            }
+            Ok(result)
+        };
+        let translate = vector("translate", [0.0, 0.0, 0.0])?;
+        let rotate = vector("rotate", [0.0, 0.0, 0.0])?;
+        let scale = vector("scale", [1.0, 1.0, 1.0])?;
+        if scale.iter().any(|value| *value <= 0.0) {
+            return Err(format!("分件 '{name}' 的缩放必须是正数。"));
+        }
+        out.insert(
+            name.clone(),
+            PartTransform {
+                translate,
+                rotate,
+                scale,
+            },
+        );
+    }
+    Ok(out)
 }
 
 fn from_workbench(request: &Request) -> bool {
@@ -572,11 +621,22 @@ fn handle_request(mut request: Request, store: Arc<Store>) {
                 }
             }
         }
+        let part_transforms = match parsed.get("partTransforms") {
+            Some(value) => match parse_part_transforms(value) {
+                Ok(transforms) => transforms,
+                Err(message) => {
+                    send_error(request, 400, "PART_TRANSFORM_INVALID", &message);
+                    return;
+                }
+            },
+            None => HashMap::new(),
+        };
         let options = BuildOptions {
             source,
             file: None,
             base_dir: None,
             params: overrides,
+            part_transforms,
         };
         match build_model(options) {
             Ok(success) => {

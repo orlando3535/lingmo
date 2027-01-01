@@ -807,7 +807,12 @@ fn resolve_asset_path(raw: &str) -> PathBuf {
     }
 }
 
-fn transform_mesh(mut mesh: Mesh, translate: [f64; 3], rotate: [f64; 3], scale: [f64; 3]) -> Mesh {
+pub(crate) fn transform_mesh(
+    mut mesh: Mesh,
+    translate: [f64; 3],
+    rotate: [f64; 3],
+    scale: [f64; 3],
+) -> Mesh {
     let rotation = DQuat::from_euler(
         EulerRot::XYZ,
         rotate[0].to_radians(),

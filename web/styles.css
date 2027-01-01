@@ -358,6 +358,11 @@ kbd {
 .param-input { flex: 0 0 108px; width: 108px; padding: 5px 7px; font-size: 11px; }
 .param-input[type="checkbox"] { flex: 0 0 auto; width: auto; }
 .param-static { flex: 0 0 auto; max-width: 128px; color: var(--muted); font-family: var(--mono); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-transform-panel { display: flex; flex-direction: column; gap: 6px; }
+.transform-row { display: flex; align-items: center; gap: 5px; }
+.transform-label { flex: 0 0 62px; color: var(--muted); font-size: 10px; }
+.transform-input { flex: 1; min-width: 0; width: 0; padding: 5px 6px; font-size: 11px; }
+.transform-reset { align-self: flex-start; height: 24px; padding: 0 8px; font-size: 10px; }
 .export-links { display: flex; flex-wrap: wrap; gap: 7px; }
 .export-link {
   display: inline-flex;
