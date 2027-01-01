@@ -33,7 +33,7 @@ sha2 = "0.10"
 png = "0.17"
 clap = { version = "4.5", features = ["derive"] }
 tiny_http = "0.12"
-base64 = "0.22"
+base64 = "0.23"
 glam = "0.34"
 ureq = { version = "2", default-features = false, features = ["json", "tls"] }
 
