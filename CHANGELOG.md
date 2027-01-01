@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.31.0 — Mid-plane section view in engineering drawings
+
+- Added `SECTION A-A` to SVG engineering drawings: cut the solid at the mid-Z plane with a half-space box, project the remaining lower half from the top, and label the view.
+- The section view is placed in the fourth quadrant of the A4 sheet; when the boolean cut or projection fails, the drawing falls back to the original three views.
+- The title block notes the mid-Z cut and that it is unhatched; no GD&T/dimension chains are implied.
+- Extended Manifold and OCCT drawing tests to check the section label and note.
+- Tests: 60 (35 default-engine + 22 OCCT + 3 bytecode).
+- Still open: hatching, GD&T, dimension chains, generics/static type parameters, 2D hull, user-defined topology names and a full assembly solver.
+
 ## 0.30.0 — Simplified external thread rods
 
 - Added `thread-rod` for simplified triangular external threads: a minor-diameter cylinder plus a helical triangular ridge, trimmed to the major diameter and exact length.

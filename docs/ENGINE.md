@@ -30,6 +30,7 @@
 0.28.0 加入语义名称选择：`fillet`/`chamfer` 支持 `:face-name` 与 `:edge-name`；名称解析为法线或轴向并复用既有 `FacesNormal`/`EdgesParallel` 选择器，不改变内核 ABI。  
 0.29.0 加入锥形沉孔 `:csink`（与 `:cbore` 互斥），并在 `lib/mech.ling` 增加 `hex-nut` 与 `keyed-shaft` 参数化零件。  
 0.30.0 加入外螺纹圆杆 `thread-rod`：小径圆柱 + 螺旋牙型脊 + 外径/长度裁切。  
+0.31.0 在工程图中加入中面 Z 剖视：对实体做半空间布尔切除后用 HLR 顶视投影，输出未填充剖面线的 `SECTION A-A`。  
 这张图是引擎的核心产物：它既能被检查，也能被缓存、复用、序列化和增量重算。
 
 ```text
@@ -117,7 +118,7 @@ enum NodeKind {
   - `get` 命中即复用几何（`Value::Solid(SolidShape)`）；
   - 只有 `Node.cacheable` 的节点会读写全局缓存；依赖 `Param`/`FunctionRef`/`Call`/`Apply` 的节点只使用当前求值器的局部 memo；
   - `insert` 使用 LRU，当前容量 8192 个节点；
-  - namespace 包含 `lingmo-31|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
+  - namespace 包含 `lingmo-32|ir2|<kernel name>|<kernel version>`，避免跨内核误用。
 - 函数调用通过嵌套求值器执行：参数向量传入子求值器，子求值器共享 NodeCache 与内核，递归深度上限 256，超出返回 `RECURSION_LIMIT`。
 - `Value` 包含数字、布尔、字符串、向量、几何、`Function { function, captures }` 与 `Null`；函数 ID 只在当前 Program 的函数表内有效，`captures` 是闭包捕获值。几何使用 `Arc`，`Value` 与 `Engine` 都是 `Send + Sync`；HTTP 线程和 MCP 会话可以共享同一个缓存。
 
@@ -181,8 +182,8 @@ pub trait Kernel: Send + Sync {
   - 导入：`Kernel::import_step` 与 Ling 内建 `(import-step "part.step")`（别名 `step`）；相对路径按进程工作目录解析。
   - 只有支持 STEP 的内核返回成功；Manifold 返回 `STEP_UNSUPPORTED`。
 - 工程图：
-  - `Kernel::view_paths` / `hidden_view_paths` 提供三个正交视图的可见/隐藏 HLR 轮廓折线：OCCT 使用 vendored `hlr_paths`/`hlr_hidden_paths`，Manifold 使用 `project` + `section_paths` 且没有隐藏线；`src/drawing.rs` 负责 A4 图框、标题栏、尺寸与参数公差表。
-  - CLI `export --format svg`、HTTP `format=svg`、MCP `ling_export` 的 `svg`；OCCT 输出虚线隐藏线，曲线在 SVG 中离散化，不含剖视/GD&T。
+  - `Kernel::view_paths` / `hidden_view_paths` 提供三个正交视图的可见/隐藏 HLR 轮廓折线：OCCT 使用 vendored `hlr_paths`/`hlr_hidden_paths`，Manifold 使用 `project` + `section_paths` 且没有隐藏线；`src/drawing.rs` 负责 A4 图框、标题栏、尺寸与参数公差表，并额外从中面 Z 切掉上半部后生成 `SECTION A-A` 顶视剖视。
+  - CLI `export --format svg`、HTTP `format=svg`、MCP `ling_export` 的 `svg`；OCCT 输出虚线隐藏线，曲线在 SVG 中离散化；剖视为未填充剖面线的切面投影，不含 GD&T。
 - 节点缓存 namespace 包含内核名字和版本。
 - 非均匀实体缩放已通过 vendored cadrum 的 `BRepBuilderAPI_GTransform` 支持；平面/多面体结果精确，曲面结果由 OCCT 转为 B-spline，存在其近似误差。`slice` 通过半空间布尔提取真实平面 Face（保留孔），存入原生 section。原生 section 可 extrude/revolve（直接对 Face 使用 `BRepPrimAPI_MakePrism`/`MakeRevol`），也可做原生布尔、变换、倒圆/倒角以及 round/miter/bevel/square `offset`（round=Arc，miter=Intersection，bevel/square 在 miter 面上用 `BRepFilletAPI_MakeFillet2d`；该 2D 算法只处理直线/圆弧边界，B-spline 边界可能失败）；2D hull 仍返回 `KERNEL_UNSUPPORTED`。`project` 使用 OCCT HLR 提取可见轮廓（outline，必要时回退 visible sharp edges），对闭合轮廓按面积选择外轮廓，并用垂直射线是否穿过实体区分孔与凸台轮廓；结果存入原生 section。普通截面的 2D hull 仍委托 Manifold；简单截面（square/circle/poly）保留精确 OCCT profile。
 - `:twist/:scale/:div` 通过多截面 loft 实现；均匀缩放圆保持解析圆，非均匀缩放圆会离散为多边形。独立 `loft` 通过显式 `:z` 高度放置截面；当前只接受单轮廓截面，带孔、多轮廓或多面截面返回 `KERNEL_UNSUPPORTED`。独立 `sweep` 先把截面法线对齐到路径首段切线，再平移到路径起点，沿折线路径用 `Frame` 扫掠；当前同样只接受单轮廓截面。`hole` 通过旋转/平移圆柱或沉孔圆柱后做实体减运算实现，`:at`/`:axis` 定义开口与法线，`:through` 用实体包围盒确定切刀长度，两个内核都支持。`thread` 先切大径孔，再沿 OCCT `Edge::helix` 用 `Frame::Torsion` 扫掠封闭三角牙型截面得到螺旋脊，最后与孔后的实体并合；`thread-rod` 则从 `r - tooth` 的小径圆柱出发，沿螺旋线并合向外牙型脊，再与外径/长度的圆柱求交裁切。二者都是简化牙型，不是带公差的 ISO 标准。选择器支持边/面方向、法线、最近点、TShape ID 与迭代索引；`solids_from` 使用浅拷贝以保持 TShape ID 在同一实体节点内跨 builtin 调用稳定，但 ID 不跨构建保证。实体 `hull` 从输入网格顶点计算凸包再缝合为平面 B-rep：多面体输入精确，曲面输入跟随其三角化近似。`fillet`/`chamfer` 的选择器支持方向、法线和最近点，但还不是任意边 ID/名称拾取。
@@ -208,7 +209,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 ## 5. 验证
 
-- `cargo test`：60 个测试，包含解析、语言、ADT 变体与 `match`、顶层函数/递归/一等函数值/匿名 `lambda`/闭包/互递归、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/thread-rod/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
+- `cargo test`：60 个测试，包含解析、语言、ADT 变体与 `match`、顶层函数/递归/一等函数值/匿名 `lambda`/闭包/互递归、几何、渲染、导出、所有示例、编译器静态错误、几何种类检查、Length/Angle 维度系统、Kernel 注入与内核操作冒烟、OCCT B-rep/STEP/loft/hull/选择器/非均匀缩放/原生 slice/原生截面布尔/变换/倒圆倒角/偏移/HLR 投影/独立 loft/sweep/hole/thread/thread-rod/ID 选择/字节码对照/`mate` 装配对齐/参数公差/`mech` 零件库/带剖视的工程图测试、`Engine` 的 `Send+Sync`、以及**参数变化后复用未受影响子图**的增量测试。
 - `scripts/mcp-smoke.mjs`：真实 MCP stdio 往返（含 360° 与自定义视角）。
 - `scripts/http-smoke.mjs`：真实 HTTP 请求往返，并检查参数变化的缓存命中。
 
@@ -216,7 +217,7 @@ lingmo ir examples\enclosure.ling --set w=140 --out out\enclosure-ir.json
 
 - **泛型**：几何种类与 Length/Angle 维度已推断；运行时标签化 ADT、顶层一等函数值、匿名 `lambda`/闭包、直接递归与块内互递归已实现；泛型组件/静态类型参数仍未完成；
 - **字节码优化**：常量折叠、公共子表达式消除、并行调度；
-- **B-rep/OCCT 功能补齐**：v0.24 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、自定义拓扑命名、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖视/GD&T/尺寸链仍待实现；
+- **B-rep/OCCT 功能补齐**：v0.24 已有 B-rep 图元/布尔/倒圆/抽壳/STEP/loft 挤出/独立 `loft`/独立 `sweep`/`hole`/`thread`/凸包/方向、最近点、ID 与索引选择/非均匀缩放/原生 slice/原生截面布尔、变换、倒圆倒角、round/miter/bevel/square 偏移、HLR `project`、单点/单轴 `mate`、参数 `:tol` 元数据、`mech` 零件库与带隐藏线的三视图 SVG，但 2D hull、自定义拓扑命名、倒角特征库、带孔 loft/sweep、曲线路径、完整装配/剖面线/GD&T/尺寸链仍待实现；
 - **递归组件**：组件调用仍内联且递归被拒绝；递归目前通过顶层/part `defun` 函数表和嵌套求值帧实现。闭包已支持；块内前向引用/互递归已支持；
 - **持久化缓存**：当前缓存是进程内 LRU；内容寻址格式已经为磁盘缓存/WASM 做好准备。
 

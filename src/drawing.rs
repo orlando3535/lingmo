@@ -3,7 +3,8 @@
 //! Three orthographic views are obtained through the kernel's HLR projection:
 //! a top view, a front view and a right view. The visible outline curves are
 //! discretized into SVG polylines; dimensions come from the projected bounding
-//! boxes and parameter tolerances are listed as metadata.
+//! boxes and parameter tolerances are listed as metadata. A mid-height Z section
+//! (cutaway) is added when the kernel can cut and project the model.
 
 use std::fmt::Write as _;
 
@@ -174,6 +175,25 @@ fn vertical_dimension(out: &mut String, x_view: f64, y1: f64, y2: f64, x_dim: f6
     );
 }
 
+fn section_view(kernel: &dyn Kernel, solid: &SolidShape) -> Option<View> {
+    let (min, max) = kernel.solid_bounding_box(solid)?;
+    let dx = max[0] - min[0];
+    let dy = max[1] - min[1];
+    let dz = max[2] - min[2];
+    if dx <= 0.0 || dy <= 0.0 || dz <= 0.0 {
+        return None;
+    }
+    let mid_z = (min[2] + max[2]) * 0.5;
+    let margin = (dx * dx + dy * dy + dz * dz).sqrt() * 0.1 + 1.0;
+    let cutter = kernel.cube_solid(
+        [dx + 2.0 * margin, dy + 2.0 * margin, dz + 2.0 * margin],
+        false,
+    );
+    let cutter = kernel.translate_solid(&cutter, [min[0] - margin, min[1] - margin, mid_z]);
+    let cut = kernel.subtract_solids(&[solid, &cutter]);
+    view(kernel, &cut, "SECTION A-A", [0.0, 0.0, 0.0]).ok()
+}
+
 /// Render an A4 landscape engineering drawing as SVG.
 ///
 /// Views are top, front and right (third-angle layout). Only visible HLR
@@ -188,7 +208,11 @@ pub fn drawing_svg(
     let top = view(kernel, solid, "TOP", [0.0, 0.0, 0.0])?;
     let front = view(kernel, solid, "FRONT", [-90.0, 0.0, 0.0])?;
     let right = view(kernel, solid, "RIGHT", [0.0, -90.0, -90.0])?;
-    let views = [&top, &front, &right];
+    let section = section_view(kernel, solid);
+    let views: Vec<&View> = [Some(&top), Some(&front), Some(&right), section.as_ref()]
+        .into_iter()
+        .flatten()
+        .collect();
     let has_hidden = views.iter().any(|view| !view.hidden.is_empty());
     let max_width = views
         .iter()
@@ -236,16 +260,24 @@ pub fn drawing_svg(
     } else {
         "VISIBLE HLR OUTLINES"
     };
+    let section_note = if section.is_some() {
+        " · SECTION A-A: MID-Z CUT (UNHATCHED)"
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
         "<text class=\"small\" x=\"12\" y=\"15\">LINGMO ENGINEERING DRAWING · {outline_note} · CURVES DISCRETIZED · UNITS mm</text>"
     );
 
-    let placements = [
+    let mut placements = vec![
         (&top, [130.0, 80.0]),
         (&front, [130.0, 190.0]),
         (&right, [300.0, 190.0]),
     ];
+    if let Some(section) = section.as_ref() {
+        placements.push((section, [300.0, 80.0]));
+    }
     for (view, center) in placements {
         let half_w = view.dims[0] * scale / 2.0;
         let half_h = view.dims[1] * scale / 2.0;
@@ -323,7 +355,7 @@ pub fn drawing_svg(
     );
     let _ = writeln!(
         out,
-        "<text class=\"small\" x=\"274\" y=\"283\">TOP: X/Y · FRONT: X/Z · RIGHT: Y/Z</text>"
+        "<text class=\"small\" x=\"274\" y=\"283\">TOP: X/Y · FRONT: X/Z · RIGHT: Y/Z{section_note}</text>"
     );
 
     let tolerance_params: Vec<&ParamRecord> = params

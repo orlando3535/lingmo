@@ -635,7 +635,7 @@ fn occt_drawing_export_uses_hlr_outlines() {
     let svg = lingmo::drawing::drawing_svg(e.kernel(), &success.solid, "box", &success.params)
         .expect("OCCT drawing");
     assert!(svg.starts_with("<svg"));
-    for label in ["TOP", "FRONT", "RIGHT"] {
+    for label in ["TOP", "FRONT", "RIGHT", "SECTION A-A", "MID-Z CUT"] {
         assert!(svg.contains(label), "missing {label} view");
     }
     assert!(svg.contains("class=\"outline\""));

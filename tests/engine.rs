@@ -264,7 +264,7 @@ fn drawing_export_has_three_views_and_tolerances() {
     .expect("drawing");
     assert!(svg.starts_with("<svg"));
     assert!(svg.contains("viewBox=\"0 0 420 297\""));
-    for label in ["TOP", "FRONT", "RIGHT"] {
+    for label in ["TOP", "FRONT", "RIGHT", "SECTION A-A", "MID-Z CUT"] {
         assert!(svg.contains(label), "missing {label} view");
     }
     assert!(svg.contains("PARAMETRIC DIMENSIONS / SYMMETRIC TOLERANCES"));
